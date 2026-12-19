@@ -14,13 +14,17 @@ import { FinanceAndGstPage } from './pages/FinanceAndGstPage';
 import { BuybackAndDiagnosticsPage } from './pages/BuybackAndDiagnosticsPage';
 import { AdminGovernancePage } from './pages/AdminGovernancePage';
 
+export type StockTabKey = 'ready' | 'floor' | 'overall' | 'grading' | 'audit' | 'labels' | 'shifts';
+
 const MobiCartAppShell: React.FC = () => {
   const { firebaseUser, authLoading, isApproved } = useMobiCart();
   const [route, setRoute] = useState<WebRoute>('dashboard');
   const [sellChannel, setSellChannel] = useState<'Customer' | 'Dealer'>('Customer');
+  const [stockTab, setStockTab] = useState<StockTabKey>('ready');
 
-  const navigate = (next: WebRoute, opts?: { saleChannel?: 'Customer' | 'Dealer' }) => {
+  const navigate = (next: WebRoute, opts?: { saleChannel?: 'Customer' | 'Dealer'; stockTab?: StockTabKey }) => {
     if (opts?.saleChannel) setSellChannel(opts.saleChannel);
+    if (next === 'stock') setStockTab(opts?.stockTab || 'ready');
     setRoute(next);
   };
 
@@ -33,7 +37,7 @@ const MobiCartAppShell: React.FC = () => {
       {route === 'dashboard' && <DashboardPage onNavigate={navigate} />}
       {route === 'reports' && <ReportsPage />}
       {route === 'buy' && <BuyPhonePage />}
-      {route === 'stock' && <StockPage />}
+      {route === 'stock' && <StockPage key={stockTab} initialTab={stockTab} />}
       {route === 'sell' && <PosSellPage initialSaleChannel={sellChannel} />}
       {route === 'sold' && <SoldPage />}
       {route === 'transactions' && <TransactionHistoryPage />}

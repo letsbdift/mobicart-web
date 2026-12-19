@@ -1,16 +1,58 @@
 import React, { useMemo, useState } from 'react';
-import { Receipt, Search, Wrench } from 'lucide-react';
+import { Receipt, Search, Smartphone, Wrench, X } from 'lucide-react';
 import { useMobiCart } from '../context/MobiCartContext';
-import { DeviceStatus, PhoneDevice, TransactionType } from '../types/models';
+import { DeviceStatus, PhoneDevice, Transaction, TransactionType } from '../types/models';
 import { DateFilterValue, DateRangeFilterBar, matchesDateFilter } from '../components/CalendarWidgets';
-import { DeviceDataTable, TableColumn } from '../components/DeviceDataTable';
+import { LightboxState, PhotoGallerySection, PhotoLightboxModal } from '../components/PhotoGalleryLightbox';
 import { formatCurrency, formatDateTime } from '../services/gstAndMath';
+
+const IntakeThumbBox: React.FC<{
+  photoUrls: string[];
+  onClick?: (e: React.MouseEvent) => void;
+}> = ({ photoUrls, onClick }) => {
+  const [errored, setErrored] = useState(false);
+  const cleanPhotos = useMemo(
+    () => (photoUrls || []).map((u) => (u || '').trim()).filter((u) => u && !u.startsWith('file://')),
+    [photoUrls]
+  );
+  const primary = cleanPhotos[0];
+  const extraCount = cleanPhotos.length > 1 ? cleanPhotos.length - 1 : 0;
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="relative flex h-[60px] w-[60px] shrink-0 items-center justify-center overflow-hidden rounded-[8px] border border-slate-200 bg-slate-100 transition hover:ring-2 hover:ring-emerald-300"
+      title={cleanPhotos.length ? `View ${cleanPhotos.length} mobile photograph(s)` : 'No mobile intake photos'}
+    >
+      {primary && !errored ? (
+        <img
+          src={primary}
+          alt="Device intake photo"
+          loading="lazy"
+          onError={() => setErrored(true)}
+          className="h-full w-full object-cover"
+        />
+      ) : (
+        <Smartphone className="h-5 w-5 text-slate-400" />
+      )}
+      {extraCount > 0 && (
+        <span className="absolute bottom-1 right-1 rounded bg-slate-900/80 px-1 py-0.5 text-[10px] font-extrabold leading-none text-white">
+          +{extraCount}
+        </span>
+      )}
+    </button>
+  );
+};
 
 export const TransactionHistoryPage: React.FC = () => {
   const { transactions, devices, isSeller, completeDeviceRepair, showToast } = useMobiCart();
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('All');
   const [dateFilter, setDateFilter] = useState<DateFilterValue>({ preset: 'all', customStart: '', customEnd: '' });
+
+  const [detailEntry, setDetailEntry] = useState<{ txn: Transaction; dev?: PhoneDevice } | null>(null);
+  const [lightbox, setLightbox] = useState<LightboxState | null>(null);
 
   const [repairDev, setRepairDev] = useState<PhoneDevice | null>(null);
   const [repairCost, setRepairCost] = useState('0');
@@ -68,57 +110,134 @@ export const TransactionHistoryPage: React.FC = () => {
         </select>
       </div>
 
-      <DeviceDataTable
-        items={filtered}
-        rowKey={(t) => t.id}
-        defaultSortId="date"
-        emptyMessage="No matching transactions found."
-        columns={([
-          { id: 'ref', label: 'Invoice / Ref', sortValue: (t) => t.invoiceNumber || '', render: (t) => <span className="font-bold text-[#134E35]">{t.invoiceNumber}</span> },
-          { id: 'type', label: 'Type', sortValue: (t) => t.type, render: (t) => <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-900">{t.type}</span> },
-          { id: 'item', label: 'Device Name', sortValue: (t) => t.itemTitle || '', render: (t) => <span className="font-bold">{t.itemTitle}</span> },
-          { id: 'imei', label: 'IMEI / Serial', sortValue: (t) => t.imei || '', render: (t) => t.imei || '-' },
-          { id: 'party', label: 'Customer / Dealer', sortValue: (t) => t.partyName || '', render: (t) => t.partyName || 'Walk-in' },
-          { id: 'amount', label: 'Amount', align: 'right', sortValue: (t) => t.amount, render: (t) => <span className="font-extrabold text-[#134E35]">{formatCurrency(t.amount)}</span> },
-          { id: 'due', label: 'Due', align: 'right', sortValue: (t) => t.dueAmount, render: (t) => <span className={t.dueAmount > 0 ? 'font-bold text-rose-600' : 'text-slate-500'}>{t.dueAmount > 0 ? formatCurrency(t.dueAmount) : '-'}</span> },
-          ...(!isSeller
-            ? [{ id: 'profit', label: 'Profit', align: 'right' as const, sortValue: (t: typeof filtered[number]) => t.profit || 0, render: (t: typeof filtered[number]) => (t.type === TransactionType.PHONE_SALE ? formatCurrency(t.profit) : '-') }]
-            : []),
-          {
-            id: 'status',
-            label: 'Status',
-            render: (t) => {
-              const linkedDev = devices.find((d) => d.id === t.deviceId || (t.imei && d.imei === t.imei));
-              return linkedDev ? linkedDev.status : t.paymentStatus;
-            }
-          },
-          { id: 'date', label: 'Date', sortValue: (t) => t.timestamp, render: (t) => formatDateTime(t.timestamp) },
-          {
-            id: 'actions',
-            label: 'Actions',
-            align: 'right',
-            render: (t) => {
-              const linkedDev = devices.find((d) => d.id === t.deviceId || (t.imei && d.imei === t.imei));
-              const isInRepair = linkedDev && linkedDev.status === DeviceStatus.IN_REPAIR;
-              return isInRepair && !isSeller && linkedDev ? (
-                <button
-                  onClick={() => {
-                    setRepairDev(linkedDev);
-                    setRepairCost('0');
-                    setReadyCheck(true);
-                    setRepairNotes('');
+      {filtered.length === 0 ? (
+        <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm font-medium text-slate-500 shadow-sm">
+          No matching transactions found.
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {filtered.map((t) => {
+            const linkedDev = devices.find((d) => d.id === t.deviceId || (t.imei && d.imei === t.imei));
+            const isInRepair = linkedDev && linkedDev.status === DeviceStatus.IN_REPAIR;
+            // Strictly intake Mobile Photographs only (exclude KYC / ID proof photos)
+            const intakePhotos = linkedDev?.devicePhotoUrls || [];
+
+            return (
+              <div
+                key={t.id}
+                onClick={() => setDetailEntry({ txn: t, dev: linkedDev })}
+                className="flex cursor-pointer items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-emerald-300 hover:bg-emerald-50/20"
+              >
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-extrabold text-[#134E35]">{t.invoiceNumber}</span>
+                    <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-900">
+                      {t.type}
+                    </span>
+                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">
+                      {linkedDev ? linkedDev.status : t.paymentStatus}
+                    </span>
+                  </div>
+
+                  <p className="truncate text-sm font-extrabold text-slate-900">{t.itemTitle}</p>
+
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
+                    <span>
+                      IMEI: <strong className="tabular-nums text-slate-800">{t.imei || '-'}</strong>
+                    </span>
+                    <span>Party: {t.partyName || 'Walk-in'}</span>
+                    <span>{formatDateTime(t.timestamp)}</span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-0.5 text-xs">
+                    <span className="font-extrabold text-[#134E35] tabular-nums">
+                      Amount: {formatCurrency(t.amount)}
+                    </span>
+                    {t.dueAmount > 0 && (
+                      <span className="font-bold text-rose-600 tabular-nums">Due: {formatCurrency(t.dueAmount)}</span>
+                    )}
+                    {!isSeller && t.type === TransactionType.PHONE_SALE && (
+                      <span className="font-bold text-slate-700 tabular-nums">
+                        Profit: {formatCurrency(t.profit)}
+                      </span>
+                    )}
+                    {isInRepair && !isSeller && linkedDev && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setRepairDev(linkedDev);
+                          setRepairCost('0');
+                          setReadyCheck(true);
+                          setRepairNotes('');
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-emerald-700"
+                      >
+                        <Wrench className="h-3.5 w-3.5" /> Move to Stock
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Right-aligned compact 60x60px rounded intake photo thumbnail */}
+                <IntakeThumbBox
+                  photoUrls={intakePhotos}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (intakePhotos.some((u) => u && !u.startsWith('file://'))) {
+                      setLightbox({
+                        urls: intakePhotos,
+                        index: 0,
+                        title: `${t.itemTitle} — Mobile Photographs`
+                      });
+                    } else {
+                      setDetailEntry({ txn: t, dev: linkedDev });
+                    }
                   }}
-                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-bold text-white"
-                >
-                  <Wrench className="h-3.5 w-3.5" /> Move to Stock
-                </button>
-              ) : (
-                <span className="text-slate-400">—</span>
-              );
-            }
-          }
-        ] as TableColumn<typeof filtered[number]>[])}
-      />
+                />
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Transaction Details & Intake Photo Gallery Modal */}
+      {detailEntry && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl space-y-3">
+            <div className="flex items-center justify-between border-b pb-2">
+              <div>
+                <h3 className="text-base font-extrabold text-slate-900">
+                  {detailEntry.txn.invoiceNumber} — Transaction Details
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  {detailEntry.txn.type} • {formatDateTime(detailEntry.txn.timestamp)}
+                </p>
+              </div>
+              <button onClick={() => setDetailEntry(null)} aria-label="Close">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="space-y-1.5 text-xs text-slate-700">
+              <p><strong>Device:</strong> {detailEntry.txn.itemTitle}</p>
+              <p><strong>IMEI:</strong> {detailEntry.txn.imei || '-'}</p>
+              <p><strong>Customer / Dealer:</strong> {detailEntry.txn.partyName || 'Walk-in'} ({detailEntry.txn.partyPhone || '-'})</p>
+              <p><strong>Amount:</strong> {formatCurrency(detailEntry.txn.amount)} | <strong>Paid:</strong> {formatCurrency(detailEntry.txn.paidAmount)} | <strong>Due:</strong> {formatCurrency(detailEntry.txn.dueAmount)}</p>
+              {!isSeller && detailEntry.txn.type === TransactionType.PHONE_SALE && (
+                <p><strong>Net Profit:</strong> {formatCurrency(detailEntry.txn.profit)}</p>
+              )}
+            </div>
+            <PhotoGallerySection
+              label="Mobile Photographs"
+              urls={detailEntry.dev?.devicePhotoUrls || []}
+              emptyMessage="No mobile photographs saved for this transaction."
+              onOpenLightbox={setLightbox}
+            />
+          </div>
+        </div>
+      )}
+
+      {lightbox && <PhotoLightboxModal state={lightbox} onClose={() => setLightbox(null)} />}
 
       {repairDev && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">

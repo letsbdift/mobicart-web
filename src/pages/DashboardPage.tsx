@@ -1,20 +1,28 @@
 import React, { useState } from 'react';
 import {
   ArrowDownLeft,
+  ArrowRight,
+  Award,
   CheckCircle2,
+  ClipboardCheck,
+  History,
+  Layers,
   Package,
+  Share2,
   ShoppingBag,
+  Sparkles,
   Truck,
   UserPlus,
   Wrench
 } from 'lucide-react';
 import { useMobiCart } from '../context/MobiCartContext';
 import { WebRoute } from '../components/Layout';
+import type { StockTabKey } from '../App';
 import { DeviceStatus, TransactionType } from '../types/models';
-import { formatCurrency, formatDate } from '../services/gstAndMath';
+import { formatCurrency } from '../services/gstAndMath';
 
 export const DashboardPage: React.FC<{
-  onNavigate: (r: WebRoute, opts?: { saleChannel?: 'Customer' | 'Dealer' }) => void;
+  onNavigate: (r: WebRoute, opts?: { saleChannel?: 'Customer' | 'Dealer'; stockTab?: StockTabKey }) => void;
 }> = ({ onNavigate }) => {
   const {
     devices,
@@ -27,8 +35,8 @@ export const DashboardPage: React.FC<{
     isAdmin,
     activeRole,
     shopConfig,
-    branchName,
     completeFollowUp,
+    hasPermission,
     showToast
   } = useMobiCart();
 
@@ -93,7 +101,7 @@ export const DashboardPage: React.FC<{
               onClick={() => onNavigate('diagnostics')}
               className="flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
             >
-              <Wrench className="h-3.5 w-3.5" /> Diagnostics Lab
+              <Wrench className="h-3.5 w-3.5" /> Assess Phone Health
             </button>
           )}
           <button
@@ -105,7 +113,7 @@ export const DashboardPage: React.FC<{
         </div>
       </div>
 
-      {/* OVERVIEW + Dark Slate-Navy Hero Card */}
+      {/* OVERVIEW — Responsive Horizontal KPI Row */}
       <div className="space-y-2.5">
         <div className="flex items-center justify-between">
           <span className="text-xs font-extrabold tracking-wider text-slate-500">OVERVIEW</span>
@@ -125,94 +133,102 @@ export const DashboardPage: React.FC<{
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
           <button
             type="button"
             onClick={() => onNavigate('sold')}
-            className="rounded-2xl bg-white p-4 text-left shadow-sm ring-1 ring-slate-100 transition hover:ring-2 hover:ring-emerald-200"
+            className="flex h-full flex-col justify-between rounded-2xl bg-white p-4 text-left shadow-sm ring-1 ring-slate-100 transition hover:ring-2 hover:ring-emerald-200"
           >
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-xs font-extrabold text-slate-900">Total Sales</p>
-                <p className="text-[11px] text-slate-500">Completed Revenue</p>
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="truncate text-xs font-extrabold text-slate-900">Total Sales</p>
+                <p className="truncate text-[11px] text-slate-500">Completed Revenue</p>
               </div>
-              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-50 text-[#134E35]">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-[#134E35]">
                 <ShoppingBag className="h-4 w-4" />
               </div>
             </div>
-            <p className="mt-2.5 text-[26px] sm:text-[30px] leading-[1.15] font-extrabold tabular-nums text-[#134E35]">
-              {isSeller ? `${soldUnits} Sold` : formatCurrency(totalSales)}
-            </p>
-            <p className="mt-0.5 text-[11px] text-slate-500">{soldUnits} unit(s)</p>
+            <div className="mt-3">
+              <p className="truncate text-[22px] sm:text-[26px] xl:text-[28px] leading-[1.15] font-extrabold tabular-nums text-[#134E35]">
+                {isSeller ? `${soldUnits} Sold` : formatCurrency(totalSales)}
+              </p>
+              <p className="mt-0.5 text-[11px] text-slate-500">{soldUnits} unit(s)</p>
+            </div>
           </button>
 
           <button
             type="button"
             onClick={() => onNavigate('buy')}
-            className="rounded-2xl bg-white p-4 text-left shadow-sm ring-1 ring-slate-100 transition hover:ring-2 hover:ring-teal-200"
+            className="flex h-full flex-col justify-between rounded-2xl bg-white p-4 text-left shadow-sm ring-1 ring-slate-100 transition hover:ring-2 hover:ring-teal-200"
           >
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-xs font-extrabold text-slate-900">Total Buy</p>
-                <p className="text-[11px] text-slate-500">Purchases</p>
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="truncate text-xs font-extrabold text-slate-900">Total Buy</p>
+                <p className="truncate text-[11px] text-slate-500">Purchases</p>
               </div>
-              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-teal-50 text-teal-700">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-teal-50 text-teal-700">
                 <Package className="h-4 w-4" />
               </div>
             </div>
-            <p className="mt-2.5 text-[26px] sm:text-[30px] leading-[1.15] font-extrabold tabular-nums text-teal-700">
-              {isAdmin ? formatCurrency(totalBuy) : `${buyUnits} Bought`}
-            </p>
-            <p className="mt-0.5 text-[11px] text-slate-500">{buyUnits} unit(s)</p>
+            <div className="mt-3">
+              <p className="truncate text-[22px] sm:text-[26px] xl:text-[28px] leading-[1.15] font-extrabold tabular-nums text-teal-700">
+                {isAdmin ? formatCurrency(totalBuy) : `${buyUnits} Bought`}
+              </p>
+              <p className="mt-0.5 text-[11px] text-slate-500">{buyUnits} unit(s)</p>
+            </div>
           </button>
 
           <button
             type="button"
-            onClick={() => onNavigate('stock')}
-            className="rounded-2xl bg-white p-4 text-left shadow-sm ring-1 ring-slate-100 transition hover:ring-2 hover:ring-amber-200"
+            onClick={() => onNavigate('stock', { stockTab: 'floor' })}
+            className="flex h-full flex-col justify-between rounded-2xl bg-white p-4 text-left shadow-sm ring-1 ring-slate-100 transition hover:ring-2 hover:ring-amber-200"
           >
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-xs font-extrabold text-slate-900">Pipeline Value</p>
-                <p className="text-[11px] text-slate-500">Stock Under Repair</p>
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="truncate text-xs font-extrabold text-slate-900">Pipeline Value</p>
+                <p className="truncate text-[11px] text-slate-500">Stock Under Repair</p>
               </div>
-              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-50 text-amber-700">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-700">
                 <Wrench className="h-4 w-4" />
               </div>
             </div>
-            <p className="mt-2.5 text-[26px] sm:text-[30px] leading-[1.15] font-extrabold tabular-nums text-amber-700">
-              {isAdmin ? formatCurrency(pipelineRepairValue) : `${repairPipelineDevices.length} Units`}
-            </p>
-            <p className="mt-0.5 text-[11px] text-slate-500">{repairPipelineDevices.length} unit(s) in repair</p>
+            <div className="mt-3">
+              <p className="truncate text-[22px] sm:text-[26px] xl:text-[28px] leading-[1.15] font-extrabold tabular-nums text-amber-700">
+                {isAdmin ? formatCurrency(pipelineRepairValue) : `${repairPipelineDevices.length} Units`}
+              </p>
+              <p className="mt-0.5 text-[11px] text-slate-500">{repairPipelineDevices.length} unit(s) in repair</p>
+            </div>
           </button>
 
           <button
             type="button"
             onClick={() => onNavigate('dues')}
-            className="rounded-2xl bg-white p-4 text-left shadow-sm ring-1 ring-slate-100 transition hover:ring-2 hover:ring-rose-200"
+            className="flex h-full flex-col justify-between rounded-2xl bg-white p-4 text-left shadow-sm ring-1 ring-slate-100 transition hover:ring-2 hover:ring-rose-200"
           >
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-xs font-extrabold text-slate-900">Cash Receivable</p>
-                <p className="text-[11px] text-slate-500">Pending Dues</p>
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="truncate text-xs font-extrabold text-slate-900">Cash Receivable</p>
+                <p className="truncate text-[11px] text-slate-500">Pending Dues</p>
               </div>
-              <div className={`flex h-8 w-8 items-center justify-center rounded-xl ${cashReceivable > 0 ? 'bg-rose-50 text-rose-600' : 'bg-emerald-50 text-emerald-700'}`}>
+              <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${cashReceivable > 0 ? 'bg-rose-50 text-rose-600' : 'bg-emerald-50 text-emerald-700'}`}>
                 <ArrowDownLeft className="h-4 w-4" />
               </div>
             </div>
-            <p className={`mt-2.5 text-[26px] sm:text-[30px] leading-[1.15] font-extrabold tabular-nums ${cashReceivable > 0 ? 'text-rose-600' : 'text-emerald-700'}`}>
-              {formatCurrency(cashReceivable)}
-            </p>
-            <p className="mt-0.5 text-[11px] text-slate-500">Customer &amp; dealer dues</p>
+            <div className="mt-3">
+              <p className={`truncate text-[22px] sm:text-[26px] xl:text-[28px] leading-[1.15] font-extrabold tabular-nums ${cashReceivable > 0 ? 'text-rose-600' : 'text-emerald-700'}`}>
+                {formatCurrency(cashReceivable)}
+              </p>
+              <p className="mt-0.5 text-[11px] text-slate-500">Customer &amp; dealer dues</p>
+            </div>
           </button>
         </div>
       </div>
 
-      {/* QUICK TRADE — 4-Way Trade Matrix */}
+      {/* QUICK TRADE */}
       <div className="space-y-3">
         <div className="flex items-center justify-between">
           <span className="text-xs font-extrabold tracking-wider text-slate-500">QUICK TRADE</span>
-          <span className="text-xs text-slate-400">Select workflow</span>
+          <span className="text-xs text-slate-400">Fast counter actions</span>
         </div>
 
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -229,7 +245,7 @@ export const DashboardPage: React.FC<{
                 <div className="mb-2.5 flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-600 text-white">
                   <UserPlus className="h-5 w-5" />
                 </div>
-                <p className="text-base font-extrabold text-slate-900">Buy Phone</p>
+                <p className="text-base font-extrabold text-slate-900">Buy</p>
                 <p className="text-xs font-medium text-slate-600">Customer KYC</p>
               </button>
 
@@ -260,7 +276,7 @@ export const DashboardPage: React.FC<{
                 <div className="mb-2.5 flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-600 text-white">
                   <ShoppingBag className="h-5 w-5" />
                 </div>
-                <p className="text-base font-extrabold text-slate-900">Sell Phone</p>
+                <p className="text-base font-extrabold text-slate-900">Sell</p>
                 <p className="text-xs font-medium text-slate-600">Retail POS</p>
               </button>
 
@@ -278,6 +294,142 @@ export const DashboardPage: React.FC<{
           </div>
         </div>
       </div>
+
+      {/* OPERATIONAL TOOLS — Select Workflow (8 One-Tap Tools) */}
+      {(() => {
+        const canGuessBuyback = isAdmin || hasPermission('buy_back_guess', 'view') || hasPermission('phone_check', 'view');
+        const tools = [
+          {
+            id: 'buy',
+            title: 'Buy',
+            subtitle: 'Customer purchase & KYC',
+            group: 'Purchasing & Diagnostics',
+            allowed: isAdmin || isSeller || hasPermission('buy_phone', 'view'),
+            icon: <UserPlus className="h-5 w-5 text-white" />,
+            iconBg: 'bg-emerald-600',
+            cardBg: 'bg-white border-emerald-100',
+            onClick: () => onNavigate('buy')
+          },
+          {
+            id: 'dealer_buy',
+            title: 'Dealer Buy',
+            subtitle: 'Bulk B2B purchase orders',
+            group: 'Purchasing & Diagnostics',
+            allowed: !isSeller && (isAdmin || hasPermission('dealer_buy', 'view')),
+            icon: <Truck className="h-5 w-5 text-white" />,
+            iconBg: 'bg-teal-600',
+            cardBg: 'bg-white border-teal-100',
+            onClick: () => onNavigate('vendors_po')
+          },
+          {
+            id: 'ready_share',
+            title: 'Ready to Sell & Share',
+            subtitle: 'Share quotes & dealer catalog',
+            group: 'Stock & Grading',
+            allowed: isAdmin || isSeller || hasPermission('share_stock', 'view'),
+            icon: <Share2 className="h-5 w-5 text-white" />,
+            iconBg: 'bg-[#134E35]',
+            cardBg: 'bg-white border-emerald-100',
+            onClick: () => onNavigate('stock', { stockTab: 'ready' })
+          },
+          {
+            id: 'inventory_mgmt',
+            title: 'Inventory Management',
+            subtitle: 'Master branch stock & transfers',
+            group: 'Stock & Grading',
+            allowed: isAdmin || isSeller || hasPermission('inventory_management', 'view'),
+            icon: <Layers className="h-5 w-5 text-white" />,
+            iconBg: 'bg-slate-800',
+            cardBg: 'bg-white border-slate-200',
+            onClick: () => onNavigate('stock', { stockTab: 'overall' })
+          },
+          {
+            id: 'dealer_grading',
+            title: 'Dealer Phone Grading',
+            subtitle: 'Update A/B/C grades & repair cost',
+            group: 'Stock & Grading',
+            allowed: !isSeller && (isAdmin || hasPermission('inventory_management', 'edit')),
+            icon: <Award className="h-5 w-5 text-white" />,
+            iconBg: 'bg-amber-600',
+            cardBg: 'bg-white border-amber-100',
+            onClick: () => onNavigate('stock', { stockTab: 'grading' })
+          },
+          {
+            id: 'stock_audit',
+            title: 'Stock Audit',
+            subtitle: 'Rapid shelf IMEI reconciliation',
+            group: 'Stock & Grading',
+            allowed: !isSeller && (isAdmin || hasPermission('inventory_management', 'view')),
+            icon: <ClipboardCheck className="h-5 w-5 text-white" />,
+            iconBg: 'bg-indigo-600',
+            cardBg: 'bg-white border-indigo-100',
+            onClick: () => onNavigate('stock', { stockTab: 'audit' })
+          },
+          {
+            id: 'txn_history',
+            title: 'Transaction History',
+            subtitle: 'Sales, purchases & photo log',
+            group: 'Sales & Accounting',
+            allowed: isAdmin || hasPermission('transaction_history', 'view'),
+            icon: <History className="h-5 w-5 text-white" />,
+            iconBg: 'bg-violet-600',
+            cardBg: 'bg-white border-violet-100',
+            onClick: () => onNavigate('transactions')
+          }
+        ].filter((t) => t.allowed);
+
+        return (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-extrabold tracking-wider text-slate-500">SELECT WORKFLOW</span>
+              <span className="text-xs text-slate-500">One-tap operational tools</span>
+            </div>
+
+            {canGuessBuyback && (
+              <button
+                type="button"
+                onClick={() => onNavigate('buyback')}
+                className="flex w-full items-center justify-between gap-4 rounded-2xl bg-gradient-to-r from-[#0F3D2A] to-[#134E35] p-4 sm:p-5 text-left text-white shadow-md transition hover:brightness-105"
+              >
+                <div className="flex items-center gap-3.5">
+                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-white/15">
+                    <Sparkles className="h-6 w-6 text-emerald-300" />
+                  </div>
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-base font-extrabold">Guess Buyback &amp; Phone check</p>
+                      <span className="rounded-full bg-amber-400/20 px-2 py-0.5 text-[10px] font-extrabold text-amber-200">
+                        FEATURED AI &amp; 13-PT CHECK
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-xs text-emerald-100/90">
+                      Assess Phone Health, unlisted model lookup, 13-point hardware test &amp; Gemini AI offer estimate
+                    </p>
+                  </div>
+                </div>
+                <ArrowRight className="h-5 w-5 shrink-0 text-emerald-200" />
+              </button>
+            )}
+
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+              {tools.map((tool) => (
+                <button
+                  key={tool.id}
+                  type="button"
+                  onClick={tool.onClick}
+                  className={`flex flex-col items-start rounded-2xl border p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${tool.cardBg}`}
+                >
+                  <div className={`mb-2.5 flex h-10 w-10 items-center justify-center rounded-xl ${tool.iconBg}`}>
+                    {tool.icon}
+                  </div>
+                  <p className="text-sm font-extrabold text-slate-900 leading-snug">{tool.title}</p>
+                  <p className="mt-0.5 text-[11px] font-medium text-slate-500 line-clamp-2">{tool.subtitle}</p>
+                </button>
+              ))}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Compact Stock Pulse Strip */}
       <div className="grid grid-cols-2 gap-3 rounded-2xl bg-white p-4 shadow-sm sm:grid-cols-4 text-xs">

@@ -252,3 +252,253 @@ export function shareWhatsAppText(text: string) {
   const url = `https://wa.me/?text=${encodeURIComponent(text)}`;
   window.open(url, '_blank', 'noopener,noreferrer');
 }
+
+export function maskImei(imei: string): string {
+  const clean = (imei || '').trim();
+  if (clean.length <= 6) return clean;
+  return `${clean.slice(0, 4)}${'•'.repeat(Math.max(4, clean.length - 8))}${clean.slice(-4)}`;
+}
+
+export function resolveWholesalePrice(dev: PhoneDevice): number {
+  if (dev.wholesalePrice && dev.wholesalePrice > 0) return Math.round(dev.wholesalePrice);
+  const retail = Math.round(dev.targetSellPrice || 0);
+  if (retail <= 0) return 0;
+  return Math.max(dev.minSellingPrice || 0, Math.round(retail * 0.93));
+}
+
+export function exportDealerBulkStockXlsx(
+  devices: PhoneDevice[],
+  opts: { shareDate: string; expiryDate: string },
+  filename = `MobiCart_Dealer_Stock_${Date.now()}.xlsx`
+) {
+  const rows = devices.map((d) => {
+    const wholesale = resolveWholesalePrice(d);
+    const retail = Math.round(d.targetSellPrice || 0);
+    return {
+      'IMEI Number': d.imei,
+      'Model Name': `${d.brand} ${d.model}`.trim(),
+      'Storage / RAM': `${d.storage} / ${d.ram}`,
+      'Condition Grade': d.grade,
+      'Wholesale Price': wholesale,
+      'Suggested Retail': retail,
+      'Dealer Margin': Math.max(0, retail - wholesale),
+      'Share Date': opts.shareDate,
+      'Offer Expiry': opts.expiryDate
+    };
+  });
+  const ws = XLSX.utils.json_to_sheet(rows);
+  ws['!cols'] = [
+    { wch: 18 },
+    { wch: 24 },
+    { wch: 16 },
+    { wch: 14 },
+    { wch: 15 },
+    { wch: 16 },
+    { wch: 14 },
+    { wch: 12 },
+    { wch: 12 }
+  ];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'DealerCatalog');
+  XLSX.writeFile(wb, filename);
+}
+
+export function exportSingleCustomerQuotePdf(
+  dev: PhoneDevice,
+  shop: ShopConfig,
+  opts: {
+    overridePrice: number;
+    includeHardwareBadge: boolean;
+    maskImeiFlag: boolean;
+    download?: boolean;
+  }
+): { blob: Blob; filename: string } {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
+  const shopTitle = shop.shopName || 'M K COMMUNICATION';
+  const quotePrice = opts.overridePrice > 0 ? opts.overridePrice : dev.targetSellPrice;
+  const ageDays = dev.purchasedAt > 0 ? Math.max(0, Math.floor((Date.now() - dev.purchasedAt) / 86400000)) : 0;
+  const accessories = [
+    dev.hasBox ? 'Original Box' : null,
+    dev.hasCharger ? 'Original Charger' : null,
+    dev.hasBill ? 'Original Bill' : null
+  ]
+    .filter(Boolean)
+    .join(', ') || 'Device Only';
+
+  doc.setFillColor(19, 78, 53);
+  doc.rect(0, 0, 595, 76, 'F');
+  doc.setTextColor(255, 255, 255);
+  doc.setFontSize(18);
+  doc.text(shopTitle, 40, 34);
+  doc.setFontSize(10);
+  doc.text('DEVICE QUOTATION • READY TO SELL', 40, 54);
+
+  doc.setTextColor(15, 23, 42);
+  doc.setFontSize(16);
+  doc.text(`${dev.brand} ${dev.model}`, 40, 110);
+  doc.setFontSize(11);
+  doc.setTextColor(19, 78, 53);
+  doc.text(`Offered Price: ${formatCurrency(quotePrice)}`, 40, 132);
+
+  doc.setTextColor(51, 65, 85);
+  autoTable(doc, {
+    startY: 150,
+    head: [['Specification', 'Detail']],
+    body: [
+      ['Brand & Model', `${dev.brand} ${dev.model}`],
+      ['RAM / Storage', `${dev.ram} / ${dev.storage}`],
+      ['Color', dev.color || '-'],
+      ['Condition Grade', dev.grade],
+      ['IMEI Reference', opts.maskImeiFlag ? maskImei(dev.imei) : dev.imei],
+      ['Stock Age', `${ageDays} day(s)`],
+      ['Included Accessories', accessories],
+      ...(opts.includeHardwareBadge
+        ? [['Quality Verification', dev.diagnosticPassed ? '13-Point Hardware Check Passed' : 'Store QC Inspected']]
+        : [])
+    ],
+    styles: { fontSize: 10 },
+    headStyles: { fillColor: [19, 78, 53] }
+  });
+
+  const finalY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 26;
+  doc.setFontSize(9.5);
+  doc.setTextColor(71, 85, 105);
+  doc.text(`Store Contact: ${shop.phone || '-'} | ${shop.address || ''}`, 40, finalY);
+  doc.text(shop.invoiceFooter || 'Prices valid while unit remains in ready stock.', 40, finalY + 16);
+
+  const filename = `Quote_${dev.brand}_${dev.model}_${dev.imei.slice(-4)}.pdf`.replace(/\s+/g, '_');
+  if (opts.download !== false) doc.save(filename);
+  const blob = doc.output('blob');
+  return { blob, filename };
+}
+
+export function exportDealerBulkStockPdf(
+  devices: PhoneDevice[],
+  shop: ShopConfig,
+  opts: {
+    shareDate: string;
+    expiryDate: string;
+    branchContact?: string;
+    download?: boolean;
+  }
+): { blob: Blob; filename: string } {
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
+  const shopTitle = shop.shopName || 'M K COMMUNICATION';
+
+  doc.setFillColor(19, 78, 53);
+  doc.rect(0, 0, 842, 68, 'F');
+  doc.setTextColor(255, 255, 255);
+  doc.setFontSize(16);
+  doc.text(`${shopTitle} — DEALER STOCK DISTRIBUTION LIST`, 36, 30);
+  doc.setFontSize(9.5);
+  doc.text(
+    `Share Date: ${opts.shareDate}   |   Offer Expiry: ${opts.expiryDate}   |   Units: ${devices.length}`,
+    36,
+    50
+  );
+
+  let totalWholesale = 0;
+  let totalRetail = 0;
+  const rows = devices.map((d) => {
+    const wholesale = resolveWholesalePrice(d);
+    const retail = Math.round(d.targetSellPrice || 0);
+    const margin = Math.max(0, retail - wholesale);
+    totalWholesale += wholesale;
+    totalRetail += retail;
+    return [
+      d.imei,
+      `${d.brand} ${d.model}`.trim(),
+      `${d.storage} / ${d.ram}`,
+      d.grade,
+      formatCurrency(wholesale),
+      formatCurrency(retail),
+      formatCurrency(margin)
+    ];
+  });
+
+  autoTable(doc, {
+    startY: 84,
+    head: [
+      ['IMEI Number', 'Model Name', 'Storage / RAM', 'Condition Grade', 'Wholesale Price', 'Suggested Retail', 'Dealer Margin']
+    ],
+    body: [
+      ...rows,
+      [
+        `TOTAL (${devices.length} Units)`,
+        '',
+        '',
+        '',
+        formatCurrency(totalWholesale),
+        formatCurrency(totalRetail),
+        formatCurrency(Math.max(0, totalRetail - totalWholesale))
+      ]
+    ],
+    styles: { fontSize: 8.5 },
+    headStyles: { fillColor: [19, 78, 53] },
+    didParseCell: (data) => {
+      if (data.row.index === rows.length) {
+        data.cell.styles.fontStyle = 'bold';
+        data.cell.styles.fillColor = [236, 253, 245];
+      }
+    }
+  });
+
+  const finalY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 22;
+  doc.setTextColor(15, 23, 42);
+  doc.setFontSize(10);
+  doc.text('STOCK TERMS & DISTRIBUTION CONDITIONS', 36, finalY);
+  doc.setFontSize(8.5);
+  doc.setTextColor(71, 85, 105);
+  const terms = [
+    `• Stock List Valid: ${opts.shareDate} through ${opts.expiryDate}. Pricing & unit availability subject to prior confirmation.`,
+    '• Grading & Warranty: Grade A/B/C reflects physical cosmetics. Store testing warranty applies strictly against hardware DOA.',
+    '• Payment & Dispatch: 100% advance via UPI/NEFT/IMPS before dispatch; block holds expire automatically after 4 hours.',
+    `• Branch Contact: ${opts.branchContact || shop.phone || '-'} | ${shop.address || ''}`
+  ];
+  terms.forEach((line, idx) => {
+    doc.text(line, 36, finalY + 15 + idx * 13);
+  });
+
+  const filename = `Dealer_Stock_List_${opts.shareDate}.pdf`;
+  if (opts.download !== false) doc.save(filename);
+  const blob = doc.output('blob');
+  return { blob, filename };
+}
+
+export async function dispatchWhatsAppWithPdf(params: {
+  pdfBlob: Blob;
+  filename: string;
+  recipientDigits: string;
+  caption: string;
+}): Promise<'web_share' | 'whatsapp_link'> {
+  const digits = params.recipientDigits.replace(/\D/g, '');
+  const file = new File([params.pdfBlob], params.filename, { type: 'application/pdf' });
+
+  const nav = navigator as Navigator & { canShare?: (data?: ShareData) => boolean };
+  if (typeof nav.share === 'function' && typeof nav.canShare === 'function' && nav.canShare({ files: [file] })) {
+    try {
+      await nav.share({
+        title: params.filename,
+        text: params.caption,
+        files: [file]
+      });
+      return 'web_share';
+    } catch {
+      // User dismissed or browser fell back — continue to wa.me + PDF download
+    }
+  }
+
+  // Trigger clean local PDF download so user has the file immediately ready to attach in WhatsApp
+  const url = URL.createObjectURL(params.pdfBlob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = params.filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+
+  const waUrl = digits
+    ? `https://wa.me/${digits}?text=${encodeURIComponent(params.caption)}`
+    : `https://wa.me/?text=${encodeURIComponent(params.caption)}`;
+  window.open(waUrl, '_blank', 'noopener,noreferrer');
+  return 'whatsapp_link';
+}

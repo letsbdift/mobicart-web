@@ -381,16 +381,20 @@ export const BuyPhonePage: React.FC = () => {
 
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
               <select value={brand} onChange={(e) => setBrand(e.target.value)} className="rounded-xl border px-3 py-2 text-sm">
+                {brand && !BRANDS.includes(brand) && <option value={brand}>{brand}</option>}
                 {BRANDS.map((b) => <option key={b}>{b}</option>)}
               </select>
               <input value={model} onChange={(e) => setModel(e.target.value)} placeholder="Model Name *" className="rounded-xl border px-3 py-2 text-sm" />
               <select value={ram} onChange={(e) => setRam(e.target.value)} className="rounded-xl border px-3 py-2 text-sm">
+                {ram && !RAM_OPTIONS.includes(ram) && <option value={ram}>{ram}</option>}
                 {RAM_OPTIONS.map((r) => <option key={r}>{r}</option>)}
               </select>
               <select value={storage} onChange={(e) => setStorage(e.target.value)} className="rounded-xl border px-3 py-2 text-sm">
+                {storage && !STORAGE_OPTIONS.includes(storage) && <option value={storage}>{storage}</option>}
                 {STORAGE_OPTIONS.map((s) => <option key={s}>{s}</option>)}
               </select>
               <select value={color} onChange={(e) => setColor(e.target.value)} className="rounded-xl border px-3 py-2 text-sm">
+                {color && !COLOR_OPTIONS.includes(color) && <option value={color}>{color}</option>}
                 {COLOR_OPTIONS.map((c) => <option key={c}>{c}</option>)}
               </select>
               <select value={grade} onChange={(e) => setGrade(e.target.value)} className="rounded-xl border px-3 py-2 text-sm">

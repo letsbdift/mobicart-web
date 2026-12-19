@@ -1,19 +1,24 @@
 import React, { useMemo, useState } from 'react';
 import { ArrowRightLeft, FileSpreadsheet, FileText, Package, Printer, QrCode, Share2, Truck, X } from 'lucide-react';
 import { useMobiCart } from '../context/MobiCartContext';
+import type { StockTabKey } from '../App';
 import { DeviceGrade, DeviceStatus, PhoneDevice } from '../types/models';
 import { formatCurrency, formatDate } from '../services/gstAndMath';
-import { exportReadyStockPdf, exportReadyStockXlsx, shareWhatsAppText } from '../services/exporters';
+import { exportReadyStockXlsx } from '../services/exporters';
 import { BarcodeSvg } from '../components/BarcodeWidgets';
 import { DeviceDataTable, TableColumn } from '../components/DeviceDataTable';
 import { LightboxState, PhotoGallerySection, PhotoLightboxModal } from '../components/PhotoGalleryLightbox';
+import { BulkDealerShareModal, SingleCustomerSharePreviewModal } from '../components/StockShareAndWhatsAppModals';
 
-export const StockPage: React.FC = () => {
+export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab = 'ready' }) => {
   const {
     devices,
     rawDevicesForAdmin,
     branches,
     selectedBranchId,
+    dealers,
+    transactions,
+    ledgerEntries,
     stockTransfers,
     stockAudits,
     shopConfig,
@@ -29,12 +34,17 @@ export const StockPage: React.FC = () => {
     showToast
   } = useMobiCart();
 
-  const [tab, setTab] = useState<'ready' | 'floor' | 'overall' | 'audit' | 'labels' | 'shifts'>('ready');
+  const [tab, setTab] = useState<StockTabKey>(initialTab);
   const [search, setSearch] = useState('');
   const [gradeFilter, setGradeFilter] = useState('All');
   const [statusFilter, setStatusFilter] = useState('All');
   const [floorFilter, setFloorFilter] = useState<'All' | 'Ready' | 'Not Ready'>('All');
   const [agingOnly, setAgingOnly] = useState(false);
+
+  // Ready Stock Single & Bulk Share state
+  const [selectedShareIds, setSelectedShareIds] = useState<Record<string, boolean>>({});
+  const [singleShareDevice, setSingleShareDevice] = useState<PhoneDevice | null>(null);
+  const [bulkShareList, setBulkShareList] = useState<PhoneDevice[] | null>(null);
 
   // Stock Audit state
   const [auditImeiInput, setAuditImeiInput] = useState('');
@@ -87,6 +97,11 @@ export const StockPage: React.FC = () => {
     });
   }, [activeDevices, masterDevices, tab, gradeFilter, statusFilter, floorFilter, agingOnly, search]);
 
+  const selectedShareDevices = useMemo(
+    () => filtered.filter((d) => Boolean(selectedShareIds[d.id])),
+    [filtered, selectedShareIds]
+  );
+
   const labelItems = activeDevices.filter((d) => selectedIds[d.id]);
 
   return (
@@ -100,13 +115,15 @@ export const StockPage: React.FC = () => {
               ? `Ready to Sell & Share (${filtered.length})`
               : tab === 'floor'
                 ? `Shop Floor Stock (${filtered.length})`
-                : tab === 'audit'
-                  ? 'Stock Audit'
-                  : tab === 'labels'
-                    ? 'Barcode & SKU Label Studio'
-                    : tab === 'shifts'
-                      ? 'Multi-Location Stock Shifts'
-                      : `Inventory Management (${filtered.length})`}
+                : tab === 'grading'
+                  ? `Dealer Phone Grading (${filtered.length})`
+                  : tab === 'audit'
+                    ? 'Stock Audit'
+                    : tab === 'labels'
+                      ? 'Barcode & SKU Label Studio'
+                      : tab === 'shifts'
+                        ? 'Multi-Location Stock Shifts'
+                        : `Inventory Management (${filtered.length})`}
           </h1>
           <p className="text-xs text-slate-500">IMEI, Model, Storage, RAM, Selling Price &amp; Guardrails</p>
         </div>
@@ -124,27 +141,36 @@ export const StockPage: React.FC = () => {
             </button>
           )}
           <button
-            onClick={() => exportReadyStockXlsx(filtered)}
+            onClick={() => exportReadyStockXlsx(selectedShareDevices.length > 0 ? selectedShareDevices : filtered)}
             className="flex items-center gap-1.5 rounded-xl bg-[#134E35] px-3 py-2 text-xs font-bold text-white"
           >
-            <FileSpreadsheet className="h-4 w-4" /> Share Stock (.xlsx)
+            <FileSpreadsheet className="h-4 w-4" /> Excel (.xlsx)
           </button>
           <button
-            onClick={() => exportReadyStockPdf(filtered, shopConfig)}
+            onClick={() => {
+              const target = tab === 'ready' && selectedShareDevices.length > 0 ? selectedShareDevices : filtered;
+              if (target.length === 0) {
+                showToast('No devices available to share.');
+                return;
+              }
+              setBulkShareList(target);
+            }}
             className="flex items-center gap-1.5 rounded-xl border border-emerald-700 bg-white px-3 py-2 text-xs font-bold text-[#134E35]"
           >
-            <FileText className="h-4 w-4" /> Share Stock (PDF)
+            <FileText className="h-4 w-4" /> {selectedShareDevices.length > 0 ? `Share Selected (${selectedShareDevices.length})` : 'Share Stock'}
           </button>
           <button
-            onClick={() =>
-              shareWhatsAppText(
-                `${shopConfig.shopName} Ready Stock (${filtered.length}):\n` +
-                  filtered.slice(0, 20).map((d) => `• ${d.brand} ${d.model} (${d.ram}/${d.storage}) | IMEI ${d.imei} | ${formatCurrency(d.targetSellPrice)}`).join('\n')
-              )
-            }
+            onClick={() => {
+              const target = tab === 'ready' && selectedShareDevices.length > 0 ? selectedShareDevices : filtered;
+              if (target.length === 0) {
+                showToast('No devices available to share.');
+                return;
+              }
+              setBulkShareList(target);
+            }}
             className="flex items-center gap-1.5 rounded-xl bg-emerald-100 px-3 py-2 text-xs font-bold text-emerald-900"
           >
-            <Share2 className="h-4 w-4" /> WhatsApp
+            <Share2 className="h-4 w-4" /> WhatsApp Catalog
           </button>
         </div>
       </div>
@@ -155,6 +181,7 @@ export const StockPage: React.FC = () => {
           { key: 'ready', label: 'Ready to Sell & Share' },
           { key: 'floor', label: 'Shop Floor Stock' },
           { key: 'overall', label: 'Inventory Management' },
+          ...(!isSeller ? [{ key: 'grading', label: 'Dealer Phone Grading' }] : []),
           ...(!isSeller ? [{ key: 'audit', label: 'Stock Audit' }] : []),
           { key: 'labels', label: 'Barcode Label Studio' },
           { key: 'shifts', label: `Stock Shifts (${stockTransfers.filter((s) => s.status === 'in_transit').length} In Transit)` }
@@ -387,18 +414,93 @@ export const StockPage: React.FC = () => {
             </label>
           </div>
 
+          {tab === 'ready' && filtered.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-200 bg-emerald-50/70 px-4 py-2.5 text-xs">
+              <span className="font-bold text-emerald-950">
+                {selectedShareDevices.length > 0
+                  ? `${selectedShareDevices.length} of ${filtered.length} ready device(s) selected for Dealer Share`
+                  : 'Select checkboxes to build a bulk Dealer Share list, or click Share on any device for a single-customer quote'}
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSelectedShareIds(Object.fromEntries(filtered.map((d) => [d.id, true])))}
+                  className="rounded-lg bg-white px-3 py-1.5 font-bold text-[#134E35] ring-1 ring-emerald-300"
+                >
+                  Select All ({filtered.length})
+                </button>
+                {selectedShareDevices.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedShareIds({})}
+                    className="rounded-lg bg-white px-3 py-1.5 font-bold text-slate-700 ring-1 ring-slate-300"
+                  >
+                    Clear Selection
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
           <DeviceDataTable
             items={filtered}
             rowKey={(d) => d.id}
             defaultSortId="date"
             onRowClick={(dev) => setDetailDev(dev)}
             columns={([
+              ...(tab === 'ready'
+                ? [{
+                    id: 'select',
+                    label: 'Select',
+                    align: 'center' as const,
+                    render: (d: PhoneDevice) => (
+                      <div
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedShareIds((prev) => ({ ...prev, [d.id]: !prev[d.id] }));
+                        }}
+                        className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={Boolean(selectedShareIds[d.id])}
+                          onChange={(e) => setSelectedShareIds((prev) => ({ ...prev, [d.id]: e.target.checked }))}
+                          aria-label={`Select ${d.brand} ${d.model}`}
+                          className="h-4 w-4 accent-[#134E35]"
+                        />
+                      </div>
+                    )
+                  }]
+                : []),
               { id: 'name', label: 'Device Name', sortValue: (d) => `${d.brand} ${d.model}`, render: (d) => <span className="font-bold">{d.brand} {d.model}</span> },
               { id: 'brand', label: 'Brand', sortValue: (d) => d.brand, render: (d) => d.brand },
               { id: 'model', label: 'Model', sortValue: (d) => d.model, render: (d) => d.model },
               { id: 'imei', label: 'IMEI / Serial', sortValue: (d) => d.imei, render: (d) => d.imei },
               { id: 'specs', label: 'RAM / Storage', render: (d) => `${d.ram}/${d.storage}` },
-              { id: 'grade', label: 'Grade', sortValue: (d) => d.grade, render: (d) => <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">{d.grade}</span> },
+              {
+                id: 'grade',
+                label: 'Grade',
+                sortValue: (d) => d.grade,
+                render: (d) =>
+                  tab === 'grading' && !isSeller ? (
+                    <div onClick={(e) => e.stopPropagation()}>
+                      <select
+                        value={d.grade}
+                        onChange={async (e) => {
+                          await updateDeviceRecord({ ...d, grade: e.target.value });
+                          showToast(`Updated ${d.model} grade to ${e.target.value}`);
+                        }}
+                        className="rounded-lg border bg-white px-2 py-1 text-[11px] font-bold text-emerald-900"
+                      >
+                        {Object.values(DeviceGrade).map((g) => (
+                          <option key={g}>{g}</option>
+                        ))}
+                      </select>
+                    </div>
+                  ) : (
+                    <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">{d.grade}</span>
+                  )
+              },
               ...(!isSeller && tab !== 'ready'
                 ? [{ id: 'cost', label: 'Purchase+Repair', align: 'right' as const, sortValue: (d: PhoneDevice) => (d.buyPrice || 0) + (d.repairCost || 0), render: (d: PhoneDevice) => formatCurrency((d.buyPrice || 0) + (d.repairCost || 0)) }]
                 : []),
@@ -425,6 +527,15 @@ export const StockPage: React.FC = () => {
                 align: 'right',
                 render: (dev) => (
                   <div className="inline-flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                    {tab === 'ready' && (
+                      <button
+                        type="button"
+                        onClick={() => setSingleShareDevice(dev)}
+                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-[11px] font-bold text-[#134E35] ring-1 ring-emerald-200 hover:bg-emerald-100"
+                      >
+                        <Share2 className="h-3.5 w-3.5" /> Share
+                      </button>
+                    )}
                     {dev.status === DeviceStatus.IN_REPAIR && !isSeller && (
                       <button
                         onClick={() => {
@@ -458,6 +569,31 @@ export const StockPage: React.FC = () => {
               }
             ] as TableColumn<PhoneDevice>[])}
           />
+
+          {tab === 'ready' && selectedShareDevices.length > 0 && (
+            <div className="sticky bottom-16 lg:bottom-4 z-20 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-slate-900 px-5 py-3.5 text-white shadow-2xl">
+              <div>
+                <p className="text-sm font-extrabold">{selectedShareDevices.length} Device(s) Selected</p>
+                <p className="text-[11px] text-slate-300">Ready to export Dealer Distribution PDF, Excel, or WhatsApp</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSelectedShareIds({})}
+                  className="rounded-xl border border-slate-600 px-3 py-2 text-xs font-bold text-slate-200 hover:bg-slate-800"
+                >
+                  Clear
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBulkShareList(selectedShareDevices)}
+                  className="flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-extrabold text-slate-950 hover:bg-emerald-400"
+                >
+                  <Share2 className="h-4 w-4" /> Share Selected ({selectedShareDevices.length})
+                </button>
+              </div>
+            </div>
+          )}
         </>
       )}
 
@@ -669,6 +805,33 @@ export const StockPage: React.FC = () => {
             </div>
           </div>
         </div>
+      )}
+      {singleShareDevice && (
+        <SingleCustomerSharePreviewModal
+          device={singleShareDevice}
+          shopConfig={shopConfig}
+          dealers={dealers}
+          transactions={transactions}
+          allDevices={devices}
+          ledgerEntries={ledgerEntries}
+          onOpenLightbox={setLightbox}
+          onToast={showToast}
+          onClose={() => setSingleShareDevice(null)}
+        />
+      )}
+
+      {bulkShareList && (
+        <BulkDealerShareModal
+          devices={bulkShareList}
+          shopConfig={shopConfig}
+          branchContact={`${branchName(selectedBranchId)} • ${shopConfig.phone}`}
+          dealers={dealers}
+          transactions={transactions}
+          allDevices={devices}
+          ledgerEntries={ledgerEntries}
+          onToast={showToast}
+          onClose={() => setBulkShareList(null)}
+        />
       )}
     </div>
   );
