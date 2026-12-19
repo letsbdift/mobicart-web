@@ -224,168 +224,26 @@ export const DashboardPage: React.FC<{
         </div>
       </div>
 
-      {/* QUICK TRADE */}
-      <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-extrabold tracking-wider text-slate-500">QUICK TRADE</span>
-          <span className="text-xs text-slate-400">Fast counter actions</span>
-        </div>
-
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          {/* BUY IN */}
-          <div className="space-y-3 rounded-2xl bg-white p-4 shadow-sm">
-            <p className="flex items-center gap-2 text-xs font-extrabold text-emerald-700">
-              <span className="h-2 w-2 rounded-full bg-emerald-500" /> BUY IN
-            </p>
-            <div className="grid grid-cols-2 gap-3">
-              <button
-                onClick={() => onNavigate('buy')}
-                className="rounded-xl bg-emerald-50 p-4 text-left transition hover:ring-2 hover:ring-emerald-300"
-              >
-                <div className="mb-2.5 flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-600 text-white">
-                  <UserPlus className="h-5 w-5" />
-                </div>
-                <p className="text-base font-extrabold text-slate-900">Buy</p>
-                <p className="text-xs font-medium text-slate-600">Customer KYC</p>
-              </button>
-
-              <button
-                disabled={isSeller}
-                onClick={() => onNavigate('vendors_po')}
-                className="rounded-xl bg-teal-50 p-4 text-left transition hover:ring-2 hover:ring-teal-300 disabled:opacity-50"
-              >
-                <div className="mb-2.5 flex h-10 w-10 items-center justify-center rounded-xl bg-teal-600 text-white">
-                  <Truck className="h-5 w-5" />
-                </div>
-                <p className="text-base font-extrabold text-slate-900">Dealer Buy</p>
-                <p className="text-xs font-medium text-slate-600">Bulk B2B</p>
-              </button>
-            </div>
-          </div>
-
-          {/* SELL OUT */}
-          <div className="space-y-3 rounded-2xl bg-white p-4 shadow-sm">
-            <p className="flex items-center gap-2 text-xs font-extrabold text-indigo-700">
-              <span className="h-2 w-2 rounded-full bg-indigo-500" /> SELL OUT
-            </p>
-            <div className="grid grid-cols-2 gap-3">
-              <button
-                onClick={() => onNavigate('sell', { saleChannel: 'Customer' })}
-                className="rounded-xl bg-indigo-50 p-4 text-left transition hover:ring-2 hover:ring-indigo-300"
-              >
-                <div className="mb-2.5 flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-600 text-white">
-                  <ShoppingBag className="h-5 w-5" />
-                </div>
-                <p className="text-base font-extrabold text-slate-900">Sell</p>
-                <p className="text-xs font-medium text-slate-600">Retail POS</p>
-              </button>
-
-              <button
-                onClick={() => onNavigate('sell', { saleChannel: 'Dealer' })}
-                className="rounded-xl bg-slate-100 p-4 text-left transition hover:ring-2 hover:ring-slate-400"
-              >
-                <div className="mb-2.5 flex h-10 w-10 items-center justify-center rounded-xl bg-slate-900 text-white">
-                  <Package className="h-5 w-5" />
-                </div>
-                <p className="text-base font-extrabold text-slate-900">Dealer Sell</p>
-                <p className="text-xs font-medium text-slate-600">B2B Lot</p>
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* OPERATIONAL TOOLS — Select Workflow (8 One-Tap Tools) */}
+      {/* QUICK TRADE & SHORTCUTS (Row 1, Row 2, Row 3) */}
       {(() => {
-        const canGuessBuyback = isAdmin || hasPermission('buy_back_guess', 'view') || hasPermission('phone_check', 'view');
-        const tools = [
-          {
-            id: 'buy',
-            title: 'Buy',
-            subtitle: 'Customer purchase & KYC',
-            group: 'Purchasing & Diagnostics',
-            allowed: isAdmin || isSeller || hasPermission('buy_phone', 'view'),
-            icon: <UserPlus className="h-5 w-5 text-white" />,
-            iconBg: 'bg-emerald-600',
-            cardBg: 'bg-white border-emerald-100',
-            onClick: () => onNavigate('buy')
-          },
-          {
-            id: 'dealer_buy',
-            title: 'Dealer Buy',
-            subtitle: 'Bulk B2B purchase orders',
-            group: 'Purchasing & Diagnostics',
-            allowed: !isSeller && (isAdmin || hasPermission('dealer_buy', 'view')),
-            icon: <Truck className="h-5 w-5 text-white" />,
-            iconBg: 'bg-teal-600',
-            cardBg: 'bg-white border-teal-100',
-            onClick: () => onNavigate('vendors_po')
-          },
-          {
-            id: 'ready_share',
-            title: 'Ready to Sell & Share',
-            subtitle: 'Share quotes & dealer catalog',
-            group: 'Stock & Grading',
-            allowed: isAdmin || isSeller || hasPermission('share_stock', 'view'),
-            icon: <Share2 className="h-5 w-5 text-white" />,
-            iconBg: 'bg-[#134E35]',
-            cardBg: 'bg-white border-emerald-100',
-            onClick: () => onNavigate('stock', { stockTab: 'ready' })
-          },
-          {
-            id: 'inventory_mgmt',
-            title: 'Inventory Management',
-            subtitle: 'Master branch stock & transfers',
-            group: 'Stock & Grading',
-            allowed: isAdmin || isSeller || hasPermission('inventory_management', 'view'),
-            icon: <Layers className="h-5 w-5 text-white" />,
-            iconBg: 'bg-slate-800',
-            cardBg: 'bg-white border-slate-200',
-            onClick: () => onNavigate('stock', { stockTab: 'overall' })
-          },
-          {
-            id: 'dealer_grading',
-            title: 'Dealer Phone Grading',
-            subtitle: 'Update A/B/C grades & repair cost',
-            group: 'Stock & Grading',
-            allowed: !isSeller && (isAdmin || hasPermission('inventory_management', 'edit')),
-            icon: <Award className="h-5 w-5 text-white" />,
-            iconBg: 'bg-amber-600',
-            cardBg: 'bg-white border-amber-100',
-            onClick: () => onNavigate('stock', { stockTab: 'grading' })
-          },
-          {
-            id: 'stock_audit',
-            title: 'Stock Audit',
-            subtitle: 'Rapid shelf IMEI reconciliation',
-            group: 'Stock & Grading',
-            allowed: !isSeller && (isAdmin || hasPermission('inventory_management', 'view')),
-            icon: <ClipboardCheck className="h-5 w-5 text-white" />,
-            iconBg: 'bg-indigo-600',
-            cardBg: 'bg-white border-indigo-100',
-            onClick: () => onNavigate('stock', { stockTab: 'audit' })
-          },
-          {
-            id: 'txn_history',
-            title: 'Transaction History',
-            subtitle: 'Sales, purchases & photo log',
-            group: 'Sales & Accounting',
-            allowed: isAdmin || hasPermission('transaction_history', 'view'),
-            icon: <History className="h-5 w-5 text-white" />,
-            iconBg: 'bg-violet-600',
-            cardBg: 'bg-white border-violet-100',
-            onClick: () => onNavigate('transactions')
-          }
-        ].filter((t) => t.allowed);
+        const canHealthBuyback = isAdmin || hasPermission('buy_back_guess', 'view') || hasPermission('phone_check', 'view');
+        const canBuy = isAdmin || isSeller || hasPermission('buy_phone', 'view');
+        const canDealerBuy = !isSeller && (isAdmin || hasPermission('dealer_buy', 'view'));
+        const canSell = isAdmin || isSeller || hasPermission('sell_phone', 'view');
+        const canReady = isAdmin || isSeller || hasPermission('share_stock', 'view');
+        const canInventory = !isSeller && (isAdmin || hasPermission('inventory_management', 'view'));
+        const canGrading = !isSeller && (isAdmin || hasPermission('inventory_management', 'edit'));
+        const canAudit = !isSeller && (isAdmin || hasPermission('inventory_management', 'view'));
+        const canHistory = isAdmin || hasPermission('transaction_history', 'view');
 
         return (
-          <div className="space-y-3">
+          <div className="space-y-4">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-extrabold tracking-wider text-slate-500">SELECT WORKFLOW</span>
-              <span className="text-xs text-slate-500">One-tap operational tools</span>
+              <span className="text-xs font-extrabold tracking-wider text-slate-500">QUICK TRADE &amp; SHORTCUTS</span>
+              <span className="text-xs text-slate-400">Select workflow</span>
             </div>
 
-            {canGuessBuyback && (
+            {canHealthBuyback && (
               <button
                 type="button"
                 onClick={() => onNavigate('buyback')}
@@ -397,13 +255,13 @@ export const DashboardPage: React.FC<{
                   </div>
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <p className="text-base font-extrabold">Guess Buyback &amp; Phone check</p>
+                      <p className="text-base font-extrabold">Assess Phone Health &amp; Buyback</p>
                       <span className="rounded-full bg-amber-400/20 px-2 py-0.5 text-[10px] font-extrabold text-amber-200">
-                        FEATURED AI &amp; 13-PT CHECK
+                        AI &amp; 13-PT CHECK
                       </span>
                     </div>
                     <p className="mt-0.5 text-xs text-emerald-100/90">
-                      Assess Phone Health, unlisted model lookup, 13-point hardware test &amp; Gemini AI offer estimate
+                      Assess Phone Health &amp; Buyback, Diagnose Existing Stock &amp; Gemini AI offer estimate
                     </p>
                   </div>
                 </div>
@@ -411,22 +269,145 @@ export const DashboardPage: React.FC<{
               </button>
             )}
 
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-              {tools.map((tool) => (
-                <button
-                  key={tool.id}
-                  type="button"
-                  onClick={tool.onClick}
-                  className={`flex flex-col items-start rounded-2xl border p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${tool.cardBg}`}
-                >
-                  <div className={`mb-2.5 flex h-10 w-10 items-center justify-center rounded-xl ${tool.iconBg}`}>
-                    {tool.icon}
-                  </div>
-                  <p className="text-sm font-extrabold text-slate-900 leading-snug">{tool.title}</p>
-                  <p className="mt-0.5 text-[11px] font-medium text-slate-500 line-clamp-2">{tool.subtitle}</p>
-                </button>
-              ))}
+            {/* Row 1: Buy | Dealer Buy (Side by side) */}
+            <div className="grid grid-cols-2 gap-3.5">
+              <button
+                type="button"
+                disabled={!canBuy}
+                onClick={() => onNavigate('buy')}
+                className="rounded-2xl border border-emerald-100 bg-emerald-50/90 p-4 text-left shadow-sm transition hover:ring-2 hover:ring-emerald-300 disabled:opacity-50"
+              >
+                <div className="mb-2.5 flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-600 text-white">
+                  <UserPlus className="h-5 w-5" />
+                </div>
+                <p className="text-base font-extrabold text-slate-900">Buy</p>
+                <p className="text-xs font-medium text-slate-600">Customer KYC</p>
+              </button>
+
+              <button
+                type="button"
+                disabled={!canDealerBuy}
+                onClick={() => onNavigate('vendors_po')}
+                className="rounded-2xl border border-teal-100 bg-teal-50/90 p-4 text-left shadow-sm transition hover:ring-2 hover:ring-teal-300 disabled:opacity-50"
+              >
+                <div className="mb-2.5 flex h-10 w-10 items-center justify-center rounded-xl bg-teal-600 text-white">
+                  <Truck className="h-5 w-5" />
+                </div>
+                <p className="text-base font-extrabold text-slate-900">Dealer Buy</p>
+                <p className="text-xs font-medium text-slate-600">Bulk B2B</p>
+              </button>
             </div>
+
+            {/* Row 2: Sell | Dealer Sell (Side by side) */}
+            <div className="grid grid-cols-2 gap-3.5">
+              <button
+                type="button"
+                disabled={!canSell}
+                onClick={() => onNavigate('sell', { saleChannel: 'Customer' })}
+                className="rounded-2xl border border-indigo-100 bg-indigo-50/90 p-4 text-left shadow-sm transition hover:ring-2 hover:ring-indigo-300 disabled:opacity-50"
+              >
+                <div className="mb-2.5 flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-600 text-white">
+                  <ShoppingBag className="h-5 w-5" />
+                </div>
+                <p className="text-base font-extrabold text-slate-900">Sell</p>
+                <p className="text-xs font-medium text-slate-600">Retail POS</p>
+              </button>
+
+              <button
+                type="button"
+                disabled={!canSell}
+                onClick={() => onNavigate('sell', { saleChannel: 'Dealer' })}
+                className="rounded-2xl border border-slate-200 bg-slate-100 p-4 text-left shadow-sm transition hover:ring-2 hover:ring-slate-400 disabled:opacity-50"
+              >
+                <div className="mb-2.5 flex h-10 w-10 items-center justify-center rounded-xl bg-slate-900 text-white">
+                  <Package className="h-5 w-5" />
+                </div>
+                <p className="text-base font-extrabold text-slate-900">Dealer Sell</p>
+                <p className="text-xs font-medium text-slate-600">B2B Lot</p>
+              </button>
+            </div>
+
+            {/* Row 3: Unified Square-Shaped Inventory & Management Section */}
+            <div className="mx-auto w-full max-w-2xl rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm">
+              <div className="mb-3 flex items-center justify-between">
+                <p className="text-xs font-extrabold uppercase tracking-wider text-slate-700">
+                  Inventory &amp; Management
+                </p>
+                <span className="text-[11px] font-medium text-slate-400">Grouped Shortcuts</span>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  disabled={!canReady}
+                  onClick={() => onNavigate('stock', { stockTab: 'ready' })}
+                  className="flex aspect-[4/3] sm:aspect-square flex-col items-center justify-center rounded-2xl border border-emerald-100 bg-emerald-50/70 p-3 text-center transition hover:ring-2 hover:ring-emerald-300 disabled:opacity-45"
+                >
+                  <div className="mb-2.5 flex h-11 w-11 items-center justify-center rounded-xl bg-[#134E35] text-white shadow-sm">
+                    <Share2 className="h-5 w-5" />
+                  </div>
+                  <p className="text-sm font-extrabold text-slate-900">Ready to Sell</p>
+                  <p className="mt-0.5 text-[11px] text-slate-500">Catalog &amp; Share</p>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!canInventory}
+                  onClick={() => onNavigate('stock', { stockTab: 'overall' })}
+                  className="flex aspect-[4/3] sm:aspect-square flex-col items-center justify-center rounded-2xl border border-teal-100 bg-teal-50/70 p-3 text-center transition hover:ring-2 hover:ring-teal-300 disabled:opacity-45"
+                >
+                  <div className="mb-2.5 flex h-11 w-11 items-center justify-center rounded-xl bg-teal-700 text-white shadow-sm">
+                    <Layers className="h-5 w-5" />
+                  </div>
+                  <p className="text-sm font-extrabold text-slate-900">Inventory Management</p>
+                  <p className="mt-0.5 text-[11px] text-slate-500">Master branch stock</p>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!canGrading}
+                  onClick={() => onNavigate('stock', { stockTab: 'grading' })}
+                  className="flex aspect-[4/3] sm:aspect-square flex-col items-center justify-center rounded-2xl border border-amber-100 bg-amber-50/70 p-3 text-center transition hover:ring-2 hover:ring-amber-300 disabled:opacity-45"
+                >
+                  <div className="mb-2.5 flex h-11 w-11 items-center justify-center rounded-xl bg-amber-600 text-white shadow-sm">
+                    <Award className="h-5 w-5" />
+                  </div>
+                  <p className="text-sm font-extrabold text-slate-900">Dealer Phone Grading</p>
+                  <p className="mt-0.5 text-[11px] text-slate-500">A/B/C &amp; refurb cost</p>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!canAudit}
+                  onClick={() => onNavigate('stock', { stockTab: 'audit' })}
+                  className="flex aspect-[4/3] sm:aspect-square flex-col items-center justify-center rounded-2xl border border-indigo-100 bg-indigo-50/70 p-3 text-center transition hover:ring-2 hover:ring-indigo-300 disabled:opacity-45"
+                >
+                  <div className="mb-2.5 flex h-11 w-11 items-center justify-center rounded-xl bg-slate-900 text-white shadow-sm">
+                    <ClipboardCheck className="h-5 w-5" />
+                  </div>
+                  <p className="text-sm font-extrabold text-slate-900">Stock Audit</p>
+                  <p className="mt-0.5 text-[11px] text-slate-500">Shelf IMEI scan</p>
+                </button>
+              </div>
+            </div>
+
+            {canHistory && (
+              <button
+                type="button"
+                onClick={() => onNavigate('transactions')}
+                className="flex w-full items-center justify-between rounded-2xl border border-violet-100 bg-white px-4 py-3 text-left shadow-sm transition hover:border-violet-300"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-100 text-violet-700">
+                    <History className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-extrabold text-slate-900">Transaction History</p>
+                    <p className="text-[11px] text-slate-500">Sales, purchases &amp; captured photo previews</p>
+                  </div>
+                </div>
+                <ArrowRight className="h-4 w-4 text-slate-400" />
+              </button>
+            )}
           </div>
         );
       })()}

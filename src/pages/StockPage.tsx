@@ -278,6 +278,25 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
               </div>
             )}
 
+            {matched.length > 0 && (() => {
+              const matchedDevices = expectedDevices.filter((d) => scannedImeis.includes(d.imei));
+              return (
+                <div className="space-y-2">
+                  <p className="text-xs font-extrabold text-emerald-700">Matched Shelf Devices ({matchedDevices.length})</p>
+                  <DeviceDataTable
+                    items={matchedDevices}
+                    rowKey={(d) => d.id}
+                    columns={[
+                      { id: 'name', label: 'Device Name', sortValue: (d) => `${d.brand} ${d.model}`, render: (d) => <span className="font-bold">{d.brand} {d.model} ({d.storage})</span> },
+                      { id: 'imei', label: 'IMEI / Serial', sortValue: (d) => d.imei, render: (d) => d.imei },
+                      { id: 'grade', label: 'Grade', render: (d) => d.grade },
+                      { id: 'status', label: 'Status', render: () => <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">Matched</span> }
+                    ]}
+                  />
+                </div>
+              );
+            })()}
+
             {unrecorded.length > 0 && (
               <div className="space-y-1 rounded-2xl bg-white p-4 shadow-sm">
                 <p className="text-xs font-extrabold text-rose-700">Unrecorded / Wrong Branch IMEIs ({unrecorded.length})</p>

@@ -225,20 +225,20 @@ export const BuybackAndDiagnosticsPage: React.FC<{
           ) : (
             <Smartphone className="h-5 w-5 text-[#134E35]" />
           )}
-          Guess Buyback &amp; Phone check
+          Assess Phone Health &amp; Buyback
         </h1>
 
         <div className="flex flex-col items-end gap-1">
           <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
-            Assess Phone Health
+            Inspection Mode
           </span>
           <select
-            aria-label="Assess Phone Health"
+            aria-label="Inspection Mode"
             value={flowMode}
             onChange={(e) => setFlowMode(e.target.value as 'new' | 'stock')}
             className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-extrabold text-slate-900"
           >
-            <option value="new">Assess Phone Health</option>
+            <option value="new">Assess Phone Health &amp; Buyback</option>
             <option value="stock">Diagnose Existing Stock</option>
           </select>
         </div>

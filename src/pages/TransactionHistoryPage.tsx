@@ -46,7 +46,7 @@ const IntakeThumbBox: React.FC<{
 };
 
 export const TransactionHistoryPage: React.FC = () => {
-  const { transactions, devices, isSeller, completeDeviceRepair, showToast } = useMobiCart();
+  const { transactions, devices, rawDevicesForAdmin, isSeller, completeDeviceRepair, showToast } = useMobiCart();
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('All');
   const [dateFilter, setDateFilter] = useState<DateFilterValue>({ preset: 'all', customStart: '', customEnd: '' });
@@ -58,6 +58,11 @@ export const TransactionHistoryPage: React.FC = () => {
   const [repairCost, setRepairCost] = useState('0');
   const [readyCheck, setReadyCheck] = useState(true);
   const [repairNotes, setRepairNotes] = useState('');
+
+  const allLookupDevices = useMemo(
+    () => (rawDevicesForAdmin.length ? rawDevicesForAdmin : devices),
+    [rawDevicesForAdmin, devices]
+  );
 
   const filtered = useMemo(() => {
     return transactions.filter((t) => {
@@ -117,7 +122,10 @@ export const TransactionHistoryPage: React.FC = () => {
       ) : (
         <div className="space-y-3">
           {filtered.map((t) => {
-            const linkedDev = devices.find((d) => d.id === t.deviceId || (t.imei && d.imei === t.imei));
+            const imeiTokens = (t.imei || '').split(',').map((s) => s.trim()).filter(Boolean);
+            const linkedDev = allLookupDevices.find(
+              (d) => (t.deviceId && d.id === t.deviceId) || (imeiTokens.length > 0 && imeiTokens.includes(d.imei))
+            );
             const isInRepair = linkedDev && linkedDev.status === DeviceStatus.IN_REPAIR;
             // Strictly intake Mobile Photographs only (exclude KYC / ID proof photos)
             const intakePhotos = linkedDev?.devicePhotoUrls || [];
@@ -146,7 +154,6 @@ export const TransactionHistoryPage: React.FC = () => {
                       IMEI: <strong className="tabular-nums text-slate-800">{t.imei || '-'}</strong>
                     </span>
                     <span>Party: {t.partyName || 'Walk-in'}</span>
-                    <span>{formatDateTime(t.timestamp)}</span>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-0.5 text-xs">
@@ -161,7 +168,14 @@ export const TransactionHistoryPage: React.FC = () => {
                         Profit: {formatCurrency(t.profit)}
                       </span>
                     )}
-                    {isInRepair && !isSeller && linkedDev && (
+                  </div>
+
+                  <p className="text-[11px] font-medium text-slate-500">
+                    {formatDateTime(t.timestamp)}
+                  </p>
+
+                  {isInRepair && !isSeller && linkedDev && (
+                    <div className="pt-1">
                       <button
                         type="button"
                         onClick={(e) => {
@@ -175,8 +189,8 @@ export const TransactionHistoryPage: React.FC = () => {
                       >
                         <Wrench className="h-3.5 w-3.5" /> Move to Stock
                       </button>
-                    )}
-                  </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Right-aligned compact 60x60px rounded intake photo thumbnail */}
