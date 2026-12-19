@@ -63,7 +63,7 @@ export const TransactionHistoryPage: React.FC = () => {
           <option value={TransactionType.CUSTOMER_BUY}>{TransactionType.CUSTOMER_BUY}</option>
           <option value={TransactionType.DEALER_BUY}>{TransactionType.DEALER_BUY}</option>
           <option value={TransactionType.REPAIR}>{TransactionType.REPAIR}</option>
-          <option value={TransactionType.SIM_SALE}>{TransactionType.SIM_SALE}</option>
+          <option value="SIM Sale">SIM Sale</option>
         </select>
       </div>
 
