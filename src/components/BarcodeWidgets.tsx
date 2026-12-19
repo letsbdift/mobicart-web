@@ -1,0 +1,250 @@
+import React, { useEffect, useRef, useState } from 'react';
+import JsBarcode from 'jsbarcode';
+import { Camera, PenTool, QrCode, X } from 'lucide-react';
+
+export const CameraCaptureModal: React.FC<{
+  title: string;
+  onCapture: (blob: Blob) => void;
+  onClose: () => void;
+}> = ({ title, onCapture, onClose }) => {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [error, setError] = useState<string>('');
+
+  useEffect(() => {
+    let stream: MediaStream | null = null;
+    navigator.mediaDevices
+      ?.getUserMedia({ video: { facingMode: 'environment' }, audio: false })
+      .then((s) => {
+        stream = s;
+        if (videoRef.current) videoRef.current.srcObject = s;
+      })
+      .catch(() => setError('Camera access blocked or unavailable. Use Gallery upload below.'));
+
+    return () => {
+      stream?.getTracks().forEach((t) => t.stop());
+    };
+  }, []);
+
+  const snap = () => {
+    const v = videoRef.current;
+    if (!v) return;
+    const canvas = document.createElement('canvas');
+    canvas.width = v.videoWidth || 1280;
+    canvas.height = v.videoHeight || 720;
+    canvas.getContext('2d')?.drawImage(v, 0, 0);
+    canvas.toBlob(
+      (b) => {
+        if (b) {
+          onCapture(b);
+          onClose();
+        }
+      },
+      'image/jpeg',
+      0.85
+    );
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+      <div className="w-full max-w-md rounded-2xl bg-white p-4 shadow-xl">
+        <div className="mb-3 flex items-center justify-between">
+          <h3 className="font-bold text-slate-900">{title}</h3>
+          <button onClick={onClose} className="rounded-lg p-1 hover:bg-slate-100">
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+        {error ? (
+          <p className="rounded-xl bg-amber-50 p-4 text-sm text-amber-800">{error}</p>
+        ) : (
+          <video ref={videoRef} autoPlay playsInline className="aspect-video w-full rounded-xl bg-black object-cover" />
+        )}
+        <div className="mt-3 flex justify-end gap-2">
+          <button onClick={onClose} className="rounded-xl border px-4 py-2 text-sm font-medium">
+            Cancel
+          </button>
+          {!error && (
+            <button
+              onClick={snap}
+              className="flex items-center gap-2 rounded-xl bg-[#134E35] px-4 py-2 text-sm font-semibold text-white"
+            >
+              <Camera className="h-4 w-4" /> Capture Photo
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export const BarcodeScannerModal: React.FC<{
+  onDetected: (code: string) => void;
+  onClose: () => void;
+}> = ({ onDetected, onClose }) => {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [manual, setManual] = useState('');
+  const [note, setNote] = useState('Align IMEI barcode inside frame or scan with USB scanner');
+
+  useEffect(() => {
+    let stream: MediaStream | null = null;
+    let rafId = 0;
+    const win = window as unknown as {
+      BarcodeDetector?: new (opts: { formats: string[] }) => { detect: (v: HTMLVideoElement) => Promise<{ rawValue: string }[]> };
+    };
+    navigator.mediaDevices
+      ?.getUserMedia({ video: { facingMode: 'environment' } })
+      .then((s) => {
+        stream = s;
+        if (videoRef.current) videoRef.current.srcObject = s;
+        if (win.BarcodeDetector) {
+          const detector = new win.BarcodeDetector({ formats: ['code_128', 'ean_13', 'qr_code'] });
+          const tick = async () => {
+            if (videoRef.current && videoRef.current.readyState === 4) {
+              try {
+                const hits = await detector.detect(videoRef.current);
+                if (hits[0]?.rawValue) {
+                  const clean = hits[0].rawValue.replace(/\D/g, '').slice(0, 15) || hits[0].rawValue;
+                  onDetected(clean);
+                  onClose();
+                  return;
+                }
+              } catch {
+                // ignore frame error
+              }
+            }
+            rafId = requestAnimationFrame(tick);
+          };
+          rafId = requestAnimationFrame(tick);
+        } else {
+          setNote('Native browser BarcodeDetector not supported here — use USB scanner or enter IMEI manually below.');
+        }
+      })
+      .catch(() => setNote('Use USB scanner input or type 15-digit IMEI below.'));
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      stream?.getTracks().forEach((t) => t.stop());
+    };
+  }, [onDetected, onClose]);
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+      <div className="w-full max-w-md rounded-2xl bg-white p-4 shadow-xl">
+        <div className="mb-2 flex items-center justify-between">
+          <h3 className="flex items-center gap-2 font-bold">
+            <QrCode className="h-5 w-5 text-[#134E35]" /> Scan IMEI Barcode
+          </h3>
+          <button onClick={onClose}>
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+        <video ref={videoRef} autoPlay playsInline className="aspect-video w-full rounded-xl bg-slate-900 object-cover" />
+        <p className="mt-2 text-xs text-slate-600">{note}</p>
+        <div className="mt-3 flex gap-2">
+          <input
+            autoFocus
+            value={manual}
+            onChange={(e) => setManual(e.target.value)}
+            placeholder="Scan USB barcode or type IMEI..."
+            className="flex-1 rounded-xl border px-3 py-2 text-sm"
+          />
+          <button
+            onClick={() => {
+              if (manual.trim()) {
+                onDetected(manual.trim());
+                onClose();
+              }
+            }}
+            className="rounded-xl bg-[#134E35] px-4 py-2 text-sm font-semibold text-white"
+          >
+            Apply
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export const DigitalSignatureCanvas: React.FC<{
+  value: string;
+  onChange: (dataUrl: string) => void;
+}> = ({ value, onChange }) => {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const drawing = useRef(false);
+
+  const getPos = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  };
+
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between">
+        <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+          <PenTool className="h-3.5 w-3.5" /> Seller Digital Signature {value ? '✓ Saved' : ''}
+        </span>
+        <button
+          type="button"
+          onClick={() => {
+            const ctx = canvasRef.current?.getContext('2d');
+            if (ctx && canvasRef.current) {
+              ctx.clearRect(0, 0, canvasRef.current.width, canvasRef.current.height);
+              onChange('');
+            }
+          }}
+          className="text-xs font-semibold text-rose-600 hover:underline"
+        >
+          Clear
+        </button>
+      </div>
+      <canvas
+        ref={canvasRef}
+        width={420}
+        height={110}
+        onPointerDown={(e) => {
+          drawing.current = true;
+          const ctx = canvasRef.current?.getContext('2d');
+          const { x, y } = getPos(e);
+          if (ctx) {
+            ctx.beginPath();
+            ctx.moveTo(x, y);
+            ctx.lineWidth = 2.2;
+            ctx.strokeStyle = '#0f172a';
+          }
+        }}
+        onPointerMove={(e) => {
+          if (!drawing.current) return;
+          const ctx = canvasRef.current?.getContext('2d');
+          const { x, y } = getPos(e);
+          ctx?.lineTo(x, y);
+          ctx?.stroke();
+        }}
+        onPointerUp={() => {
+          drawing.current = false;
+          if (canvasRef.current) onChange(canvasRef.current.toDataURL('image/png'));
+        }}
+        className="w-full touch-none rounded-xl border border-dashed border-slate-300 bg-slate-50"
+      />
+    </div>
+  );
+};
+
+export const BarcodeSvg: React.FC<{ value: string; format?: 'CODE128' | 'EAN13' }> = ({ value, format = 'CODE128' }) => {
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  useEffect(() => {
+    if (!svgRef.current || !value) return;
+    try {
+      JsBarcode(svgRef.current, value, {
+        format: format === 'EAN13' && value.length === 13 ? 'EAN13' : 'CODE128',
+        width: 1.5,
+        height: 42,
+        displayValue: true,
+        fontSize: 11,
+        margin: 2
+      });
+    } catch {
+      // ignore invalid EAN13 checksum
+    }
+  }, [value, format]);
+
+  return <svg ref={svgRef} className="max-w-full" />;
+};

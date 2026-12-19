@@ -1,0 +1,1735 @@
+import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import {
+  User,
+  onAuthStateChanged,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  sendPasswordResetEmail,
+  signOut
+} from 'firebase/auth';
+import {
+  collection,
+  doc,
+  onSnapshot,
+  setDoc,
+  addDoc,
+  updateDoc,
+  runTransaction,
+  writeBatch,
+  query,
+  getDocs,
+  limit
+} from 'firebase/firestore';
+import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { auth, db, storage } from '../firebase/config';
+import {
+  AuditLogEntry,
+  Branch,
+  CashDeposit,
+  CashifyMarketRate,
+  Collections,
+  Dealer,
+  DeviceStatus,
+  ExpenseEntry,
+  FollowUpReminder,
+  GstPeriodLock,
+  LedgerEntry,
+  LiquidationLot,
+  OverrideRequest,
+  PaymentMode,
+  PaymentStatus,
+  PendingItem,
+  PhoneDevice,
+  PurchaseOrder,
+  RepairTicket,
+  RestockRequest,
+  ReturnRequest,
+  RewardLedgerEntry,
+  RoleDefinition,
+  ShopConfig,
+  SimSale,
+  StaffUser,
+  StockAuditRecord,
+  StockTransfer,
+  TacSpec,
+  Transaction,
+  TransactionType
+} from '../types/models';
+import {
+  DEFAULT_ROLES,
+  canDeactivateUser,
+  hasModulePerm,
+  isAdminOrAbove,
+  isSellerRestricted,
+  isSuperAdminUser,
+  isUserApproved,
+  resolveRoleForUser,
+  sanitizeDeviceForRole,
+  sanitizeTxnForRole
+} from '../services/rbac';
+import { computeGstBreakdown, computeRewardPointsForProfit } from '../services/gstAndMath';
+import { QueuedMutation, enqueueOfflineMutation, readOfflineQueue, writeOfflineQueue } from '../services/offlineSync';
+
+interface MobiCartContextValue {
+  firebaseUser: User | null;
+  authLoading: boolean;
+  currentUser: StaffUser | null;
+  activeRole: RoleDefinition;
+  isApproved: boolean;
+  isSeller: boolean;
+  isAdmin: boolean;
+  isSuperAdmin: boolean;
+  selectedBranchId: string;
+  setSelectedBranchId: (id: string) => void;
+  isOnline: boolean;
+  syncState: 'online' | 'offline' | 'syncing';
+  latencyMs: number | null;
+  retrySeconds: number;
+  offlineQueue: QueuedMutation[];
+  branches: Branch[];
+  roles: RoleDefinition[];
+  users: StaffUser[];
+  devices: PhoneDevice[];
+  rawDevicesForAdmin: PhoneDevice[];
+  transactions: Transaction[];
+  dealers: Dealer[];
+  ledgerEntries: LedgerEntry[];
+  followUps: FollowUpReminder[];
+  stockTransfers: StockTransfer[];
+  stockAudits: StockAuditRecord[];
+  tacSpecs: TacSpec[];
+  cashifyRates: CashifyMarketRate[];
+  overrideRequests: OverrideRequest[];
+  repairTickets: RepairTicket[];
+  returnRequests: ReturnRequest[];
+  restockRequests: RestockRequest[];
+  liquidationLots: LiquidationLot[];
+  cashDeposits: CashDeposit[];
+  purchaseOrders: PurchaseOrder[];
+  expenses: ExpenseEntry[];
+  gstPeriodLocks: GstPeriodLock[];
+  rewardLedger: RewardLedgerEntry[];
+  auditLogs: AuditLogEntry[];
+  simSales: SimSale[];
+  pendingItems: PendingItem[];
+  shopConfig: ShopConfig;
+  toast: string | null;
+  showToast: (msg: string) => void;
+  hasPermission: (moduleKey: string, action?: 'view' | 'create' | 'edit' | 'delete' | 'approve') => boolean;
+  branchName: (branchId: string) => string;
+  loginEmail: (email: string, pass: string) => Promise<void>;
+  registerAccount: (name: string, email: string, phone: string, pass: string, role: string) => Promise<{ pending: boolean }>;
+  resetPassword: (email: string) => Promise<void>;
+  logout: () => Promise<void>;
+  uploadCompressedImage: (blobOrFile: Blob, folder: string, prefix: string) => Promise<string>;
+  logAudit: (entry: Omit<AuditLogEntry, 'id' | 'timestamp' | 'userId' | 'userName' | 'role'>) => Promise<void>;
+  generateSeqNumber: (key: string, prefix: string) => Promise<string>;
+  submitCustomerPurchase: (device: Omit<PhoneDevice, 'id'>, reminders?: Partial<FollowUpReminder>[]) => Promise<string>;
+  bulkImportDevices: (devices: Omit<PhoneDevice, 'id'>[], lotCode?: string) => Promise<number>;
+  updateDeviceRecord: (device: PhoneDevice) => Promise<void>;
+  sellPhonePos: (params: {
+    device: PhoneDevice;
+    customerName: string;
+    customerPhone: string;
+    customerGstin?: string;
+    dealerId?: string;
+    sellingPrice: number;
+    discount: number;
+    paidAmount: number;
+    cashAmount: number;
+    upiAmount: number;
+    cardAmount: number;
+    paymentMode: string;
+    warrantyDays: number;
+    gstTreatment: 'normal' | 'margin_scheme';
+    interstate?: boolean;
+    overrideCodeUsed?: string;
+    overrideRequestId?: string;
+    sellingDate: number;
+  }) => Promise<Transaction>;
+  sellDealerLotPos: (params: {
+    items: { device: PhoneDevice; sellingPrice: number }[];
+    customerName: string;
+    customerPhone: string;
+    customerGstin?: string;
+    dealerId?: string;
+    discount: number;
+    paidAmount: number;
+    cashAmount: number;
+    upiAmount: number;
+    cardAmount: number;
+    paymentMode: string;
+    warrantyDays: number;
+    gstTreatment: 'normal' | 'margin_scheme';
+    interstate?: boolean;
+    sellingDate: number;
+  }) => Promise<Transaction>;
+  requestPriceOverride: (device: PhoneDevice, requestedPrice: number, reason: string) => Promise<string>;
+  reviewOverrideRequest: (req: OverrideRequest, decision: 'approved' | 'counter_offer' | 'declined', counterPrice?: number, note?: string) => Promise<void>;
+  initiateStockShift: (device: PhoneDevice, toBranch: Branch, carrier: string, tracking: string, notes: string) => Promise<void>;
+  receiveStockShift: (transfer: StockTransfer, hasDiscrepancy: boolean, discrepancyNote?: string) => Promise<void>;
+  saveFollowUp: (rem: Omit<FollowUpReminder, 'id'>) => Promise<void>;
+  completeFollowUp: (rem: FollowUpReminder) => Promise<void>;
+  recordPartialDuePayment: (entry: LedgerEntry, paidAmount: number, mode: string, paymentDate: number, nextDueDate: number) => Promise<void>;
+  createRepairTicket: (ticket: Omit<RepairTicket, 'id' | 'ticketNumber' | 'createdAt' | 'updatedAt'>) => Promise<string>;
+  updateRepairTicketStage: (ticket: RepairTicket, nextStage: RepairTicket['stage'], partsCost?: number, labor?: number) => Promise<void>;
+  completeDeviceRepair: (device: PhoneDevice, addedRepairCost: number, markReadyForSale?: boolean, notes?: string) => Promise<void>;
+  createReturnRequest: (params: { invoiceNumber: string; device: PhoneDevice; reason: string; refundAmount: number; refundMode: string }) => Promise<void>;
+  approveRestockDisposition: (rst: RestockRequest, disposition: NonNullable<RestockRequest['disposition']>) => Promise<void>;
+  createLiquidationLot: (lot: Omit<LiquidationLot, 'id'>) => Promise<void>;
+  submitCashDeposit: (branchId: string, declaredAmount: number) => Promise<string>;
+  confirmCashDeposit: (dep: CashDeposit, countedAmount: number, vaultNote: string) => Promise<void>;
+  createPurchaseOrder: (po: Omit<PurchaseOrder, 'id' | 'poNumber' | 'createdAt'>) => Promise<void>;
+  receivePurchaseOrder: (po: PurchaseOrder) => Promise<void>;
+  recordExpense: (exp: Omit<ExpenseEntry, 'id'>) => Promise<void>;
+  lockGstPeriod: (period: string, arn: string, outputTax: number, itc: number) => Promise<void>;
+  redeemStaffPoints: (points: number, itemLabel: string) => Promise<void>;
+  approveUserAccount: (user: StaffUser, role: string, branchId: string, isCashHandler?: boolean) => Promise<void>;
+  toggleUserStatus: (user: StaffUser, status: 'approved' | 'disabled' | 'rejected') => Promise<void>;
+  transferSuperAdmin: (targetUser: StaffUser) => Promise<void>;
+  saveRoleDefinition: (role: RoleDefinition) => Promise<void>;
+  saveBranch: (branch: Branch) => Promise<void>;
+  saveShopConfig: (cfg: ShopConfig) => Promise<void>;
+  saveDealer: (dealer: Omit<Dealer, 'id'> & { id?: string }) => Promise<void>;
+  saveDiagnosticReport: (device: PhoneDevice, report: NonNullable<PhoneDevice['diagnosticReport']>) => Promise<void>;
+}
+
+const DEFAULT_SHOP_CONFIG: ShopConfig = {
+  id: 'default',
+  shopName: 'M K COMMUNICATION',
+  ownerName: 'Store Owner',
+  gstin: '29AABCM1234F1Z5',
+  phone: '+91 98450 00111',
+  email: 'support@mkcommunication.in',
+  address: 'MG Road, Bengaluru, Karnataka 560001',
+  stateCode: '29',
+  invoiceFooter: 'Thank you for your business! Warranty as per invoice terms.',
+  staffPin: '1234',
+  defaultWarrantyDays: 7,
+  defaultPrintFormat: 'A4',
+  openingFloatDefault: 5000,
+  subscriptionPlan: 'Pro (Unlimited + Full Reports)'
+};
+
+const MobiCartContext = createContext<MobiCartContextValue | null>(null);
+
+export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [currentUser, setCurrentUser] = useState<StaffUser | null>(null);
+
+  const [branches, setBranches] = useState<Branch[]>([]);
+  const [roles, setRoles] = useState<RoleDefinition[]>([]);
+  const [users, setUsers] = useState<StaffUser[]>([]);
+  const [rawDevices, setRawDevices] = useState<PhoneDevice[]>([]);
+  const [rawTransactions, setRawTransactions] = useState<Transaction[]>([]);
+  const [dealers, setDealers] = useState<Dealer[]>([]);
+  const [ledgerEntries, setLedgerEntries] = useState<LedgerEntry[]>([]);
+  const [followUps, setFollowUps] = useState<FollowUpReminder[]>([]);
+  const [stockTransfers, setStockTransfers] = useState<StockTransfer[]>([]);
+  const [stockAudits, setStockAudits] = useState<StockAuditRecord[]>([]);
+  const [tacSpecs, setTacSpecs] = useState<TacSpec[]>([]);
+  const [cashifyRates, setCashifyRates] = useState<CashifyMarketRate[]>([]);
+  const [overrideRequests, setOverrideRequests] = useState<OverrideRequest[]>([]);
+  const [repairTickets, setRepairTickets] = useState<RepairTicket[]>([]);
+  const [returnRequests, setReturnRequests] = useState<ReturnRequest[]>([]);
+  const [restockRequests, setRestockRequests] = useState<RestockRequest[]>([]);
+  const [liquidationLots, setLiquidationLots] = useState<LiquidationLot[]>([]);
+  const [cashDeposits, setCashDeposits] = useState<CashDeposit[]>([]);
+  const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>([]);
+  const [expenses, setExpenses] = useState<ExpenseEntry[]>([]);
+  const [gstPeriodLocks, setGstPeriodLocks] = useState<GstPeriodLock[]>([]);
+  const [rewardLedger, setRewardLedger] = useState<RewardLedgerEntry[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+  const [simSales, setSimSales] = useState<SimSale[]>([]);
+  const [pendingItems, setPendingItems] = useState<PendingItem[]>([]);
+  const [shopConfig, setShopConfig] = useState<ShopConfig>(DEFAULT_SHOP_CONFIG);
+
+  const [selectedBranchId, setSelectedBranchId] = useState<string>('ALL');
+  const [isOnline, setIsOnline] = useState<boolean>(typeof navigator !== 'undefined' ? navigator.onLine : true);
+  const [syncState, setSyncState] = useState<'online' | 'offline' | 'syncing'>('online');
+  const [latencyMs, setLatencyMs] = useState<number | null>(null);
+  const [retrySeconds, setRetrySeconds] = useState<number>(0);
+  const [offlineQueue, setOfflineQueue] = useState<QueuedMutation[]>(readOfflineQueue());
+  const [toast, setToast] = useState<string | null>(null);
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 3800);
+  };
+
+  // Connectivity & latency monitor
+  useEffect(() => {
+    const onOnline = () => {
+      setIsOnline(true);
+      setSyncState('syncing');
+      setRetrySeconds(0);
+    };
+    const onOffline = () => {
+      setIsOnline(false);
+      setSyncState('offline');
+      setRetrySeconds(15);
+    };
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+
+    const timer = setInterval(async () => {
+      if (!navigator.onLine) {
+        setRetrySeconds((s) => (s > 1 ? s - 1 : 15));
+        return;
+      }
+      const start = performance.now();
+      try {
+        await getDocs(query(collection(db, Collections.SHOP_CONFIG), limit(1)));
+        setLatencyMs(Math.round(performance.now() - start));
+        setSyncState('online');
+      } catch {
+        setSyncState('offline');
+      }
+    }, 15000);
+
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+      clearInterval(timer);
+    };
+  }, []);
+
+  // Auth listener + real-time profile subscription
+  useEffect(() => {
+    let unsubProfile: (() => void) | null = null;
+    const unsubAuth = onAuthStateChanged(auth, (fbUser) => {
+      setFirebaseUser(fbUser);
+      if (unsubProfile) {
+        unsubProfile();
+        unsubProfile = null;
+      }
+      if (!fbUser) {
+        setCurrentUser(null);
+        setAuthLoading(false);
+        return;
+      }
+      unsubProfile = onSnapshot(
+        doc(db, Collections.USERS, fbUser.uid),
+        (snap) => {
+          if (snap.exists()) {
+            setCurrentUser({ ...(snap.data() as StaffUser), id: snap.id });
+          } else {
+            setCurrentUser({
+              id: fbUser.uid,
+              name: fbUser.email?.split('@')[0] || 'User',
+              email: fbUser.email || '',
+              phone: fbUser.phoneNumber || '',
+              role: 'Seller',
+              roleId: 'role-seller',
+              branchId: '',
+              storeId: 'default',
+              status: 'pending',
+              pinCode: '1234',
+              createdAt: Date.now()
+            });
+          }
+          setAuthLoading(false);
+        },
+        () => setAuthLoading(false)
+      );
+    });
+    return () => {
+      unsubAuth();
+      if (unsubProfile) unsubProfile();
+    };
+  }, []);
+
+  const activeRole = useMemo(() => resolveRoleForUser(currentUser, roles), [currentUser, roles]);
+  const isApproved = useMemo(() => isUserApproved(currentUser), [currentUser]);
+  const isSeller = useMemo(() => isSellerRestricted(currentUser, activeRole), [currentUser, activeRole]);
+  const isAdmin = useMemo(() => isAdminOrAbove(currentUser, activeRole), [currentUser, activeRole]);
+  const isSuperAdmin = useMemo(() => isSuperAdminUser(currentUser), [currentUser]);
+
+  // Enforce assigned branch lock for non-multi-branch roles
+  useEffect(() => {
+    if (currentUser && activeRole.branchRestriction !== 'ALL_BRANCHES' && currentUser.branchId && currentUser.branchId !== 'ALL') {
+      setSelectedBranchId(currentUser.branchId);
+    }
+  }, [currentUser, activeRole]);
+
+  // Subscribe to Firestore collections once signed in & approved
+  useEffect(() => {
+    if (!firebaseUser) return;
+    const unsubs: (() => void)[] = [];
+    const bind = <T extends { id?: string }>(colName: string, setter: React.Dispatch<React.SetStateAction<T[]>>) => {
+      unsubs.push(
+        onSnapshot(collection(db, colName), (snap) => {
+          setter(snap.docs.map((d) => ({ ...(d.data() as T), id: d.id })));
+        })
+      );
+    };
+
+    bind<Branch>(Collections.BRANCHES, setBranches);
+    bind<RoleDefinition>(Collections.ROLES, setRoles);
+    bind<StaffUser>(Collections.USERS, setUsers);
+
+    if (isApproved) {
+      bind<PhoneDevice>(Collections.DEVICES, setRawDevices);
+      bind<Transaction>(Collections.TRANSACTIONS, setRawTransactions);
+      bind<Dealer>(Collections.DEALERS, setDealers);
+      bind<LedgerEntry>(Collections.LEDGER_ENTRIES, setLedgerEntries);
+      bind<FollowUpReminder>(Collections.FOLLOW_UPS, setFollowUps);
+      bind<StockTransfer>(Collections.STOCK_TRANSFERS, setStockTransfers);
+      bind<StockAuditRecord>(Collections.STOCK_AUDITS, setStockAudits);
+      bind<TacSpec>(Collections.TAC_CATALOG, setTacSpecs);
+      bind<CashifyMarketRate>(Collections.CASHIFY_RATES, setCashifyRates);
+      bind<OverrideRequest>(Collections.OVERRIDE_REQUESTS, setOverrideRequests);
+      bind<RepairTicket>(Collections.REPAIR_TICKETS, setRepairTickets);
+      bind<ReturnRequest>(Collections.RETURN_REQUESTS, setReturnRequests);
+      bind<RestockRequest>(Collections.RESTOCK_REQUESTS, setRestockRequests);
+      bind<LiquidationLot>(Collections.LIQUIDATION_LOTS, setLiquidationLots);
+      bind<CashDeposit>(Collections.CASH_DEPOSITS, setCashDeposits);
+      bind<PurchaseOrder>(Collections.PURCHASE_ORDERS, setPurchaseOrders);
+      bind<ExpenseEntry>(Collections.EXPENSES, setExpenses);
+      bind<GstPeriodLock>(Collections.GST_PERIOD_LOCKS, setGstPeriodLocks);
+      bind<RewardLedgerEntry>(Collections.REWARD_LEDGER, setRewardLedger);
+      bind<AuditLogEntry>(Collections.AUDIT_LOGS, setAuditLogs);
+      bind<SimSale>(Collections.SIM_SALES, setSimSales);
+      bind<PendingItem>(Collections.PENDING_ITEMS, setPendingItems);
+      unsubs.push(
+        onSnapshot(doc(db, Collections.SHOP_CONFIG, 'default'), (snap) => {
+          if (snap.exists()) {
+            setShopConfig({ ...DEFAULT_SHOP_CONFIG, ...(snap.data() as ShopConfig), id: snap.id });
+          }
+        })
+      );
+    }
+
+    return () => unsubs.forEach((u) => u());
+  }, [firebaseUser, isApproved]);
+
+  // Flush queued mutations when online
+  useEffect(() => {
+    if (!isOnline || offlineQueue.length === 0 || !isApproved) return;
+    let active = true;
+    const flush = async () => {
+      const remaining: QueuedMutation[] = [];
+      for (const item of offlineQueue) {
+        try {
+          await addDoc(collection(db, item.collection), item.payload);
+        } catch {
+          remaining.push({ ...item, retries: item.retries + 1 });
+        }
+      }
+      if (active) {
+        writeOfflineQueue(remaining);
+        setOfflineQueue(remaining);
+      }
+    };
+    flush();
+    return () => {
+      active = false;
+    };
+  }, [isOnline, isApproved, offlineQueue.length]);
+
+  const branchScopeFilter = <T extends { branchId?: string }>(items: T[]): T[] => {
+    if (selectedBranchId === 'ALL' && activeRole.branchRestriction === 'ALL_BRANCHES') return items;
+    const target = selectedBranchId !== 'ALL' ? selectedBranchId : currentUser?.branchId;
+    if (!target || target === 'ALL') return items;
+    return items.filter((i) => i.branchId === target);
+  };
+
+  // Strict Cost & Profit Concealment projection
+  const devices = useMemo(
+    () => branchScopeFilter(rawDevices).map((d) => sanitizeDeviceForRole(d, activeRole)),
+    [rawDevices, selectedBranchId, activeRole, currentUser]
+  );
+
+  const transactions = useMemo(
+    () =>
+      branchScopeFilter(rawTransactions)
+        .map((t) => sanitizeTxnForRole(t, activeRole))
+        .sort((a, b) => b.timestamp - a.timestamp),
+    [rawTransactions, selectedBranchId, activeRole, currentUser]
+  );
+
+  const hasPermission = (moduleKey: string, action: 'view' | 'create' | 'edit' | 'delete' | 'approve' = 'view') =>
+    hasModulePerm(currentUser, activeRole, moduleKey, action);
+
+  const branchName = (branchId: string) => {
+    if (branchId === 'ALL') return 'All Branches';
+    return branches.find((b) => b.id === branchId)?.name || branchId || 'Main Branch';
+  };
+
+  const activeWriteBranch = () => {
+    if (selectedBranchId !== 'ALL') return selectedBranchId;
+    return currentUser?.branchId && currentUser.branchId !== 'ALL'
+      ? currentUser.branchId
+      : branches[0]?.id || 'branch-kora';
+  };
+
+  const logAudit = async (entry: Omit<AuditLogEntry, 'id' | 'timestamp' | 'userId' | 'userName' | 'role'>) => {
+    if (!currentUser) return;
+    await addDoc(collection(db, Collections.AUDIT_LOGS), {
+      ...entry,
+      timestamp: Date.now(),
+      userId: currentUser.id,
+      userName: currentUser.name,
+      role: activeRole.name
+    });
+  };
+
+  const generateSeqNumber = async (key: string, prefix: string): Promise<string> => {
+    const seqRef = doc(db, Collections.SYSTEM_SEQUENCES, key);
+    const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    const customPrefix = shopConfig.idPrefixes?.[key] || prefix;
+    try {
+      const nextNum = await runTransaction(db, async (tx) => {
+        const snap = await tx.get(seqRef);
+        const cur = snap.exists() ? Number((snap.data() as { count?: number }).count || 0) : 0;
+        const next = cur + 1;
+        tx.set(seqRef, { count: next, updatedAt: Date.now() }, { merge: true });
+        return next;
+      });
+      return `${customPrefix}-${today}-${String(nextNum).padStart(3, '0')}`;
+    } catch {
+      return `${customPrefix}-${today}-${Math.floor(100 + Math.random() * 900)}`;
+    }
+  };
+
+  const loginEmail = async (email: string, pass: string) => {
+    await signInWithEmailAndPassword(auth, email.trim(), pass);
+  };
+
+  const registerAccount = async (name: string, email: string, phone: string, pass: string, role: string) => {
+    const cred = await createUserWithEmailAndPassword(auth, email.trim(), pass);
+    const existing = await getDocs(query(collection(db, Collections.USERS), limit(1)));
+    const isFirst = existing.empty;
+    const profile: StaffUser = {
+      id: cred.user.uid,
+      name: name.trim(),
+      email: email.trim().toLowerCase(),
+      phone: phone.trim(),
+      role: isFirst ? 'Super Admin' : role,
+      roleId: isFirst ? 'role-super-admin' : 'role-seller',
+      branchId: isFirst ? 'ALL' : '',
+      storeId: 'default',
+      status: isFirst ? 'approved' : 'pending',
+      isApproved: isFirst,
+      pinCode: '1234',
+      rewardPoints: 0,
+      createdAt: Date.now()
+    };
+    await setDoc(doc(db, Collections.USERS, cred.user.uid), profile);
+    return { pending: !isFirst };
+  };
+
+  const resetPassword = async (email: string) => {
+    await sendPasswordResetEmail(auth, email.trim());
+  };
+
+  const logout = async () => {
+    await signOut(auth);
+  };
+
+  const uploadCompressedImage = async (blobOrFile: Blob, folder: string, prefix: string): Promise<string> => {
+    const compressToDataUrl = (maxDim: number, quality: number) =>
+      new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('Failed to read image file.'));
+        reader.onload = () => {
+          const img = new Image();
+          img.onerror = () => reject(new Error('Invalid or unsupported image format.'));
+          img.onload = () => {
+            let { width, height } = img;
+            if (width > maxDim || height > maxDim) {
+              if (width > height) {
+                height = Math.round((height * maxDim) / width);
+                width = maxDim;
+              } else {
+                width = Math.round((width * maxDim) / height);
+                height = maxDim;
+              }
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, width);
+            canvas.height = Math.max(1, height);
+            const ctx = canvas.getContext('2d');
+            ctx?.drawImage(img, 0, 0, canvas.width, canvas.height);
+            resolve(canvas.toDataURL('image/jpeg', quality));
+          };
+          img.src = String(reader.result);
+        };
+        reader.readAsDataURL(blobOrFile);
+      });
+
+    const dataUrl = await compressToDataUrl(1280, 0.72);
+
+    try {
+      const resp = await fetch(dataUrl);
+      const compressedBlob = await resp.blob();
+      const cleanPrefix = (prefix || 'photo').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 30);
+      const storageRef = ref(storage, `mobicart/${folder}/${cleanPrefix}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.jpg`);
+      await uploadBytes(storageRef, compressedBlob, { contentType: 'image/jpeg' });
+      return await getDownloadURL(storageRef);
+    } catch {
+      // Compact inline fallback keeps multi-photo payloads safely under Firestore's 1MB doc limit
+      return await compressToDataUrl(720, 0.5);
+    }
+  };
+
+  const submitCustomerPurchase = async (
+    deviceInput: Omit<PhoneDevice, 'id'>,
+    reminders: Partial<FollowUpReminder>[] = []
+  ): Promise<string> => {
+    const branchId = deviceInput.branchId && deviceInput.branchId !== 'ALL' ? deviceInput.branchId : activeWriteBranch();
+    const invNo = await generateSeqNumber('PURCHASE', 'PUR');
+    const devRef = doc(collection(db, Collections.DEVICES));
+    const batch = writeBatch(db);
+    const fullDevice: PhoneDevice = {
+      ...deviceInput,
+      id: devRef.id,
+      branchId,
+      devicePhotoUrls: Array.from(new Set((deviceInput.devicePhotoUrls || []).filter((u) => Boolean(u && u.trim())))),
+      kycImageUrls: Array.from(new Set((deviceInput.kycImageUrls || []).filter((u) => Boolean(u && u.trim())))),
+      sellerSignatureUrl: (deviceInput.sellerSignatureUrl || '').trim()
+    };
+    batch.set(devRef, fullDevice);
+
+    const dueAmount = Math.max(0, fullDevice.buyPrice - fullDevice.paidAmount);
+    const txnRef = doc(collection(db, Collections.TRANSACTIONS));
+    batch.set(txnRef, {
+      id: txnRef.id,
+      branchId,
+      type: TransactionType.CUSTOMER_BUY,
+      invoiceNumber: invNo,
+      deviceId: devRef.id,
+      imei: fullDevice.imei,
+      itemTitle: `${fullDevice.brand} ${fullDevice.model} ${fullDevice.storage}`.trim(),
+      partyId: fullDevice.customerPhone,
+      partyName: fullDevice.customerName,
+      partyPhone: fullDevice.customerPhone,
+      amount: fullDevice.buyPrice,
+      discount: 0,
+      costBasis: fullDevice.buyPrice,
+      profit: 0,
+      paidAmount: fullDevice.paidAmount,
+      cashAmount: fullDevice.cashPaid,
+      upiAmount: fullDevice.upiPaid,
+      dueAmount,
+      dueDate: fullDevice.purchasedAt + 7 * 86400000,
+      warrantyDays: fullDevice.warrantyDays,
+      gstNumber: '',
+      paymentMode: fullDevice.paymentMode,
+      paymentStatus: fullDevice.paymentStatus,
+      itemCount: 1,
+      staffUserId: currentUser?.id || '',
+      staffName: currentUser?.name || '',
+      timestamp: fullDevice.purchasedAt,
+      notes: fullDevice.notes
+    });
+
+    if (dueAmount > 0) {
+      const lRef = doc(collection(db, Collections.LEDGER_ENTRIES));
+      batch.set(lRef, {
+        id: lRef.id,
+        branchId,
+        partyType: 'CustomerBuyDue',
+        partyId: fullDevice.customerPhone || fullDevice.customerName,
+        partyName: fullDevice.customerName,
+        partyPhone: fullDevice.customerPhone,
+        entryType: 'Credit',
+        amount: dueAmount,
+        originalAmount: dueAmount,
+        paidTowardDue: fullDevice.paidAmount,
+        balanceAfter: dueAmount,
+        paymentMode: fullDevice.paymentMode,
+        referenceId: devRef.id,
+        imei: fullDevice.imei,
+        dueDate: fullDevice.purchasedAt + 7 * 86400000,
+        lastPaymentAt: 0,
+        settled: false,
+        description: `Balance payable to seller for ${fullDevice.brand} ${fullDevice.model}`,
+        timestamp: fullDevice.purchasedAt
+      });
+    }
+
+    reminders.forEach((r) => {
+      const rRef = doc(collection(db, Collections.FOLLOW_UPS));
+      batch.set(rRef, {
+        id: rRef.id,
+        branchId,
+        module: 'Buy Phone',
+        category: r.category || 'Follow-up',
+        title: r.title || `Follow-up: ${fullDevice.brand} ${fullDevice.model}`,
+        partyName: fullDevice.customerName,
+        partyPhone: fullDevice.customerPhone,
+        imei: fullDevice.imei,
+        referenceId: devRef.id,
+        scheduledAt: r.scheduledAt || Date.now() + 86400000,
+        completed: false,
+        approved: false,
+        completedAt: 0,
+        notes: r.notes || '',
+        createdBy: currentUser?.name || '',
+        createdAt: Date.now()
+      });
+    });
+
+    await batch.commit();
+    await logAudit({
+      action: 'BUY_DEVICE',
+      module: 'Buy Mobile',
+      severity: 'info',
+      branchId,
+      summary: `Purchased ${fullDevice.brand} ${fullDevice.model} (IMEI ${fullDevice.imei})`
+    });
+    return devRef.id;
+  };
+
+  const bulkImportDevices = async (items: Omit<PhoneDevice, 'id'>[], lotCode?: string): Promise<number> => {
+    const existingImeis = new Set(rawDevices.map((d) => d.imei));
+    const unique = items.filter((i) => i.imei && !existingImeis.has(i.imei));
+    if (!unique.length) return 0;
+    const lotId = lotCode || (await generateSeqNumber('LOT', 'LOT-BULK'));
+    const batch = writeBatch(db);
+    unique.forEach((item) => {
+      const dRef = doc(collection(db, Collections.DEVICES));
+      const bId = item.branchId && item.branchId !== 'ALL' ? item.branchId : activeWriteBranch();
+      batch.set(dRef, { ...item, id: dRef.id, branchId: bId, lotId });
+    });
+    await batch.commit();
+    await logAudit({
+      action: 'BULK_IMPORT',
+      module: 'Inventory',
+      severity: 'info',
+      branchId: activeWriteBranch(),
+      summary: `Bulk imported ${unique.length} devices under Lot ${lotId}`
+    });
+    return unique.length;
+  };
+
+  const updateDeviceRecord = async (device: PhoneDevice) => {
+    await setDoc(doc(db, Collections.DEVICES, device.id), device, { merge: true });
+    await logAudit({
+      action: 'UPDATE_DEVICE',
+      module: 'Inventory',
+      severity: 'info',
+      branchId: device.branchId,
+      summary: `Updated ${device.brand} ${device.model} (${device.imei})`
+    });
+  };
+
+  const sellPhonePos = async (params: {
+    device: PhoneDevice;
+    customerName: string;
+    customerPhone: string;
+    customerGstin?: string;
+    dealerId?: string;
+    sellingPrice: number;
+    discount: number;
+    paidAmount: number;
+    cashAmount: number;
+    upiAmount: number;
+    cardAmount: number;
+    paymentMode: string;
+    warrantyDays: number;
+    gstTreatment: 'normal' | 'margin_scheme';
+    interstate?: boolean;
+    overrideCodeUsed?: string;
+    overrideRequestId?: string;
+    sellingDate: number;
+  }): Promise<Transaction> => {
+    const { device, sellingPrice, discount, paidAmount, paymentMode } = params;
+    const realDevice = rawDevices.find((d) => d.id === device.id) || device;
+    if (realDevice.status === DeviceStatus.SOLD) {
+      throw new Error(`Device ${realDevice.imei} is already Sold.`);
+    }
+    const netSale = Math.max(0, sellingPrice - discount);
+    if (
+      isSeller &&
+      realDevice.minSellingPrice > 0 &&
+      netSale < realDevice.minSellingPrice &&
+      !params.overrideCodeUsed
+    ) {
+      throw new Error(`Price ₹${netSale} is below Admin Minimum ₹${realDevice.minSellingPrice}. Request an Admin Override.`);
+    }
+
+    // Wholesale credit limit enforcement
+    if (paymentMode === PaymentMode.DUE && params.dealerId) {
+      const dealer = dealers.find((d) => d.id === params.dealerId);
+      const dueDelta = Math.max(0, netSale - paidAmount);
+      if (dealer?.creditLimit && dealer.currentBalance + dueDelta > dealer.creditLimit) {
+        throw new Error(`Wholesale credit limit exceeded for ${dealer.shopName} (Limit ₹${dealer.creditLimit}).`);
+      }
+    }
+
+    const invoiceNumber = await generateSeqNumber('INVOICE', 'INV');
+    const costBasis = (realDevice.buyPrice || 0) + (realDevice.repairCost || 0);
+    const profit = netSale - costBasis;
+    const dueAmount = Math.max(0, netSale - paidAmount);
+    const gst = computeGstBreakdown({
+      sellingAmount: netSale,
+      costBasis,
+      treatment: params.gstTreatment,
+      interstate: params.interstate
+    });
+    const payStatus = dueAmount <= 0 ? PaymentStatus.PAID : paidAmount <= 0 ? PaymentStatus.DUE : PaymentStatus.PARTIAL;
+    const txnRef = doc(collection(db, Collections.TRANSACTIONS));
+    const txn: Transaction = {
+      id: txnRef.id,
+      branchId: realDevice.branchId,
+      type: TransactionType.PHONE_SALE,
+      invoiceNumber,
+      deviceId: realDevice.id,
+      imei: realDevice.imei,
+      itemTitle: `${realDevice.brand} ${realDevice.model} ${realDevice.storage}`.trim(),
+      partyId: params.dealerId || params.customerPhone,
+      partyName: params.customerName,
+      partyPhone: params.customerPhone,
+      partyGstin: params.customerGstin || '',
+      amount: netSale,
+      discount,
+      costBasis,
+      profit,
+      gstAmount: gst.totalGst,
+      cgstAmount: gst.cgst,
+      sgstAmount: gst.sgst,
+      igstAmount: gst.igst,
+      gstTreatment: params.gstTreatment,
+      hsnCode: '8517',
+      paidAmount,
+      cashAmount: params.cashAmount,
+      upiAmount: params.upiAmount,
+      cardAmount: params.cardAmount,
+      dueAmount,
+      dueDate: params.sellingDate + 7 * 86400000,
+      warrantyDays: params.warrantyDays,
+      gstNumber: params.customerGstin || shopConfig.gstin,
+      paymentMode,
+      paymentStatus: payStatus,
+      itemCount: 1,
+      staffUserId: currentUser?.id || '',
+      staffName: currentUser?.name || '',
+      overrideCodeUsed: params.overrideCodeUsed || '',
+      timestamp: params.sellingDate,
+      notes: ''
+    };
+
+    try {
+      await runTransaction(db, async (tx) => {
+        const dRef = doc(db, Collections.DEVICES, realDevice.id);
+        const snap = await tx.get(dRef);
+        if (snap.exists() && (snap.data() as PhoneDevice).status === DeviceStatus.SOLD) {
+          throw new Error('Device already sold in another terminal.');
+        }
+        tx.update(dRef, {
+          status: DeviceStatus.SOLD,
+          readyToSell: false,
+          soldPrice: sellingPrice,
+          discount,
+          warrantyDays: params.warrantyDays,
+          soldToCustomerName: params.customerName,
+          soldToCustomerPhone: params.customerPhone,
+          paymentMode,
+          paymentStatus: payStatus,
+          paidAmount,
+          cashPaid: params.cashAmount,
+          upiPaid: params.upiAmount,
+          soldAt: params.sellingDate
+        });
+        tx.set(txnRef, txn);
+
+        if (dueAmount > 0) {
+          const lRef = doc(collection(db, Collections.LEDGER_ENTRIES));
+          tx.set(lRef, {
+            id: lRef.id,
+            branchId: realDevice.branchId,
+            partyType: 'Customer',
+            partyId: params.customerPhone || params.customerName,
+            partyName: params.customerName,
+            partyPhone: params.customerPhone,
+            entryType: 'Credit',
+            amount: dueAmount,
+            originalAmount: dueAmount,
+            paidTowardDue: paidAmount,
+            balanceAfter: dueAmount,
+            paymentMode,
+            referenceId: txnRef.id,
+            imei: realDevice.imei,
+            dueDate: params.sellingDate + 7 * 86400000,
+            lastPaymentAt: 0,
+            settled: false,
+            description: `Receivable on ${txn.itemTitle} (${invoiceNumber})`,
+            timestamp: params.sellingDate
+          });
+        }
+
+        if (params.overrideRequestId) {
+          tx.update(doc(db, Collections.OVERRIDE_REQUESTS, params.overrideRequestId), { status: 'consumed' });
+        }
+
+        const earnedPts = computeRewardPointsForProfit(profit);
+        if (earnedPts > 0 && currentUser) {
+          const rwRef = doc(collection(db, Collections.REWARD_LEDGER));
+          tx.set(rwRef, {
+            id: rwRef.id,
+            staffId: currentUser.id,
+            staffName: currentUser.name,
+            branchId: realDevice.branchId,
+            points: earnedPts,
+            profitBasis: profit,
+            invoiceNumber,
+            description: `Earned on sale ${invoiceNumber} (10 pts / ₹100 gross profit)`,
+            timestamp: Date.now()
+          });
+        }
+      });
+    } catch (e) {
+      if (!navigator.onLine) {
+        setOfflineQueue(enqueueOfflineMutation({ label: `POS Sale ${invoiceNumber}`, collection: Collections.TRANSACTIONS, payload: txn as unknown as Record<string, unknown> }));
+        return txn;
+      }
+      throw e;
+    }
+
+    await logAudit({
+      action: 'POS_SALE',
+      module: 'Sell Mobile',
+      severity: params.overrideCodeUsed ? 'warning' : 'info',
+      branchId: realDevice.branchId,
+      summary: `Sold ${txn.itemTitle} (${invoiceNumber}) for ${netSale}${params.overrideCodeUsed ? ` with override ${params.overrideCodeUsed}` : ''}`
+    });
+    return txn;
+  };
+
+  const sellDealerLotPos: MobiCartContextValue['sellDealerLotPos'] = async (params) => {
+    if (!params.items.length) {
+      throw new Error('Select at least one phone for the Dealer B2B Lot.');
+    }
+    const resolved = params.items.map((item) => ({
+      device: rawDevices.find((d) => d.id === item.device.id) || item.device,
+      sellingPrice: item.sellingPrice
+    }));
+    const alreadySold = resolved.find((x) => x.device.status === DeviceStatus.SOLD);
+    if (alreadySold) {
+      throw new Error(`Device ${alreadySold.device.brand} ${alreadySold.device.model} (${alreadySold.device.imei}) is already Sold.`);
+    }
+    const badPrice = resolved.find((x) => x.sellingPrice <= 0);
+    if (badPrice) {
+      throw new Error(`Enter a valid B2B price for ${badPrice.device.brand} ${badPrice.device.model}.`);
+    }
+
+    const grossTotal = resolved.reduce((acc, x) => acc + x.sellingPrice, 0);
+    const effectiveDiscount = Math.min(Math.max(0, params.discount), grossTotal);
+    resolved.forEach(({ device, sellingPrice }) => {
+      const ratio = grossTotal > 0 ? sellingPrice / grossTotal : 0;
+      const unitNet = Math.max(0, sellingPrice - effectiveDiscount * ratio);
+      if (isSeller && device.minSellingPrice > 0 && unitNet < device.minSellingPrice) {
+        throw new Error(
+          `${device.brand} ${device.model} net price ₹${Math.round(unitNet)} is below Admin Minimum ₹${device.minSellingPrice}.`
+        );
+      }
+    });
+
+    const netSale = Math.max(0, grossTotal - effectiveDiscount);
+    const clampedPaid = Math.min(Math.max(0, params.paidAmount), netSale);
+    const dueAmount = Math.max(0, netSale - clampedPaid);
+
+    if (params.paymentMode === PaymentMode.DUE && params.dealerId) {
+      const dealer = dealers.find((d) => d.id === params.dealerId);
+      if (dealer?.creditLimit && dealer.currentBalance + dueAmount > dealer.creditLimit) {
+        throw new Error(`Wholesale credit limit exceeded for ${dealer.shopName} (Limit ₹${dealer.creditLimit}).`);
+      }
+    }
+
+    const invoiceNumber = await generateSeqNumber('B2B_INVOICE', 'B2B-INV');
+    const primaryDevice = resolved[0].device;
+    const totalCostBasis = resolved.reduce(
+      (acc, { device }) => acc + (device.buyPrice || 0) + (device.repairCost || 0),
+      0
+    );
+    const profit = netSale - totalCostBasis;
+    const gst = computeGstBreakdown({
+      sellingAmount: netSale,
+      costBasis: totalCostBasis,
+      treatment: params.gstTreatment,
+      interstate: params.interstate
+    });
+    const payStatus = dueAmount <= 0 ? PaymentStatus.PAID : clampedPaid <= 0 ? PaymentStatus.DUE : PaymentStatus.PARTIAL;
+    const lotImeis = resolved.map((x) => x.device.imei || x.device.id).join(',');
+    const txnRef = doc(collection(db, Collections.TRANSACTIONS));
+    const txn: Transaction = {
+      id: txnRef.id,
+      branchId: primaryDevice.branchId,
+      type: TransactionType.PHONE_SALE,
+      invoiceNumber,
+      deviceId: primaryDevice.id,
+      imei: lotImeis,
+      itemTitle: `${params.customerName || 'Dealer'} B2B Lot (${resolved.length} Units)`,
+      partyId: params.dealerId || params.customerPhone,
+      partyName: params.customerName,
+      partyPhone: params.customerPhone,
+      partyGstin: params.customerGstin || '',
+      amount: netSale,
+      discount: effectiveDiscount,
+      costBasis: totalCostBasis,
+      profit,
+      gstAmount: gst.totalGst,
+      cgstAmount: gst.cgst,
+      sgstAmount: gst.sgst,
+      igstAmount: gst.igst,
+      gstTreatment: params.gstTreatment,
+      hsnCode: '8517',
+      paidAmount: clampedPaid,
+      cashAmount: params.cashAmount,
+      upiAmount: params.upiAmount,
+      cardAmount: params.cardAmount,
+      dueAmount,
+      dueDate: params.sellingDate + 7 * 86400000,
+      warrantyDays: params.warrantyDays,
+      gstNumber: params.customerGstin || shopConfig.gstin,
+      paymentMode: params.paymentMode,
+      paymentStatus: payStatus,
+      itemCount: resolved.length,
+      staffUserId: currentUser?.id || '',
+      staffName: currentUser?.name || '',
+      overrideCodeUsed: '',
+      timestamp: params.sellingDate,
+      notes: resolved
+        .map(({ device, sellingPrice }) => `${device.brand} ${device.model} (${device.imei}): ₹${Math.round(sellingPrice)}`)
+        .join(' | ')
+    };
+
+    try {
+      await runTransaction(db, async (tx) => {
+        const refsAndSnaps = await Promise.all(
+          resolved.map(async (item) => {
+            const dRef = doc(db, Collections.DEVICES, item.device.id);
+            const snap = await tx.get(dRef);
+            return { item, dRef, snap };
+          })
+        );
+
+        refsAndSnaps.forEach(({ item, snap }) => {
+          if (snap.exists() && (snap.data() as PhoneDevice).status === DeviceStatus.SOLD) {
+            throw new Error(`Device ${item.device.brand} ${item.device.model} was already sold in another terminal.`);
+          }
+        });
+
+        refsAndSnaps.forEach(({ item, dRef }) => {
+          const ratio = grossTotal > 0 ? item.sellingPrice / grossTotal : 1 / resolved.length;
+          const unitDiscount = effectiveDiscount * ratio;
+          const unitPaid = clampedPaid * ratio;
+          const unitCash = params.cashAmount * ratio;
+          const unitUpi = params.upiAmount * ratio;
+          const tags = Array.from(new Set([...(item.device.inventoryTags || []), 'Dealer Liquidation']));
+          tx.update(dRef, {
+            status: DeviceStatus.SOLD,
+            readyToSell: false,
+            soldPrice: item.sellingPrice,
+            discount: unitDiscount,
+            warrantyDays: params.warrantyDays,
+            soldToCustomerName: params.customerName,
+            soldToCustomerPhone: params.customerPhone,
+            saleChannel: 'Dealer',
+            soldToDealerId: params.dealerId || '',
+            inventoryTags: tags,
+            paymentMode: params.paymentMode,
+            paymentStatus: payStatus,
+            paidAmount: unitPaid,
+            cashPaid: unitCash,
+            upiPaid: unitUpi,
+            soldAt: params.sellingDate
+          });
+        });
+
+        tx.set(txnRef, txn);
+
+        if (dueAmount > 0) {
+          const lRef = doc(collection(db, Collections.LEDGER_ENTRIES));
+          tx.set(lRef, {
+            id: lRef.id,
+            branchId: primaryDevice.branchId,
+            partyType: 'Customer',
+            partyId: params.dealerId || params.customerPhone || params.customerName,
+            partyName: params.customerName,
+            partyPhone: params.customerPhone,
+            entryType: 'Credit',
+            amount: dueAmount,
+            originalAmount: dueAmount,
+            paidTowardDue: clampedPaid,
+            balanceAfter: dueAmount,
+            paymentMode: params.paymentMode,
+            referenceId: txnRef.id,
+            imei: lotImeis,
+            dueDate: params.sellingDate + 7 * 86400000,
+            lastPaymentAt: 0,
+            settled: false,
+            description: `B2B lot receivable (${resolved.length} units • ${invoiceNumber})`,
+            timestamp: params.sellingDate
+          });
+        }
+
+        const earnedPts = computeRewardPointsForProfit(profit);
+        if (earnedPts > 0 && currentUser) {
+          const rwRef = doc(collection(db, Collections.REWARD_LEDGER));
+          tx.set(rwRef, {
+            id: rwRef.id,
+            staffId: currentUser.id,
+            staffName: currentUser.name,
+            branchId: primaryDevice.branchId,
+            points: earnedPts,
+            profitBasis: profit,
+            invoiceNumber,
+            description: `Earned on B2B lot ${invoiceNumber} (${resolved.length} units)`,
+            timestamp: Date.now()
+          });
+        }
+      });
+    } catch (e) {
+      if (!navigator.onLine) {
+        setOfflineQueue(
+          enqueueOfflineMutation({
+            label: `B2B Lot Sale ${invoiceNumber}`,
+            collection: Collections.TRANSACTIONS,
+            payload: txn as unknown as Record<string, unknown>
+          })
+        );
+        return txn;
+      }
+      throw e;
+    }
+
+    await logAudit({
+      action: 'B2B_LOT_SALE',
+      module: 'Sell Mobile',
+      severity: 'info',
+      branchId: primaryDevice.branchId,
+      summary: `Sold B2B lot ${txn.itemTitle} (${invoiceNumber}) for ${netSale}`
+    });
+    return txn;
+  };
+
+  const requestPriceOverride = async (device: PhoneDevice, requestedPrice: number, reason: string): Promise<string> => {
+    const reqNumber = await generateSeqNumber('OVERRIDE', 'REQ');
+    const full = rawDevices.find((d) => d.id === device.id) || device;
+    const refDoc = doc(collection(db, Collections.OVERRIDE_REQUESTS));
+    const req: OverrideRequest = {
+      id: refDoc.id,
+      requestNumber: reqNumber,
+      branchId: full.branchId,
+      deviceId: full.id,
+      imei: full.imei,
+      deviceTitle: `${full.brand} ${full.model}`.trim(),
+      sellerId: currentUser?.id || '',
+      sellerName: currentUser?.name || '',
+      costPrice: (full.buyPrice || 0) + (full.repairCost || 0),
+      minSellingPrice: full.minSellingPrice,
+      requestedPrice,
+      status: 'pending',
+      reason,
+      createdAt: Date.now()
+    };
+    await setDoc(refDoc, req);
+    return req.id;
+  };
+
+  const reviewOverrideRequest = async (
+    req: OverrideRequest,
+    decision: 'approved' | 'counter_offer' | 'declined',
+    counterPrice?: number,
+    note?: string
+  ) => {
+    const overrideCode =
+      decision === 'approved' || decision === 'counter_offer'
+        ? `OVR-${Math.floor(100000 + Math.random() * 900000)}`
+        : undefined;
+    await updateDoc(doc(db, Collections.OVERRIDE_REQUESTS, req.id), {
+      status: decision,
+      counterOfferPrice: counterPrice ?? null,
+      overrideCode: overrideCode ?? null,
+      adminNote: note || '',
+      reviewedBy: currentUser?.name || 'Admin',
+      reviewedAt: Date.now()
+    });
+    await logAudit({
+      action: `OVERRIDE_${decision.toUpperCase()}`,
+      module: 'POS Override',
+      severity: decision === 'approved' ? 'warning' : 'info',
+      branchId: req.branchId,
+      summary: `${decision} override ${req.requestNumber} for ${req.deviceTitle} (Requested ₹${req.requestedPrice})`
+    });
+  };
+
+  const initiateStockShift = async (device: PhoneDevice, toBranch: Branch, carrier: string, tracking: string, notes: string) => {
+    const shiftNumber = await generateSeqNumber('SHIFT', 'SHIFT');
+    const tRef = doc(collection(db, Collections.STOCK_TRANSFERS));
+    const batch = writeBatch(db);
+    batch.set(tRef, {
+      id: tRef.id,
+      shiftNumber,
+      deviceId: device.id,
+      imei: device.imei,
+      deviceTitle: `${device.brand} ${device.model}`,
+      fromBranchId: device.branchId,
+      fromBranchName: branchName(device.branchId),
+      toBranchId: toBranch.id,
+      toBranchName: toBranch.name,
+      carrierName: carrier,
+      trackingCode: tracking,
+      status: 'in_transit',
+      transferredBy: currentUser?.name || '',
+      notes,
+      timestamp: Date.now()
+    });
+    batch.update(doc(db, Collections.DEVICES, device.id), { status: DeviceStatus.IN_TRANSIT, readyToSell: false });
+    await batch.commit();
+  };
+
+  const receiveStockShift = async (transfer: StockTransfer, hasDiscrepancy: boolean, discrepancyNote?: string) => {
+    const batch = writeBatch(db);
+    batch.update(doc(db, Collections.STOCK_TRANSFERS, transfer.id), {
+      status: hasDiscrepancy ? 'discrepancy' : 'received',
+      discrepancyNote: discrepancyNote || '',
+      receivedBy: currentUser?.name || '',
+      receivedAt: Date.now()
+    });
+    batch.update(doc(db, Collections.DEVICES, transfer.deviceId), {
+      branchId: transfer.toBranchId,
+      status: hasDiscrepancy ? DeviceStatus.IN_REPAIR : DeviceStatus.IN_STOCK,
+      readyToSell: !hasDiscrepancy
+    });
+    await batch.commit();
+  };
+
+  const saveFollowUp = async (rem: Omit<FollowUpReminder, 'id'>) => {
+    const refDoc = doc(collection(db, Collections.FOLLOW_UPS));
+    await setDoc(refDoc, { ...rem, id: refDoc.id });
+  };
+
+  const completeFollowUp = async (rem: FollowUpReminder) => {
+    await updateDoc(doc(db, Collections.FOLLOW_UPS, rem.id), {
+      completed: true,
+      approved: true,
+      completedAt: Date.now()
+    });
+  };
+
+  const recordPartialDuePayment = async (entry: LedgerEntry, paidAmount: number, mode: string, paymentDate: number, nextDueDate: number) => {
+    if (paidAmount <= 0 || paidAmount > entry.amount + 0.01) {
+      throw new Error('Payment amount must be > 0 and <= outstanding balance.');
+    }
+    const eff = Math.min(paidAmount, entry.amount);
+    const remaining = Math.max(0, entry.amount - eff) < 0.01 ? 0 : Math.max(0, entry.amount - eff);
+    const settled = remaining <= 0;
+    const batch = writeBatch(db);
+    batch.update(doc(db, Collections.LEDGER_ENTRIES, entry.id), {
+      amount: remaining,
+      paidTowardDue: (entry.paidTowardDue || 0) + eff,
+      balanceAfter: remaining,
+      settled,
+      lastPaymentAt: paymentDate,
+      dueDate: !settled && nextDueDate > 0 ? nextDueDate : entry.dueDate
+    });
+    const receiptRef = doc(collection(db, Collections.LEDGER_ENTRIES));
+    batch.set(receiptRef, {
+      id: receiptRef.id,
+      branchId: entry.branchId,
+      partyType: entry.partyType,
+      partyId: entry.partyId,
+      partyName: entry.partyName,
+      partyPhone: entry.partyPhone,
+      entryType: 'Debit',
+      amount: eff,
+      originalAmount: entry.originalAmount,
+      paidTowardDue: eff,
+      balanceAfter: remaining,
+      paymentMode: mode,
+      referenceId: entry.id,
+      imei: entry.imei,
+      dueDate: entry.dueDate,
+      lastPaymentAt: paymentDate,
+      settled: true,
+      description: `Partial payment against ${entry.description}`,
+      timestamp: paymentDate
+    });
+    await batch.commit();
+  };
+
+  const createRepairTicket = async (ticket: Omit<RepairTicket, 'id' | 'ticketNumber' | 'createdAt' | 'updatedAt'>): Promise<string> => {
+    const ticketNumber = await generateSeqNumber('REPAIR', 'REP');
+    const refDoc = doc(collection(db, Collections.REPAIR_TICKETS));
+    const batch = writeBatch(db);
+    batch.set(refDoc, {
+      ...ticket,
+      id: refDoc.id,
+      ticketNumber,
+      createdAt: Date.now(),
+      updatedAt: Date.now()
+    });
+    if (ticket.deviceId) {
+      batch.update(doc(db, Collections.DEVICES, ticket.deviceId), { status: DeviceStatus.IN_REPAIR, readyToSell: false });
+    }
+    await batch.commit();
+    return ticketNumber;
+  };
+
+  const updateRepairTicketStage = async (ticket: RepairTicket, nextStage: RepairTicket['stage'], partsCost?: number, labor?: number) => {
+    const sp = partsCost ?? ticket.sparePartsCost;
+    const lb = labor ?? ticket.laborCharge;
+    if (!Number.isFinite(sp) || sp < 0 || !Number.isFinite(lb) || lb < 0) {
+      throw new Error('Repair parts and labor costs must be non-negative numbers.');
+    }
+    const total = sp + lb;
+    const batch = writeBatch(db);
+    batch.update(doc(db, Collections.REPAIR_TICKETS, ticket.id), {
+      stage: nextStage,
+      sparePartsCost: sp,
+      laborCharge: lb,
+      totalCharge: total,
+      updatedAt: Date.now()
+    });
+    if (nextStage === 'Ready' || nextStage === 'Delivered') {
+      const dev =
+        (ticket.deviceId ? rawDevices.find((d) => d.id === ticket.deviceId) : undefined) ||
+        rawDevices.find((d) => ticket.imei && d.imei === ticket.imei && d.status !== DeviceStatus.SOLD);
+      if (dev) {
+        const addedCost = total > 0 ? total : sp;
+        batch.update(doc(db, Collections.DEVICES, dev.id), {
+          repairCost: (dev.repairCost || 0) + addedCost,
+          status: DeviceStatus.IN_STOCK,
+          readyToSell: true,
+          diagnosticPassed: true
+        });
+        if (addedCost > 0) {
+          const tRef = doc(collection(db, Collections.TRANSACTIONS));
+          batch.set(tRef, {
+            id: tRef.id,
+            branchId: dev.branchId,
+            type: TransactionType.REPAIR,
+            invoiceNumber: ticket.ticketNumber || `REP-${Date.now().toString().slice(-4)}`,
+            deviceId: dev.id,
+            imei: dev.imei,
+            itemTitle: `${dev.brand} ${dev.model} (Repair)`,
+            partyId: dev.id,
+            partyName: ticket.technicianName || 'Repair Desk',
+            partyPhone: '',
+            amount: addedCost,
+            discount: 0,
+            costBasis: addedCost,
+            profit: 0,
+            paidAmount: addedCost,
+            cashAmount: addedCost,
+            upiAmount: 0,
+            dueAmount: 0,
+            dueDate: 0,
+            warrantyDays: 0,
+            gstNumber: '',
+            paymentMode: PaymentMode.CASH,
+            paymentStatus: PaymentStatus.PAID,
+            itemCount: 1,
+            timestamp: Date.now(),
+            notes: `Ticket ${ticket.ticketNumber} moved to ${nextStage}`
+          });
+        }
+      }
+    }
+    await batch.commit();
+  };
+
+  const completeDeviceRepair = async (device: PhoneDevice, addedRepairCost: number, markReadyForSale = true, notes = '') => {
+    if (!Number.isFinite(addedRepairCost) || addedRepairCost < 0) {
+      throw new Error('Repair cost must be a valid non-negative number.');
+    }
+    const batch = writeBatch(db);
+    const updatedRepairCost = (device.repairCost || 0) + addedRepairCost;
+    const mergedNotes = notes.trim() ? [device.notes, `Repair: ${notes.trim()}`].filter(Boolean).join(' • ') : device.notes;
+    batch.update(doc(db, Collections.DEVICES, device.id), {
+      status: DeviceStatus.IN_STOCK,
+      readyToSell: markReadyForSale,
+      diagnosticPassed: markReadyForSale ? true : device.diagnosticPassed,
+      repairCost: updatedRepairCost,
+      notes: mergedNotes
+    });
+    if (addedRepairCost > 0) {
+      const repNo = await generateSeqNumber('REPAIR_TXN', 'REP');
+      const tRef = doc(collection(db, Collections.TRANSACTIONS));
+      batch.set(tRef, {
+        id: tRef.id,
+        branchId: device.branchId,
+        type: TransactionType.REPAIR,
+        invoiceNumber: repNo,
+        deviceId: device.id,
+        imei: device.imei,
+        itemTitle: `${device.brand} ${device.model} (Repair)`,
+        partyId: device.id,
+        partyName: notes.trim() || 'Refurb / Parts',
+        partyPhone: '',
+        amount: addedRepairCost,
+        discount: 0,
+        costBasis: addedRepairCost,
+        profit: 0,
+        paidAmount: addedRepairCost,
+        cashAmount: addedRepairCost,
+        upiAmount: 0,
+        dueAmount: 0,
+        dueDate: 0,
+        warrantyDays: 0,
+        gstNumber: '',
+        paymentMode: PaymentMode.CASH,
+        paymentStatus: PaymentStatus.PAID,
+        itemCount: 1,
+        timestamp: Date.now(),
+        notes: notes.trim() || 'Moved In Repair -> In Stock'
+      });
+    }
+    await batch.commit();
+    await logAudit({
+      action: 'REPAIR_COMPLETED',
+      module: 'Inventory',
+      severity: 'info',
+      branchId: device.branchId,
+      summary: `Moved ${device.brand} ${device.model} (${device.imei}) to In Stock (+₹${addedRepairCost} repair)`
+    });
+  };
+
+  const createReturnRequest = async (params: { invoiceNumber: string; device: PhoneDevice; reason: string; refundAmount: number; refundMode: string }) => {
+    const returnNumber = await generateSeqNumber('RETURN', 'RTN');
+    const restockNumber = await generateSeqNumber('RESTOCK', 'RST');
+    const batch = writeBatch(db);
+    const rtnRef = doc(collection(db, Collections.RETURN_REQUESTS));
+    batch.set(rtnRef, {
+      id: rtnRef.id,
+      returnNumber,
+      branchId: params.device.branchId,
+      invoiceNumber: params.invoiceNumber,
+      deviceId: params.device.id,
+      imei: params.device.imei,
+      deviceTitle: `${params.device.brand} ${params.device.model}`,
+      customerName: params.device.soldToCustomerName,
+      reason: params.reason,
+      refundAmount: params.refundAmount,
+      refundMode: params.refundMode,
+      restockStatus: 'pending_approval',
+      createdBy: currentUser?.name || '',
+      createdAt: Date.now()
+    });
+    const rstRef = doc(collection(db, Collections.RESTOCK_REQUESTS));
+    batch.set(rstRef, {
+      id: rstRef.id,
+      restockNumber,
+      returnId: rtnRef.id,
+      branchId: params.device.branchId,
+      deviceId: params.device.id,
+      imei: params.device.imei,
+      deviceTitle: `${params.device.brand} ${params.device.model}`,
+      status: 'pending',
+      createdAt: Date.now()
+    });
+    await batch.commit();
+  };
+
+  const approveRestockDisposition = async (rst: RestockRequest, disposition: NonNullable<RestockRequest['disposition']>) => {
+    const batch = writeBatch(db);
+    batch.update(doc(db, Collections.RESTOCK_REQUESTS, rst.id), {
+      status: 'approved',
+      disposition,
+      approvedBy: currentUser?.name || '',
+      approvedAt: Date.now()
+    });
+    batch.update(doc(db, Collections.RETURN_REQUESTS, rst.returnId), { restockStatus: 'completed' });
+    const nextStatus =
+      disposition === 'return_to_resale'
+        ? DeviceStatus.IN_STOCK
+        : disposition === 'route_to_repair'
+          ? DeviceStatus.IN_REPAIR
+          : DeviceStatus.IN_REPAIR;
+    batch.update(doc(db, Collections.DEVICES, rst.deviceId), {
+      status: nextStatus,
+      readyToSell: disposition === 'return_to_resale'
+    });
+    await batch.commit();
+  };
+
+  const createLiquidationLot = async (lot: Omit<LiquidationLot, 'id'>) => {
+    const refDoc = doc(collection(db, Collections.LIQUIDATION_LOTS));
+    await setDoc(refDoc, { ...lot, id: refDoc.id });
+  };
+
+  const submitCashDeposit = async (branchId: string, declaredAmount: number): Promise<string> => {
+    const depositNumber = await generateSeqNumber('DEPOSIT', 'DEP');
+    const refDoc = doc(collection(db, Collections.CASH_DEPOSITS));
+    await setDoc(refDoc, {
+      id: refDoc.id,
+      depositNumber,
+      branchId,
+      cashierId: currentUser?.id || '',
+      cashierName: currentUser?.name || '',
+      declaredAmount,
+      status: 'pending',
+      createdAt: Date.now()
+    });
+    return depositNumber;
+  };
+
+  const confirmCashDeposit = async (dep: CashDeposit, countedAmount: number, vaultNote: string) => {
+    const discrepancy = countedAmount - dep.declaredAmount;
+    await updateDoc(doc(db, Collections.CASH_DEPOSITS, dep.id), {
+      countedAmount,
+      discrepancy,
+      status: discrepancy === 0 ? 'confirmed' : 'discrepancy_logged',
+      handlerName: currentUser?.name || 'Cash Handler',
+      vaultHandoverNote: vaultNote,
+      confirmedAt: Date.now()
+    });
+    await logAudit({
+      action: 'CASH_DEPOSIT_CONFIRMED',
+      module: 'Cash Register',
+      severity: discrepancy !== 0 ? 'warning' : 'info',
+      branchId: dep.branchId,
+      summary: `Confirmed ${dep.depositNumber}: Declared ₹${dep.declaredAmount}, Counted ₹${countedAmount}`
+    });
+  };
+
+  const createPurchaseOrder = async (po: Omit<PurchaseOrder, 'id' | 'poNumber' | 'createdAt'>) => {
+    const poNumber = await generateSeqNumber('PO', 'PO');
+    const refDoc = doc(collection(db, Collections.PURCHASE_ORDERS));
+    await setDoc(refDoc, { ...po, id: refDoc.id, poNumber, createdAt: Date.now() });
+  };
+
+  const receivePurchaseOrder = async (po: PurchaseOrder) => {
+    await updateDoc(doc(db, Collections.PURCHASE_ORDERS, po.id), { status: 'received' });
+  };
+
+  const recordExpense = async (exp: Omit<ExpenseEntry, 'id'>) => {
+    const refDoc = doc(collection(db, Collections.EXPENSES));
+    await setDoc(refDoc, { ...exp, id: refDoc.id });
+  };
+
+  const lockGstPeriod = async (period: string, arn: string, outputTax: number, itc: number) => {
+    await setDoc(doc(db, Collections.GST_PERIOD_LOCKS, period), {
+      id: period,
+      period,
+      arnNumber: arn,
+      totalOutputTax: outputTax,
+      eligibleItc: itc,
+      netPayable: Math.max(0, outputTax - itc),
+      lockedBy: currentUser?.name || '',
+      lockedAt: Date.now()
+    });
+    await logAudit({
+      action: 'GST_PERIOD_LOCKED',
+      module: 'GST Compliance',
+      severity: 'critical',
+      branchId: 'ALL',
+      summary: `Locked GST period ${period} with ARN ${arn}`
+    });
+  };
+
+  const redeemStaffPoints = async (points: number, itemLabel: string) => {
+    if (!currentUser) return;
+    const rwRef = doc(collection(db, Collections.REWARD_LEDGER));
+    await setDoc(rwRef, {
+      id: rwRef.id,
+      staffId: currentUser.id,
+      staffName: currentUser.name,
+      branchId: currentUser.branchId || activeWriteBranch(),
+      points: -Math.abs(points),
+      profitBasis: 0,
+      invoiceNumber: `RWD-${Date.now().toString().slice(-4)}`,
+      description: `Redeemed: ${itemLabel}`,
+      timestamp: Date.now()
+    });
+  };
+
+  const approveUserAccount = async (user: StaffUser, role: string, branchId: string, isCashHandler = false) => {
+    const matchedRole = [...roles, ...DEFAULT_ROLES].find((r) => r.name.toLowerCase() === role.toLowerCase());
+    await updateDoc(doc(db, Collections.USERS, user.id), {
+      status: 'approved',
+      isApproved: true,
+      role,
+      roleId: matchedRole?.id || user.roleId,
+      branchId,
+      isCashHandler,
+      approvedBy: currentUser?.name || 'Admin',
+      approvedAt: Date.now()
+    });
+    await logAudit({
+      action: 'USER_APPROVED',
+      module: 'User Management',
+      severity: 'warning',
+      branchId,
+      summary: `Approved ${user.name} as ${role} on ${branchId}`
+    });
+  };
+
+  const toggleUserStatus = async (user: StaffUser, status: 'approved' | 'disabled' | 'rejected') => {
+    if (status !== 'approved') {
+      const check = canDeactivateUser(user, users);
+      if (!check.allowed) throw new Error(check.reason);
+    }
+    await updateDoc(doc(db, Collections.USERS, user.id), {
+      status,
+      isApproved: status === 'approved'
+    });
+    await logAudit({
+      action: `USER_${status.toUpperCase()}`,
+      module: 'User Management',
+      severity: 'critical',
+      branchId: user.branchId,
+      summary: `Set ${user.name} status to ${status}`
+    });
+  };
+
+  const transferSuperAdmin = async (targetUser: StaffUser) => {
+    if (!isSuperAdmin || !currentUser) throw new Error('Only active Super Admin can transfer root authority.');
+    if (!isUserApproved(targetUser)) throw new Error('Target user must be an approved verified user.');
+    const batch = writeBatch(db);
+    batch.update(doc(db, Collections.USERS, targetUser.id), { role: 'Super Admin', roleId: 'role-super-admin', branchId: 'ALL' });
+    batch.update(doc(db, Collections.USERS, currentUser.id), { role: 'Admin', roleId: 'role-admin' });
+    await batch.commit();
+    await logAudit({
+      action: 'SUPER_ADMIN_TRANSFERRED',
+      module: 'Governance',
+      severity: 'critical',
+      branchId: 'ALL',
+      summary: `Transferred Super Admin root authority from ${currentUser.name} to ${targetUser.name}`
+    });
+  };
+
+  const saveRoleDefinition = async (role: RoleDefinition) => {
+    await setDoc(doc(db, Collections.ROLES, role.id), role, { merge: true });
+  };
+
+  const saveBranch = async (branch: Branch) => {
+    const id = branch.id || `branch-${Date.now()}`;
+    await setDoc(doc(db, Collections.BRANCHES, id), { ...branch, id }, { merge: true });
+  };
+
+  const saveShopConfig = async (cfg: ShopConfig) => {
+    await setDoc(doc(db, Collections.SHOP_CONFIG, 'default'), cfg, { merge: true });
+  };
+
+  const saveDealer = async (dealer: Omit<Dealer, 'id'> & { id?: string }) => {
+    const id = dealer.id || `dealer-${Date.now()}`;
+    await setDoc(doc(db, Collections.DEALERS, id), { ...dealer, id }, { merge: true });
+  };
+
+  const saveDiagnosticReport = async (device: PhoneDevice, report: NonNullable<PhoneDevice['diagnosticReport']>) => {
+    const passed =
+      report.displayOk &&
+      report.touchOk &&
+      report.frontCameraOk &&
+      report.backCameraOk &&
+      report.micOk &&
+      report.speakerOk &&
+      report.earpieceOk &&
+      report.chargingPortOk &&
+      report.wifiBluetoothOk &&
+      report.biometricsOk &&
+      report.networkSimOk;
+    await updateDoc(doc(db, Collections.DEVICES, device.id), {
+      diagnosticReport: report,
+      diagnosticPassed: passed,
+      readyToSell: passed && device.status === DeviceStatus.IN_STOCK
+    });
+  };
+
+  return (
+    <MobiCartContext.Provider
+      value={{
+        firebaseUser,
+        authLoading,
+        currentUser,
+        activeRole,
+        isApproved,
+        isSeller,
+        isAdmin,
+        isSuperAdmin,
+        selectedBranchId,
+        setSelectedBranchId,
+        isOnline,
+        syncState,
+        latencyMs,
+        retrySeconds,
+        offlineQueue,
+        branches,
+        roles,
+        users,
+        devices,
+        rawDevicesForAdmin: isAdmin ? branchScopeFilter(rawDevices) : [],
+        transactions,
+        dealers,
+        ledgerEntries: branchScopeFilter(ledgerEntries),
+        followUps: branchScopeFilter(followUps),
+        stockTransfers,
+        stockAudits,
+        tacSpecs,
+        cashifyRates,
+        overrideRequests: branchScopeFilter(overrideRequests),
+        repairTickets: branchScopeFilter(repairTickets),
+        returnRequests: branchScopeFilter(returnRequests),
+        restockRequests: branchScopeFilter(restockRequests),
+        liquidationLots: branchScopeFilter(liquidationLots),
+        cashDeposits: branchScopeFilter(cashDeposits),
+        purchaseOrders: branchScopeFilter(purchaseOrders),
+        expenses: branchScopeFilter(expenses),
+        gstPeriodLocks,
+        rewardLedger,
+        auditLogs,
+        simSales: branchScopeFilter(simSales),
+        pendingItems: branchScopeFilter(pendingItems),
+        shopConfig,
+        toast,
+        showToast,
+        hasPermission,
+        branchName,
+        loginEmail,
+        registerAccount,
+        resetPassword,
+        logout,
+        uploadCompressedImage,
+        logAudit,
+        generateSeqNumber,
+        submitCustomerPurchase,
+        bulkImportDevices,
+        updateDeviceRecord,
+        sellPhonePos,
+        sellDealerLotPos,
+        requestPriceOverride,
+        reviewOverrideRequest,
+        initiateStockShift,
+        receiveStockShift,
+        saveFollowUp,
+        completeFollowUp,
+        recordPartialDuePayment,
+        createRepairTicket,
+        updateRepairTicketStage,
+        completeDeviceRepair,
+        createReturnRequest,
+        approveRestockDisposition,
+        createLiquidationLot,
+        submitCashDeposit,
+        confirmCashDeposit,
+        createPurchaseOrder,
+        receivePurchaseOrder,
+        recordExpense,
+        lockGstPeriod,
+        redeemStaffPoints,
+        approveUserAccount,
+        toggleUserStatus,
+        transferSuperAdmin,
+        saveRoleDefinition,
+        saveBranch,
+        saveShopConfig,
+        saveDealer,
+        saveDiagnosticReport
+      }}
+    >
+      {children}
+    </MobiCartContext.Provider>
+  );
+};
+
+export const useMobiCart = () => {
+  const ctx = useContext(MobiCartContext);
+  if (!ctx) throw new Error('useMobiCart must be used inside MobiCartProvider');
+  return ctx;
+};

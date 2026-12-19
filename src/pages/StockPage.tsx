@@ -1,0 +1,419 @@
+import React, { useMemo, useState } from 'react';
+import { FileSpreadsheet, FileText, Package, Printer, QrCode, Share2, Truck, X } from 'lucide-react';
+import { useMobiCart } from '../context/MobiCartContext';
+import { DeviceGrade, DeviceStatus, PhoneDevice } from '../types/models';
+import { formatCurrency, formatDate } from '../services/gstAndMath';
+import { exportReadyStockPdf, exportReadyStockXlsx, shareWhatsAppText } from '../services/exporters';
+import { BarcodeSvg } from '../components/BarcodeWidgets';
+import { LightboxState, PhotoGallerySection, PhotoLightboxModal } from '../components/PhotoGalleryLightbox';
+
+export const StockPage: React.FC = () => {
+  const {
+    devices,
+    branches,
+    stockTransfers,
+    shopConfig,
+    isSeller,
+    isAdmin,
+    branchName,
+    updateDeviceRecord,
+    completeDeviceRepair,
+    initiateStockShift,
+    receiveStockShift,
+    showToast
+  } = useMobiCart();
+
+  const [tab, setTab] = useState<'ready' | 'overall' | 'labels' | 'shifts'>('ready');
+  const [search, setSearch] = useState('');
+  const [gradeFilter, setGradeFilter] = useState('All');
+  const [statusFilter, setStatusFilter] = useState('All');
+  const [agingOnly, setAgingOnly] = useState(false);
+
+  const [detailDev, setDetailDev] = useState<PhoneDevice | null>(null);
+  const [repairDev, setRepairDev] = useState<PhoneDevice | null>(null);
+  const [repairCostInput, setRepairCostInput] = useState('0');
+  const [repairReadyCheck, setRepairReadyCheck] = useState(true);
+  const [repairNotesInput, setRepairNotesInput] = useState('');
+  const [lightbox, setLightbox] = useState<LightboxState | null>(null);
+  const [shiftDev, setShiftDev] = useState<PhoneDevice | null>(null);
+  const [toBranchId, setToBranchId] = useState('');
+  const [carrier, setCarrier] = useState('');
+  const [tracking, setTracking] = useState('');
+
+  // Barcode Studio
+  const [selectedIds, setSelectedIds] = useState<Record<string, boolean>>({});
+  const [showPriceBadge, setShowPriceBadge] = useState(true);
+  const [showLotBadge, setShowLotBadge] = useState(true);
+  const [showCondBadge, setShowCondBadge] = useState(true);
+
+  const activeDevices = useMemo(() => devices.filter((d) => d.status !== DeviceStatus.SOLD), [devices]);
+
+  const filtered = useMemo(() => {
+    const thirtyMs = 30 * 86400000;
+    return activeDevices.filter((d) => {
+      if (tab === 'ready' && !(d.status === DeviceStatus.IN_STOCK && (d.readyToSell || d.diagnosticPassed))) return false;
+      if (gradeFilter !== 'All' && d.grade !== gradeFilter) return false;
+      if (tab === 'overall' && statusFilter !== 'All' && d.status !== statusFilter) return false;
+      if (agingOnly && Date.now() - (d.purchasedAt || Date.now()) < thirtyMs) return false;
+      if (search && !`${d.brand} ${d.model} ${d.imei}`.toLowerCase().includes(search.toLowerCase())) return false;
+      return true;
+    });
+  }, [activeDevices, tab, gradeFilter, statusFilter, agingOnly, search]);
+
+  const labelItems = activeDevices.filter((d) => selectedIds[d.id]);
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-5">
+      {/* Header + Share Stock beside Ready to Sell Stock */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="flex items-center gap-2 text-xl font-extrabold text-slate-900">
+            <Package className="h-5 w-5 text-[#134E35]" />
+            {tab === 'ready' ? `Ready to Sell Stock (${filtered.length})` : tab === 'labels' ? 'Barcode & SKU Label Studio' : tab === 'shifts' ? 'Multi-Location Stock Shifts' : `Overall Stock (${filtered.length})`}
+          </h1>
+          <p className="text-xs text-slate-500">IMEI, Model, Storage, RAM, Selling Price &amp; Guardrails</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => exportReadyStockXlsx(filtered)}
+            className="flex items-center gap-1.5 rounded-xl bg-[#134E35] px-3 py-2 text-xs font-bold text-white"
+          >
+            <FileSpreadsheet className="h-4 w-4" /> Share Stock (.xlsx)
+          </button>
+          <button
+            onClick={() => exportReadyStockPdf(filtered, shopConfig)}
+            className="flex items-center gap-1.5 rounded-xl border border-emerald-700 bg-white px-3 py-2 text-xs font-bold text-[#134E35]"
+          >
+            <FileText className="h-4 w-4" /> Share Stock (PDF)
+          </button>
+          <button
+            onClick={() =>
+              shareWhatsAppText(
+                `${shopConfig.shopName} Ready Stock (${filtered.length}):\n` +
+                  filtered.slice(0, 20).map((d) => `• ${d.brand} ${d.model} (${d.ram}/${d.storage}) | IMEI ${d.imei} | ${formatCurrency(d.targetSellPrice)}`).join('\n')
+              )
+            }
+            className="flex items-center gap-1.5 rounded-xl bg-emerald-100 px-3 py-2 text-xs font-bold text-emerald-900"
+          >
+            <Share2 className="h-4 w-4" /> WhatsApp
+          </button>
+        </div>
+      </div>
+
+      {/* Tabs */}
+      <div className="flex flex-wrap gap-2">
+        {[
+          { key: 'ready', label: 'Ready to Sell Stock' },
+          { key: 'overall', label: 'Overall Inventory' },
+          { key: 'labels', label: 'Barcode Label Studio' },
+          { key: 'shifts', label: `Stock Shifts (${stockTransfers.filter((s) => s.status === 'in_transit').length} In Transit)` }
+        ].map((t) => (
+          <button
+            key={t.key}
+            onClick={() => setTab(t.key as typeof tab)}
+            className={`rounded-xl px-3.5 py-2 text-xs font-bold ${tab === t.key ? 'bg-[#134E35] text-white' : 'bg-white text-slate-600 shadow-sm'}`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'labels' ? (
+        <div className="space-y-4 rounded-2xl bg-white p-5 shadow-sm">
+          <div className="no-print flex flex-wrap items-center justify-between gap-3 border-b pb-3">
+            <div className="flex flex-wrap items-center gap-3 text-xs font-semibold">
+              <button onClick={() => setSelectedIds(Object.fromEntries(activeDevices.map((d) => [d.id, true])))} className="rounded-lg bg-emerald-50 px-3 py-1.5 text-[#134E35]">
+                Select All ({activeDevices.length})
+              </button>
+              <button onClick={() => setSelectedIds({})} className="rounded-lg bg-slate-100 px-3 py-1.5 text-slate-700">
+                Clear All
+              </button>
+              <label className="flex items-center gap-1"><input type="checkbox" checked={showPriceBadge} onChange={(e) => setShowPriceBadge(e.target.checked)} /> Price</label>
+              <label className="flex items-center gap-1"><input type="checkbox" checked={showLotBadge} onChange={(e) => setShowLotBadge(e.target.checked)} /> Lot ID</label>
+              <label className="flex items-center gap-1"><input type="checkbox" checked={showCondBadge} onChange={(e) => setShowCondBadge(e.target.checked)} /> Grade</label>
+            </div>
+            <button
+              onClick={() => {
+                if (labelItems.length === 0) {
+                  showToast('Select at least 1 item before printing labels.');
+                  return;
+                }
+                window.print();
+              }}
+              className="flex items-center gap-1.5 rounded-xl bg-[#134E35] px-4 py-2 text-xs font-bold text-white"
+            >
+              <Printer className="h-4 w-4" /> Print {labelItems.length} Label(s)
+            </button>
+          </div>
+
+          <div className="no-print grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {activeDevices.map((d) => (
+              <label key={d.id} className="flex cursor-pointer items-center gap-2 rounded-xl border p-2.5 text-xs">
+                <input
+                  type="checkbox"
+                  checked={Boolean(selectedIds[d.id])}
+                  onChange={(e) => setSelectedIds({ ...selectedIds, [d.id]: e.target.checked })}
+                />
+                <span className="font-bold">{d.brand} {d.model}</span>
+                <span className="ml-auto text-slate-500">{d.imei.slice(-6)}</span>
+              </label>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3">
+            {labelItems.map((d) => (
+              <div key={d.id} className="rounded-xl border border-slate-300 bg-white p-3 text-center">
+                <p className="text-xs font-extrabold">{d.brand} {d.model} ({d.ram}/{d.storage})</p>
+                <div className="my-1 flex justify-center">
+                  <BarcodeSvg value={d.imei} />
+                </div>
+                <div className="flex justify-center gap-2 text-[10px] font-bold">
+                  {showPriceBadge && <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-emerald-900">{formatCurrency(d.targetSellPrice)}</span>}
+                  {showCondBadge && <span className="rounded bg-slate-100 px-1.5 py-0.5">{d.grade}</span>}
+                  {showLotBadge && d.lotId && <span className="rounded bg-amber-100 px-1.5 py-0.5">{d.lotId}</span>}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : tab === 'shifts' ? (
+        <div className="space-y-3">
+          {stockTransfers.map((s) => (
+            <div key={s.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white p-4 shadow-sm">
+              <div>
+                <p className="text-xs font-extrabold text-[#134E35]">{s.shiftNumber || s.id} • {s.status || 'in_transit'}</p>
+                <p className="text-sm font-bold">{s.deviceTitle} (IMEI: {s.imei})</p>
+                <p className="text-xs text-slate-500">{s.fromBranchName} → {s.toBranchName} • Carrier: {s.carrierName || '-'} ({s.trackingCode || '-'})</p>
+              </div>
+              {s.status === 'in_transit' && (
+                <div className="flex gap-2">
+                  <button onClick={() => receiveStockShift(s, false)} className="rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white">
+                    Confirm Received
+                  </button>
+                  <button
+                    onClick={() => receiveStockShift(s, true, 'Logged discrepancy on arrival')}
+                    className="rounded-xl border border-rose-300 px-3 py-1.5 text-xs font-bold text-rose-700"
+                  >
+                    Flag Discrepancy
+                  </button>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-white p-3 shadow-sm">
+            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search IMEI, brand, model..." className="flex-1 rounded-xl border px-3 py-2 text-xs" />
+            <select value={gradeFilter} onChange={(e) => setGradeFilter(e.target.value)} className="rounded-xl border px-2.5 py-2 text-xs">
+              <option value="All">All Grades</option>
+              {Object.values(DeviceGrade).map((g) => <option key={g}>{g}</option>)}
+            </select>
+            {tab === 'overall' && (
+              <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="rounded-xl border px-2.5 py-2 text-xs">
+                <option value="All">All Statuses</option>
+                {Object.values(DeviceStatus).map((s) => <option key={s}>{s}</option>)}
+              </select>
+            )}
+            <label className="flex items-center gap-1.5 text-xs font-semibold">
+              <input type="checkbox" checked={agingOnly} onChange={(e) => setAgingOnly(e.target.checked)} /> 30+ Days Aging
+            </label>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {filtered.map((dev) => {
+              const isAging = Date.now() - (dev.purchasedAt || Date.now()) >= 30 * 86400000;
+              return (
+                <div key={dev.id} className="rounded-2xl bg-white p-4 shadow-sm">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-extrabold text-slate-900">{dev.brand} {dev.model}</h3>
+                      <p className="text-xs text-slate-500">IMEI: {dev.imei} • {dev.ram}/{dev.storage} • {branchName(dev.branchId)}</p>
+                    </div>
+                    <div className="flex gap-1">
+                      <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">{dev.grade}</span>
+                      {isAging && <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-700">30+ Days</span>}
+                    </div>
+                  </div>
+                  <div className="mt-3 flex items-center justify-between">
+                    <div>
+                      <p className="text-sm font-extrabold text-[#134E35]">Sell: {formatCurrency(dev.targetSellPrice)}</p>
+                      {dev.minSellingPrice > 0 && <p className="text-[11px] font-semibold text-amber-700">Min Guardrail: {formatCurrency(dev.minSellingPrice)}</p>}
+                      {!isSeller && <p className="text-[11px] text-slate-500">Unit Cost: {formatCurrency((dev.buyPrice || 0) + (dev.repairCost || 0))}</p>}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {dev.status === DeviceStatus.IN_REPAIR && !isSeller && (
+                        <button
+                          onClick={() => {
+                            setRepairDev(dev);
+                            setRepairCostInput('0');
+                            setRepairReadyCheck(true);
+                            setRepairNotesInput('');
+                          }}
+                          className="rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700"
+                        >
+                          Complete Repair → In Stock
+                        </button>
+                      )}
+                      <button onClick={() => setDetailDev(dev)} className="rounded-xl border px-3 py-2 text-xs font-bold text-slate-800 hover:bg-slate-50">
+                        Details &amp; Photos
+                      </button>
+                      <button onClick={() => { setShiftDev(dev); setToBranchId(branches.find((b) => b.id !== dev.branchId)?.id || ''); }} className="rounded-xl bg-emerald-50 p-2 text-[#134E35]">
+                        <Truck className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
+
+      {/* Purchase Details & Photos Modal (Read-Only Inspection) */}
+      {detailDev && (() => {
+        const liveDev = devices.find((d) => d.id === detailDev.id) || detailDev;
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+            <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl">
+              <div className="mb-3 flex items-center justify-between border-b pb-2">
+                <div>
+                  <h3 className="font-extrabold text-slate-900">{liveDev.brand} {liveDev.model} — Inspection Details</h3>
+                  <p className="text-[11px] text-slate-500">Read-Only View • Tap any photograph to inspect full-screen</p>
+                </div>
+                <button onClick={() => setDetailDev(null)} aria-label="Close"><X className="h-5 w-5" /></button>
+              </div>
+              <div className="space-y-3 text-xs">
+                <p><strong>IMEI:</strong> {liveDev.imei} | <strong>Specs:</strong> {liveDev.ram}/{liveDev.storage} • {liveDev.color}</p>
+                <p><strong>Purchase Date:</strong> {formatDate(liveDev.purchasedAt)} | <strong>Seller:</strong> {liveDev.customerName} ({liveDev.customerPhone})</p>
+                {!isSeller && <p><strong>Buy Cost:</strong> {formatCurrency(liveDev.buyPrice)} | <strong>Repair Cost:</strong> {formatCurrency(liveDev.repairCost)}</p>}
+
+                <PhotoGallerySection
+                  label="Mobile Photographs"
+                  urls={liveDev.devicePhotoUrls}
+                  emptyMessage="No mobile photographs saved for this device."
+                  onOpenLightbox={setLightbox}
+                />
+                <PhotoGallerySection
+                  label="KYC / ID Proof Photos"
+                  urls={liveDev.kycImageUrls}
+                  emptyMessage="No KYC ID proof photos saved."
+                  onOpenLightbox={setLightbox}
+                />
+                {liveDev.sellerSignatureUrl && (
+                  <PhotoGallerySection
+                    label="Digital Signature"
+                    urls={[liveDev.sellerSignatureUrl]}
+                    emptyMessage=""
+                    onOpenLightbox={setLightbox}
+                  />
+                )}
+
+                {isAdmin && (
+                  <div className="mt-3 flex items-center gap-2 border-t pt-3">
+                    <label className="text-xs font-bold">Admin Min Sell Price (₹):</label>
+                    <input
+                      defaultValue={liveDev.minSellingPrice}
+                      onBlur={(e) => updateDeviceRecord({ ...liveDev, minSellingPrice: Number(e.target.value) || 0 })}
+                      type="number"
+                      className="w-32 rounded-lg border px-2 py-1 text-xs"
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {lightbox && <PhotoLightboxModal state={lightbox} onClose={() => setLightbox(null)} />}
+
+      {/* Complete Repair -> In Stock Modal */}
+      {repairDev && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className="w-full max-w-md space-y-3 rounded-2xl bg-white p-5 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-extrabold text-slate-900">Complete Repair → In Stock</h3>
+              <button onClick={() => setRepairDev(null)} aria-label="Close"><X className="h-5 w-5" /></button>
+            </div>
+            <p className="text-xs font-semibold text-slate-700">
+              {repairDev.brand} {repairDev.model} • IMEI {repairDev.imei}
+            </p>
+            <div className="space-y-1">
+              <label className="text-xs font-bold text-slate-700">Additional Repair Cost (₹)</label>
+              <input
+                type="number"
+                min="0"
+                value={repairCostInput}
+                onChange={(e) => setRepairCostInput(e.target.value)}
+                placeholder="0"
+                className="w-full rounded-xl border px-3 py-2 text-sm font-semibold"
+              />
+              <p className="text-[11px] font-semibold text-slate-600">
+                Prior Repair: {formatCurrency(repairDev.repairCost || 0)} • New Total Cost:{' '}
+                {formatCurrency((repairDev.buyPrice || 0) + (repairDev.repairCost || 0) + Math.max(0, Number(repairCostInput) || 0))}
+              </p>
+            </div>
+            <label className="flex items-center gap-2 rounded-xl bg-emerald-50 p-2.5 text-xs font-bold text-emerald-950">
+              <input type="checkbox" checked={repairReadyCheck} onChange={(e) => setRepairReadyCheck(e.target.checked)} />
+              Mark Ready for Sale immediately
+            </label>
+            <input
+              value={repairNotesInput}
+              onChange={(e) => setRepairNotesInput(e.target.value)}
+              placeholder="Repair notes (optional)"
+              className="w-full rounded-xl border px-3 py-2 text-xs"
+            />
+            <div className="flex justify-end gap-2 pt-1">
+              <button onClick={() => setRepairDev(null)} className="rounded-xl border px-4 py-2 text-xs font-bold">Cancel</button>
+              <button
+                onClick={async () => {
+                  const cost = Number(repairCostInput);
+                  if (Number.isNaN(cost) || cost < 0) {
+                    showToast('Repair cost must be 0 or greater.');
+                    return;
+                  }
+                  await completeDeviceRepair(repairDev, cost, repairReadyCheck, repairNotesInput);
+                  setRepairDev(null);
+                  showToast(repairReadyCheck ? 'Moved to In Stock & Ready to Sell!' : 'Moved to In Stock!');
+                }}
+                className="rounded-xl bg-[#134E35] px-4 py-2.5 text-xs font-bold text-white"
+              >
+                Move to In Stock
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Stock Shift Modal */}
+      {shiftDev && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className="w-full max-w-md space-y-3 rounded-2xl bg-white p-5 shadow-2xl">
+            <h3 className="font-bold">Initiate Stock Shift ({shiftDev.brand} {shiftDev.model})</h3>
+            <select value={toBranchId} onChange={(e) => setToBranchId(e.target.value)} className="w-full rounded-xl border px-3 py-2 text-sm">
+              {branches.filter((b) => b.id !== shiftDev.branchId).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </select>
+            <input value={carrier} onChange={(e) => setCarrier(e.target.value)} placeholder="Carrier / Courier" className="w-full rounded-xl border px-3 py-2 text-sm" />
+            <input value={tracking} onChange={(e) => setTracking(e.target.value)} placeholder="Tracking #" className="w-full rounded-xl border px-3 py-2 text-sm" />
+            <div className="flex justify-end gap-2">
+              <button onClick={() => setShiftDev(null)} className="rounded-xl border px-4 py-2 text-xs font-bold">Cancel</button>
+              <button
+                onClick={async () => {
+                  const dest = branches.find((b) => b.id === toBranchId);
+                  if (!dest) return;
+                  await initiateStockShift(shiftDev, dest, carrier, tracking, 'Web stock shift');
+                  setShiftDev(null);
+                  showToast('Shift created (In Transit)');
+                }}
+                className="rounded-xl bg-[#134E35] px-4 py-2 text-xs font-bold text-white"
+              >
+                Dispatch Shift
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

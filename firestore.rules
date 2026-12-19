@@ -1,0 +1,167 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function roleDoc() {
+      return get(/databases/$(database)/documents/roles/$(userDoc().roleId)).data;
+    }
+
+    function isApproved() {
+      return isSignedIn() && userDoc().status == 'approved';
+    }
+
+    function isSuperOrOwner() {
+      return isApproved() && (
+        userDoc().role == 'Super Admin' ||
+        userDoc().role == 'super_admin' ||
+        userDoc().role == 'Owner'
+      );
+    }
+
+    function isAdminOrAbove() {
+      return isApproved() && (
+        userDoc().role == 'Super Admin' ||
+        userDoc().role == 'super_admin' ||
+        userDoc().role == 'Owner' ||
+        userDoc().role == 'Admin' ||
+        userDoc().role == 'admin'
+      );
+    }
+
+    function allowedBranch(branchId) {
+      return isApproved() && (
+        isSuperOrOwner() ||
+        roleDoc().branchRestriction == 'ALL_BRANCHES' ||
+        userDoc().branchId == 'ALL' ||
+        userDoc().branchId == branchId
+      );
+    }
+
+    function hasModulePerm(moduleKey, action) {
+      return isApproved() && (isSuperOrOwner() || (
+        roleDoc().modulePermissions[moduleKey] != null &&
+        roleDoc().modulePermissions[moduleKey][action] == true
+      ));
+    }
+
+    match /roles/{roleId} {
+      allow read: if isApproved();
+      allow write: if isAdminOrAbove();
+    }
+
+    match /users/{uid} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && (
+        isAdminOrAbove() ||
+        (request.auth.uid == uid && (
+          request.resource.data.status == 'pending' ||
+          (!exists(/databases/$(database)/documents/shop_config/default) && request.resource.data.role == 'Super Admin')
+        ))
+      );
+      allow update: if isAdminOrAbove() || (
+        isSignedIn() &&
+        request.auth.uid == uid &&
+        request.resource.data.status == resource.data.status &&
+        request.resource.data.role == resource.data.role &&
+        request.resource.data.roleId == resource.data.roleId
+      );
+      allow delete: if isSuperOrOwner();
+    }
+
+    match /shop_config/{docId} {
+      allow read: if isSignedIn();
+      allow write: if isSuperOrOwner();
+    }
+
+    match /branches/{branchId} {
+      allow read: if isSignedIn();
+      allow write: if isSuperOrOwner();
+    }
+
+    match /devices/{deviceId} {
+      allow read: if isApproved() && allowedBranch(resource.data.branchId);
+      allow create: if isApproved() && allowedBranch(request.resource.data.branchId) &&
+        (hasModulePerm('buy_phone', 'create') || hasModulePerm('dealer_buy', 'create'));
+      allow update: if isApproved() && allowedBranch(resource.data.branchId) &&
+        (hasModulePerm('inventory_management', 'edit') || hasModulePerm('sell_phone', 'create') || hasModulePerm('phone_check', 'edit'));
+      allow delete: if isApproved() && allowedBranch(resource.data.branchId) &&
+        hasModulePerm('inventory_management', 'delete');
+    }
+
+    match /transactions/{txnId} {
+      allow read: if isApproved() && allowedBranch(resource.data.branchId);
+      allow create: if isApproved() && allowedBranch(request.resource.data.branchId);
+      allow update: if isApproved() && allowedBranch(resource.data.branchId) && hasModulePerm('transaction_history', 'edit');
+      allow delete: if isApproved() && allowedBranch(resource.data.branchId) && hasModulePerm('transaction_history', 'delete');
+    }
+
+    match /ledger_entries/{entryId} {
+      allow read: if isApproved() && allowedBranch(resource.data.branchId);
+      allow write: if isApproved() && allowedBranch(request.resource.data.branchId) &&
+        (hasModulePerm('dues_management', 'edit') || hasModulePerm('partial_due_payments', 'create') || hasModulePerm('sell_phone', 'create') || hasModulePerm('buy_phone', 'create'));
+    }
+
+    match /override_requests/{reqId} {
+      allow read: if isApproved() && allowedBranch(resource.data.branchId);
+      allow create: if isApproved() && allowedBranch(request.resource.data.branchId);
+      allow update: if isApproved() && (isAdminOrAbove() || request.resource.data.status == 'consumed');
+    }
+
+    match /repair_tickets/{ticketId} {
+      allow read: if isApproved() && allowedBranch(resource.data.branchId);
+      allow write: if isApproved() && (isAdminOrAbove() || hasModulePerm('repair_desk', 'create') || hasModulePerm('repair_desk', 'edit'));
+    }
+
+    match /return_requests/{retId} {
+      allow read: if isApproved() && allowedBranch(resource.data.branchId);
+      allow create: if isApproved();
+      allow update: if isAdminOrAbove();
+    }
+
+    match /restock_requests/{rstId} {
+      allow read: if isApproved() && allowedBranch(resource.data.branchId);
+      allow create: if isApproved();
+      allow update: if isAdminOrAbove();
+    }
+
+    match /cash_deposits/{depId} {
+      allow read: if isApproved() && allowedBranch(resource.data.branchId);
+      allow create: if isApproved() && allowedBranch(request.resource.data.branchId);
+      allow update: if isApproved() && (isAdminOrAbove() || userDoc().isCashHandler == true);
+    }
+
+    match /reward_ledger/{rwId} {
+      allow read: if isApproved();
+      allow create: if isApproved();
+      allow update, delete: if false;
+    }
+
+    match /audit_logs/{logId} {
+      allow read: if isAdminOrAbove();
+      allow create: if isApproved();
+      allow update, delete: if false;
+    }
+
+    match /system_sequences/{seqId} {
+      allow read, write: if isApproved();
+    }
+
+    match /follow_ups/{reminderId} {
+      allow read: if isApproved() && allowedBranch(resource.data.branchId);
+      allow create, update: if isApproved() && allowedBranch(request.resource.data.branchId);
+      allow delete: if isAdminOrAbove();
+    }
+
+    match /{document=**} {
+      allow read: if isApproved();
+      allow write: if isAdminOrAbove();
+    }
+  }
+}

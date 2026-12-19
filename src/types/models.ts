@@ -1,0 +1,630 @@
+export const Collections = {
+  BRANCHES: 'branches',
+  DEVICES: 'devices',
+  TRANSACTIONS: 'transactions',
+  DEALERS: 'dealers',
+  LEDGER_ENTRIES: 'ledger_entries',
+  SIM_SALES: 'sim_sales',
+  PENDING_ITEMS: 'pending_items',
+  STOCK_TRANSFERS: 'stock_transfers',
+  STOCK_AUDITS: 'stock_audits',
+  TAC_CATALOG: 'tac_catalog',
+  SHOP_CONFIG: 'shop_config',
+  USERS: 'users',
+  ROLES: 'roles',
+  FOLLOW_UPS: 'follow_ups',
+  CASHIFY_RATES: 'cashify_market_rates',
+  BUYBACK_QUOTES: 'buyback_quotes',
+  // Web Parity & Extended Enterprise Modules
+  OVERRIDE_REQUESTS: 'override_requests',
+  REPAIR_TICKETS: 'repair_tickets',
+  RETURN_REQUESTS: 'return_requests',
+  RESTOCK_REQUESTS: 'restock_requests',
+  LIQUIDATION_LOTS: 'liquidation_lots',
+  CASH_DEPOSITS: 'cash_deposits',
+  PURCHASE_ORDERS: 'purchase_orders',
+  VENDOR_BILLS: 'vendor_bills',
+  EXPENSES: 'expenses',
+  GST_PERIOD_LOCKS: 'gst_period_locks',
+  REWARD_LEDGER: 'reward_ledger',
+  AUDIT_LOGS: 'audit_logs',
+  SYSTEM_SEQUENCES: 'system_sequences'
+} as const;
+
+export const DeviceStatus = {
+  IN_STOCK: 'In Stock',
+  IN_REPAIR: 'In Repair',
+  RESERVED: 'Reserved',
+  IN_TRANSIT: 'In Transit',
+  SOLD: 'Sold'
+} as const;
+
+export const DeviceGrade = {
+  A: 'Grade A',
+  B: 'Grade B',
+  C: 'Grade C',
+  NEW: 'New',
+  OPEN_BOX: 'Open Box',
+  USED: 'Used',
+  DAMAGED: 'Damaged',
+  DEFECTIVE: 'Defective',
+  PARTS: 'Parts-missing-or-damaged'
+} as const;
+
+export const PaymentMode = {
+  CASH: 'Cash',
+  CARD: 'Card',
+  UPI: 'UPI',
+  SPLIT: 'Split (Cash+UPI)',
+  BANK: 'Bank',
+  DUE: 'Due / Credit'
+} as const;
+
+export const PaymentStatus = {
+  PAID: 'Paid',
+  PARTIAL: 'Partial',
+  DUE: 'Due'
+} as const;
+
+export const TransactionType = {
+  CUSTOMER_BUY: 'Customer Buy',
+  DEALER_BUY: 'Dealer Buy',
+  PHONE_SALE: 'Phone Sale',
+  REPAIR: 'Repair'
+} as const;
+
+export type AppModuleKeyType =
+  | 'dashboard_analytics'
+  | 'buy_phone'
+  | 'sell_phone'
+  | 'dealer_buy'
+  | 'dues_management'
+  | 'partial_due_payments'
+  | 'kyc_register'
+  | 'share_stock'
+  | 'inventory_management'
+  | 'transaction_history'
+  | 'notifications_followups'
+  | 'buy_back_guess'
+  | 'phone_check'
+  | 'repair_desk'
+  | 'cash_register'
+  | 'gst_compliance'
+  | 'audit_trail';
+
+export interface ModulePermissionSet {
+  view: boolean;
+  create: boolean;
+  edit: boolean;
+  delete: boolean;
+  approve: boolean;
+}
+
+export interface CalendarPermissions {
+  viewCalendar: boolean;
+  createReminder: boolean;
+  editReschedule: boolean;
+  completeApprove: boolean;
+  deleteReminder: boolean;
+  selectCustomTransactionDates: boolean;
+}
+
+export interface RoleDefinition {
+  id: string;
+  name: string;
+  description: string;
+  isSystemRole: boolean;
+  branchRestriction: 'ALL_BRANCHES' | 'ASSIGNED_BRANCH_ONLY';
+  storeRestriction: 'ALL_STORES' | 'ASSIGNED_STORE_ONLY';
+  canViewPurchaseAmounts: boolean;
+  canViewSellingPrices: boolean;
+  canViewProfitMargins: boolean;
+  canViewOutstandingDues: boolean;
+  modulePermissions: Record<string, ModulePermissionSet>;
+  calendarPermissions: CalendarPermissions;
+}
+
+export interface StaffUser {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  role: string;
+  roleId: string;
+  branchId: string;
+  storeId: string;
+  status: 'pending' | 'approved' | 'rejected' | 'disabled' | string;
+  isApproved?: boolean;
+  isCashHandler?: boolean;
+  featureOverrides?: Record<string, boolean>;
+  pinCode: string;
+  rewardPoints?: number;
+  creditLimit?: number;
+  approvedBy?: string;
+  approvedAt?: number;
+  createdAt: number;
+}
+
+export interface Branch {
+  id: string;
+  name: string;
+  code: string;
+  address: string;
+  phone: string;
+  gstin: string;
+  isHeadquarters: boolean;
+  isActive: boolean;
+  createdAt: number;
+}
+
+export interface DiagnosticReport {
+  displayOk: boolean;
+  touchOk: boolean;
+  frontCameraOk: boolean;
+  backCameraOk: boolean;
+  micOk: boolean;
+  speakerOk: boolean;
+  earpieceOk: boolean;
+  chargingPortOk: boolean;
+  batteryHealthPercent: number;
+  wifiBluetoothOk: boolean;
+  biometricsOk: boolean;
+  networkSimOk: boolean;
+  physicalFrameOk: boolean;
+  technicianName: string;
+  notes: string;
+  checkedAt: number;
+}
+
+export interface PhoneDevice {
+  id: string;
+  branchId: string;
+  imei: string;
+  imei2?: string;
+  sku?: string;
+  lotId?: string;
+  brand: string;
+  model: string;
+  ram: string;
+  storage: string;
+  color: string;
+  grade: string;
+  category?: string;
+  status: string;
+  readyToSell: boolean;
+  sourceType: 'Customer' | 'Dealer' | 'Liquidation' | string;
+  dealerId?: string;
+  dealerName?: string;
+  customerName: string;
+  customerPhone: string;
+  customerAddress: string;
+  kycDocType: string;
+  kycDocNumber: string;
+  kycComplete: boolean;
+  kycSubmittedAt: number;
+  kycImageUrls: string[];
+  devicePhotoUrls: string[];
+  sellerSignatureUrl: string;
+  shapathGenerated: boolean;
+  hasBox: boolean;
+  hasCharger: boolean;
+  hasBill: boolean;
+  gstTreatment?: 'normal' | 'margin_scheme';
+  buyPrice: number;
+  repairCost: number;
+  mrp?: number;
+  wholesalePrice?: number;
+  targetSellPrice: number;
+  minSellingPrice: number;
+  soldPrice: number;
+  discount: number;
+  warrantyDays: number;
+  paymentMode: string;
+  paymentStatus: string;
+  paidAmount: number;
+  cashPaid: number;
+  upiPaid: number;
+  soldToCustomerName: string;
+  soldToCustomerPhone: string;
+  soldAt: number;
+  purchasedAt: number;
+  diagnosticPassed: boolean;
+  diagnosticReport?: DiagnosticReport;
+  cashifyRateSnapshot?: number | null;
+  cashifySourceMode?: string;
+  cashifySyncedAt?: number;
+  buybackQuoteId?: string;
+  inventoryTags?: string[];
+  saleChannel?: 'Customer' | 'Dealer' | string;
+  soldToDealerId?: string;
+  notes: string;
+}
+
+export const INVENTORY_TAG_PRESETS = [
+  'Walk-in KYC',
+  'B2B Verified Lot',
+  'Ready for Retail',
+  'Dealer Liquidation',
+  'High Margin',
+  'QC Cleared',
+  'Box Missing'
+];
+
+export interface Transaction {
+  id: string;
+  branchId: string;
+  type: string;
+  invoiceNumber: string;
+  deviceId: string;
+  imei: string;
+  itemTitle: string;
+  partyId: string;
+  partyName: string;
+  partyPhone: string;
+  partyGstin?: string;
+  placeOfSupply?: string;
+  amount: number;
+  discount: number;
+  costBasis: number;
+  profit: number;
+  gstAmount?: number;
+  cgstAmount?: number;
+  sgstAmount?: number;
+  igstAmount?: number;
+  gstTreatment?: 'normal' | 'margin_scheme';
+  hsnCode?: string;
+  paidAmount: number;
+  cashAmount: number;
+  upiAmount: number;
+  cardAmount?: number;
+  dueAmount: number;
+  dueDate: number;
+  warrantyDays: number;
+  gstNumber: string;
+  paymentMode: string;
+  paymentStatus: string;
+  itemCount: number;
+  staffUserId?: string;
+  staffName?: string;
+  overrideCodeUsed?: string;
+  timestamp: number;
+  notes: string;
+}
+
+export interface Dealer {
+  id: string;
+  branchId: string;
+  shopName: string;
+  contactPerson: string;
+  phone: string;
+  address: string;
+  gstin: string;
+  isVerifiedDealer?: boolean;
+  verificationCode?: string;
+  verifiedBy?: string;
+  verifiedAt?: number;
+  creditLimit?: number;
+  paymentTermDays?: number;
+  totalPurchased: number;
+  totalPaid: number;
+  currentBalance: number;
+  notes: string;
+  createdAt: number;
+}
+
+export interface LedgerEntry {
+  id: string;
+  branchId: string;
+  partyType: string;
+  partyId: string;
+  partyName: string;
+  partyPhone: string;
+  entryType: 'Credit' | 'Debit' | string;
+  amount: number;
+  originalAmount: number;
+  paidTowardDue: number;
+  balanceAfter: number;
+  paymentMode: string;
+  referenceId: string;
+  imei: string;
+  dueDate: number;
+  lastPaymentAt: number;
+  settled: boolean;
+  description: string;
+  timestamp: number;
+}
+
+export interface FollowUpReminder {
+  id: string;
+  branchId: string;
+  module: string;
+  category: string;
+  title: string;
+  partyName: string;
+  partyPhone: string;
+  imei: string;
+  referenceId: string;
+  scheduledAt: number;
+  completed: boolean;
+  approved: boolean;
+  completedAt: number;
+  notes: string;
+  createdBy: string;
+  createdAt: number;
+}
+
+export interface StockTransfer {
+  id: string;
+  shiftNumber?: string;
+  deviceId: string;
+  imei: string;
+  deviceTitle: string;
+  fromBranchId: string;
+  fromBranchName: string;
+  toBranchId: string;
+  toBranchName: string;
+  carrierName?: string;
+  trackingCode?: string;
+  status?: 'in_transit' | 'received' | 'discrepancy';
+  discrepancyNote?: string;
+  transferredBy: string;
+  receivedBy?: string;
+  notes: string;
+  timestamp: number;
+  receivedAt?: number;
+}
+
+export interface OverrideRequest {
+  id: string;
+  requestNumber: string; // REQ-YYYYMMDD-XXXX
+  branchId: string;
+  deviceId: string;
+  imei: string;
+  deviceTitle: string;
+  sellerId: string;
+  sellerName: string;
+  costPrice: number;
+  minSellingPrice: number;
+  requestedPrice: number;
+  counterOfferPrice?: number;
+  overrideCode?: string; // OVR-XXXXXX
+  status: 'pending' | 'approved' | 'counter_offer' | 'declined' | 'consumed';
+  reason: string;
+  adminNote?: string;
+  reviewedBy?: string;
+  createdAt: number;
+  reviewedAt?: number;
+}
+
+export interface RepairTicket {
+  id: string;
+  ticketNumber: string; // REP-YYYYMMDD-XXX
+  branchId: string;
+  deviceId?: string;
+  imei: string;
+  brandModel: string;
+  customerName: string;
+  customerPhone: string;
+  passcode?: string;
+  issueDescription: string;
+  warrantyType: 'Brand Authorized' | 'Out-of-Warranty Paid' | 'Store Warranty';
+  stage: 'Received' | 'Diagnosed' | 'Repairing' | 'Ready' | 'Delivered';
+  sparePartsCost: number;
+  laborCharge: number;
+  totalCharge: number;
+  technicianName: string;
+  notes: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface ReturnRequest {
+  id: string;
+  returnNumber: string; // RTN-YYYYMMDD-XXX
+  branchId: string;
+  invoiceNumber: string;
+  deviceId: string;
+  imei: string;
+  deviceTitle: string;
+  customerName: string;
+  reason: string;
+  refundAmount: number;
+  refundMode: string;
+  restockStatus: 'pending_approval' | 'approved' | 'completed';
+  createdBy: string;
+  createdAt: number;
+}
+
+export interface RestockRequest {
+  id: string;
+  restockNumber: string; // RST-YYYYMMDD-XXX
+  returnId: string;
+  branchId: string;
+  deviceId: string;
+  imei: string;
+  deviceTitle: string;
+  disposition?: 'return_to_resale' | 'route_to_repair' | 'spare_parts_harvest' | 'write_off_unsellable';
+  status: 'pending' | 'approved';
+  approvedBy?: string;
+  createdAt: number;
+  approvedAt?: number;
+}
+
+export interface LiquidationLot {
+  id: string;
+  lotCode: string; // LOT-AMZ-YYYY-XX
+  branchId: string;
+  vendorName: string;
+  totalCost: number;
+  unitCount: number;
+  gradedCount: number;
+  harvestedPartsValue: number;
+  status: 'intake' | 'grading' | 'completed';
+  notes: string;
+  createdAt: number;
+}
+
+export interface CashDeposit {
+  id: string;
+  depositNumber: string; // DEP-YYYYMMDD-XXX
+  branchId: string;
+  cashierId: string;
+  cashierName: string;
+  declaredAmount: number;
+  countedAmount?: number;
+  discrepancy?: number;
+  status: 'pending' | 'confirmed' | 'discrepancy_logged';
+  handlerName?: string;
+  vaultHandoverNote?: string;
+  createdAt: number;
+  confirmedAt?: number;
+}
+
+export interface PurchaseOrder {
+  id: string;
+  poNumber: string; // PO-YYYY-XXX
+  branchId: string;
+  vendorId: string;
+  vendorName: string;
+  vendorGstin: string;
+  itemsSummary: string;
+  taxableValue: number;
+  gstItcAmount: number;
+  totalAmount: number;
+  status: 'draft' | 'ordered' | 'received' | 'billed';
+  createdAt: number;
+}
+
+export interface ExpenseEntry {
+  id: string;
+  branchId: string;
+  category: 'Rent' | 'Salaries' | 'Utilities' | 'Petty Cash' | 'Parts & Supplies' | 'Marketing' | 'Other';
+  amount: number;
+  paymentMode: string;
+  isPettyCash: boolean;
+  description: string;
+  recordedBy: string;
+  timestamp: number;
+}
+
+export interface GstPeriodLock {
+  id: string; // YYYY-MM
+  period: string;
+  arnNumber: string;
+  totalOutputTax: number;
+  eligibleItc: number;
+  netPayable: number;
+  lockedBy: string;
+  lockedAt: number;
+}
+
+export interface RewardLedgerEntry {
+  id: string;
+  staffId: string;
+  staffName: string;
+  branchId: string;
+  points: number; // +earned, -redeemed
+  profitBasis: number;
+  invoiceNumber: string;
+  description: string;
+  timestamp: number;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  timestamp: number;
+  userId: string;
+  userName: string;
+  role: string;
+  action: string;
+  module: string;
+  severity: 'info' | 'warning' | 'critical';
+  branchId: string;
+  summary: string;
+  beforeDiff?: string;
+  afterDiff?: string;
+}
+
+export interface ShopConfig {
+  id: string;
+  shopName: string;
+  ownerName: string;
+  gstin: string;
+  phone: string;
+  email: string;
+  address: string;
+  stateCode?: string;
+  invoiceFooter: string;
+  staffPin: string;
+  defaultWarrantyDays: number;
+  defaultPrintFormat: 'A4' | 'Thermal 80mm' | string;
+  openingFloatDefault?: number;
+  idPrefixes?: Record<string, string>;
+  subscriptionPlan: string;
+}
+
+export interface TacSpec {
+  id: string;
+  tac: string;
+  brand: string;
+  model: string;
+  ram: string;
+  storage: string;
+  color: string;
+  baseBuybackPrice: number;
+  typicalRetailPrice: number;
+}
+
+export interface CashifyMarketRate {
+  id: string;
+  skuId: string;
+  brand: string;
+  model: string;
+  storage: string;
+  conditionGrade: string;
+  cashifySlug: string;
+  rateAmount: number;
+  sourceMode: 'AUTO_SYNC' | 'MANUAL_WEBVIEW' | 'UNAVAILABLE' | string;
+  fetchedAt: number;
+  ttlExpiresAt: number;
+  quoteReferenceUrl: string;
+}
+
+export interface SimSale {
+  id: string;
+  branchId: string;
+  operatorName: string;
+  mobileNumber: string;
+  planName: string;
+  customerName: string;
+  saleAmount: number;
+  commission: number;
+  paymentMode: string;
+  timestamp: number;
+}
+
+export interface PendingItem {
+  id: string;
+  branchId: string;
+  deviceId: string;
+  imei: string;
+  deviceTitle: string;
+  category: string;
+  description: string;
+  assignedTo?: string;
+  estimatedCost: number;
+  resolved: boolean;
+  createdAt: number;
+}
+
+export interface StockAuditRecord {
+  id: string;
+  branchId: string;
+  branchName: string;
+  totalExpected: number;
+  matchedCount: number;
+  missingImeis: string[];
+  unrecordedImeis: string[];
+  auditedBy: string;
+  timestamp: number;
+}
