@@ -23,6 +23,7 @@ import {
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { auth, db, storage } from '../firebase/config';
 import {
+  AppNotification,
   AuditLogEntry,
   Branch,
   CashDeposit,
@@ -95,6 +96,8 @@ interface MobiCartContextValue {
   dealers: Dealer[];
   ledgerEntries: LedgerEntry[];
   followUps: FollowUpReminder[];
+  appNotifications: AppNotification[];
+  unreadNotifications: AppNotification[];
   stockTransfers: StockTransfer[];
   stockAudits: StockAuditRecord[];
   tacSpecs: TacSpec[];
@@ -192,6 +195,9 @@ interface MobiCartContextValue {
   saveShopConfig: (cfg: ShopConfig) => Promise<void>;
   saveDealer: (dealer: Omit<Dealer, 'id'> & { id?: string }) => Promise<void>;
   saveDiagnosticReport: (device: PhoneDevice, report: NonNullable<PhoneDevice['diagnosticReport']>) => Promise<void>;
+  broadcastNotificationToAllUsers: (title: string, message: string) => Promise<void>;
+  markAppNotificationRead: (notif: AppNotification) => Promise<void>;
+  markAllAppNotificationsRead: () => Promise<void>;
 }
 
 const DEFAULT_SHOP_CONFIG: ShopConfig = {
@@ -226,6 +232,7 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [dealers, setDealers] = useState<Dealer[]>([]);
   const [ledgerEntries, setLedgerEntries] = useState<LedgerEntry[]>([]);
   const [followUps, setFollowUps] = useState<FollowUpReminder[]>([]);
+  const [appNotifications, setAppNotifications] = useState<AppNotification[]>([]);
   const [stockTransfers, setStockTransfers] = useState<StockTransfer[]>([]);
   const [stockAudits, setStockAudits] = useState<StockAuditRecord[]>([]);
   const [tacSpecs, setTacSpecs] = useState<TacSpec[]>([]);
@@ -375,6 +382,7 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       bind<Dealer>(Collections.DEALERS, setDealers);
       bind<LedgerEntry>(Collections.LEDGER_ENTRIES, setLedgerEntries);
       bind<FollowUpReminder>(Collections.FOLLOW_UPS, setFollowUps);
+      bind<AppNotification>(Collections.APP_NOTIFICATIONS, setAppNotifications);
       bind<StockTransfer>(Collections.STOCK_TRANSFERS, setStockTransfers);
       bind<StockAuditRecord>(Collections.STOCK_AUDITS, setStockAudits);
       bind<TacSpec>(Collections.TAC_CATALOG, setTacSpecs);
@@ -680,6 +688,13 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       branchId,
       summary: `Purchased ${fullDevice.brand} ${fullDevice.model} (IMEI ${fullDevice.imei})`
     });
+    await publishAppNotification({
+      branchId,
+      title: `New Purchase: ${fullDevice.brand} ${fullDevice.model}`,
+      message: `${currentUser?.name || 'Staff'} bought ${fullDevice.brand} ${fullDevice.model} (${fullDevice.imei.slice(-6)}) at ${branchName(branchId)}.`,
+      type: 'BUY',
+      referenceId: devRef.id
+    });
     return devRef.id;
   };
 
@@ -896,6 +911,13 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       branchId: realDevice.branchId,
       summary: `Sold ${txn.itemTitle} (${invoiceNumber}) for ${netSale}${params.overrideCodeUsed ? ` with override ${params.overrideCodeUsed}` : ''}`
     });
+    await publishAppNotification({
+      branchId: realDevice.branchId,
+      title: `Sold: ${txn.itemTitle}`,
+      message: `Invoice ${invoiceNumber} to ${params.customerName} (${branchName(realDevice.branchId)}) by ${currentUser?.name || 'Staff'}.`,
+      type: 'SALE',
+      referenceId: txn.id
+    });
     return txn;
   };
 
@@ -1104,6 +1126,13 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       branchId: primaryDevice.branchId,
       summary: `Sold B2B lot ${txn.itemTitle} (${invoiceNumber}) for ${netSale}`
     });
+    await publishAppNotification({
+      branchId: primaryDevice.branchId,
+      title: `Dealer Sell: ${resolved.length} Units`,
+      message: `B2B lot ${invoiceNumber} to ${params.customerName} (${branchName(primaryDevice.branchId)}).`,
+      type: 'SALE',
+      referenceId: txn.id
+    });
     return txn;
   };
 
@@ -1181,6 +1210,13 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
     batch.update(doc(db, Collections.DEVICES, device.id), { status: DeviceStatus.IN_TRANSIT, readyToSell: false });
     await batch.commit();
+    await publishAppNotification({
+      branchId: 'ALL',
+      title: `Stock Transfer: ${device.brand} ${device.model}`,
+      message: `Moved from ${branchName(device.branchId)} to ${toBranch.name} by ${currentUser?.name || 'Manager'}.`,
+      type: 'TRANSFER',
+      referenceId: device.id
+    });
   };
 
   const receiveStockShift = async (transfer: StockTransfer, hasDiscrepancy: boolean, discrepancyNote?: string) => {
@@ -1202,6 +1238,13 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const saveFollowUp = async (rem: Omit<FollowUpReminder, 'id'>) => {
     const refDoc = doc(collection(db, Collections.FOLLOW_UPS));
     await setDoc(refDoc, { ...rem, id: refDoc.id });
+    await publishAppNotification({
+      branchId: rem.branchId || 'ALL',
+      title: `Reminder: ${rem.title}`,
+      message: rem.notes || `${rem.module} follow-up scheduled`,
+      type: 'REMINDER',
+      referenceId: refDoc.id
+    });
   };
 
   const completeFollowUp = async (rem: FollowUpReminder) => {
@@ -1387,6 +1430,13 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       severity: 'info',
       branchId: device.branchId,
       summary: `Moved ${device.brand} ${device.model} (${device.imei}) to In Stock (+₹${addedRepairCost} repair)`
+    });
+    await publishAppNotification({
+      branchId: device.branchId,
+      title: `Repair Done: ${device.brand} ${device.model}`,
+      message: `${device.brand} ${device.model} moved to In Stock${markReadyForSale ? ' & Ready to Sell' : ''} (${branchName(device.branchId)}).`,
+      type: 'REPAIR_DONE',
+      referenceId: device.id
     });
   };
 
@@ -1632,6 +1682,103 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
   };
 
+  const scopedAppNotifications = useMemo(
+    () =>
+      [...appNotifications]
+        .filter((n) => selectedBranchId === 'ALL' || !n.branchId || n.branchId === 'ALL' || n.branchId === selectedBranchId)
+        .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+        .slice(0, 40),
+    [appNotifications, selectedBranchId]
+  );
+
+  const unreadNotifications = useMemo(() => {
+    const uid = currentUser?.id || '';
+    if (!uid) return scopedAppNotifications;
+    return scopedAppNotifications.filter((n) => !(n.readByUserIds || []).includes(uid));
+  }, [scopedAppNotifications, currentUser]);
+
+  // Browser Web Push Notification dispatch for newly arriving appNotifications
+  useEffect(() => {
+    if (!currentUser || typeof window === 'undefined' || !('Notification' in window)) return;
+    if (Notification.permission !== 'granted') return;
+    const seenRaw = localStorage.getItem('mobicart_seen_push_ids');
+    const seen = new Set<string>(seenRaw ? (JSON.parse(seenRaw) as string[]) : []);
+    const cutoff = Date.now() - 86400000;
+    let changed = false;
+    unreadNotifications
+      .filter((n) => (n.createdAt || 0) >= cutoff && !seen.has(n.id))
+      .forEach((n) => {
+        try {
+          new Notification(n.title || 'MobiCart Alert', {
+            body: n.message || 'New store activity',
+            icon: './mobicart-logo.jpg',
+            badge: './mobicart-logo.jpg'
+          });
+          seen.add(n.id);
+          changed = true;
+        } catch {
+          // ignore browser notification restrictions
+        }
+      });
+    if (changed) {
+      localStorage.setItem('mobicart_seen_push_ids', JSON.stringify(Array.from(seen).slice(-200)));
+    }
+  }, [unreadNotifications, currentUser]);
+
+  const publishAppNotification = async (params: {
+    branchId?: string;
+    title: string;
+    message: string;
+    type?: string;
+    referenceId?: string;
+  }) => {
+    const nRef = doc(collection(db, Collections.APP_NOTIFICATIONS));
+    await setDoc(nRef, {
+      id: nRef.id,
+      branchId: params.branchId || 'ALL',
+      title: params.title,
+      message: params.message,
+      type: params.type || 'ALERT',
+      referenceId: params.referenceId || '',
+      createdBy: currentUser?.name || 'Staff',
+      createdByUserId: currentUser?.id || '',
+      createdAt: Date.now(),
+      readByUserIds: []
+    });
+  };
+
+  const broadcastNotificationToAllUsers = async (title: string, message: string) => {
+    const t = title.trim();
+    const m = message.trim();
+    if (!t || !m) {
+      showToast('Enter both title and message.');
+      return;
+    }
+    await publishAppNotification({ branchId: 'ALL', title: t, message: m, type: 'BROADCAST' });
+    showToast('Push & in-app alert sent to all users!');
+  };
+
+  const markAppNotificationRead = async (notif: AppNotification) => {
+    const uid = currentUser?.id || '';
+    if (!uid || !notif.id) return;
+    const next = Array.from(new Set([...(notif.readByUserIds || []), uid]));
+    await updateDoc(doc(db, Collections.APP_NOTIFICATIONS, notif.id), { readByUserIds: next });
+  };
+
+  const markAllAppNotificationsRead = async () => {
+    const uid = currentUser?.id || '';
+    if (!uid || unreadNotifications.length === 0) return;
+    const batch = writeBatch(db);
+    unreadNotifications.forEach((n) => {
+      if (n.id) {
+        batch.update(doc(db, Collections.APP_NOTIFICATIONS, n.id), {
+          readByUserIds: Array.from(new Set([...(n.readByUserIds || []), uid]))
+        });
+      }
+    });
+    await batch.commit();
+  };
+
   return (
     <MobiCartContext.Provider
       value={{
@@ -1659,6 +1806,8 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         dealers,
         ledgerEntries: branchScopeFilter(ledgerEntries),
         followUps: branchScopeFilter(followUps),
+        appNotifications: scopedAppNotifications,
+        unreadNotifications,
         stockTransfers,
         stockAudits,
         tacSpecs,
@@ -1720,7 +1869,10 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         saveBranch,
         saveShopConfig,
         saveDealer,
-        saveDiagnosticReport
+        saveDiagnosticReport,
+        broadcastNotificationToAllUsers,
+        markAppNotificationRead,
+        markAllAppNotificationsRead
       }}
     >
       {children}

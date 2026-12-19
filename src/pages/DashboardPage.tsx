@@ -140,7 +140,7 @@ export const DashboardPage: React.FC<{
                 <ShoppingBag className="h-4 w-4" />
               </div>
             </div>
-            <p className="mt-2.5 text-xl font-extrabold text-[#134E35]">
+            <p className="mt-2.5 text-[26px] sm:text-[30px] leading-[1.15] font-extrabold tabular-nums text-[#134E35]">
               {isSeller ? `${soldUnits} Sold` : formatCurrency(totalSales)}
             </p>
             <p className="mt-0.5 text-[11px] text-slate-500">{soldUnits} unit(s)</p>
@@ -160,7 +160,7 @@ export const DashboardPage: React.FC<{
                 <Package className="h-4 w-4" />
               </div>
             </div>
-            <p className="mt-2.5 text-xl font-extrabold text-teal-700">
+            <p className="mt-2.5 text-[26px] sm:text-[30px] leading-[1.15] font-extrabold tabular-nums text-teal-700">
               {isAdmin ? formatCurrency(totalBuy) : `${buyUnits} Bought`}
             </p>
             <p className="mt-0.5 text-[11px] text-slate-500">{buyUnits} unit(s)</p>
@@ -180,7 +180,7 @@ export const DashboardPage: React.FC<{
                 <Wrench className="h-4 w-4" />
               </div>
             </div>
-            <p className="mt-2.5 text-xl font-extrabold text-amber-700">
+            <p className="mt-2.5 text-[26px] sm:text-[30px] leading-[1.15] font-extrabold tabular-nums text-amber-700">
               {isAdmin ? formatCurrency(pipelineRepairValue) : `${repairPipelineDevices.length} Units`}
             </p>
             <p className="mt-0.5 text-[11px] text-slate-500">{repairPipelineDevices.length} unit(s) in repair</p>
@@ -200,7 +200,7 @@ export const DashboardPage: React.FC<{
                 <ArrowDownLeft className="h-4 w-4" />
               </div>
             </div>
-            <p className={`mt-2.5 text-xl font-extrabold ${cashReceivable > 0 ? 'text-rose-600' : 'text-emerald-700'}`}>
+            <p className={`mt-2.5 text-[26px] sm:text-[30px] leading-[1.15] font-extrabold tabular-nums ${cashReceivable > 0 ? 'text-rose-600' : 'text-emerald-700'}`}>
               {formatCurrency(cashReceivable)}
             </p>
             <p className="mt-0.5 text-[11px] text-slate-500">Customer &amp; dealer dues</p>
@@ -271,7 +271,7 @@ export const DashboardPage: React.FC<{
                 <div className="mb-2.5 flex h-10 w-10 items-center justify-center rounded-xl bg-slate-900 text-white">
                   <Package className="h-5 w-5" />
                 </div>
-                <p className="text-base font-extrabold text-slate-900">Dealer Lot</p>
+                <p className="text-base font-extrabold text-slate-900">Dealer Sell</p>
                 <p className="text-xs font-medium text-slate-600">B2B Lot</p>
               </button>
             </div>

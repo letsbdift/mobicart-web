@@ -64,13 +64,11 @@ async function fetchGeminiBuybackValuation(apiKey: string, prompt: string): Prom
 export const BuybackAndDiagnosticsPage: React.FC<{ mode: 'buyback' | 'diagnostics' }> = ({ mode }) => {
   const { devices, saveDiagnosticReport, showToast } = useMobiCart();
 
-  // Buyback calculator (exclusively Gemini AI Valuation)
+  const [flowMode, setFlowMode] = useState<'new' | 'stock'>(mode === 'diagnostics' ? 'stock' : 'new');
+
+  // New Device Buyback Assessment
   const [selectedTac, setSelectedTac] = useState(BUILT_IN_TAC_SPECS[0].tac);
   const [grade, setGrade] = useState<string>(DeviceGrade.A);
-  const [screenOk, setScreenOk] = useState(true);
-  const [bodyOk, setBodyOk] = useState(true);
-  const [cameraOk, setCameraOk] = useState(true);
-  const [batteryOk, setBatteryOk] = useState(true);
   const [hasBox, setHasBox] = useState(true);
   const [hasCharger, setHasCharger] = useState(true);
   const [geminiKey, setGeminiKey] = useState(() => localStorage.getItem('mobicart_gemini_api_key') || '');
@@ -80,9 +78,11 @@ export const BuybackAndDiagnosticsPage: React.FC<{ mode: 'buyback' | 'diagnostic
 
   const spec = BUILT_IN_TAC_SPECS.find((s) => s.tac === selectedTac) || BUILT_IN_TAC_SPECS[0];
 
-  // Diagnostics
+  // Existing Stock Selection
   const activeDevices = devices.filter((d) => d.status !== 'Sold');
   const [diagId, setDiagId] = useState(activeDevices[0]?.id || '');
+
+  // Shared 13-point Hardware Checklist
   const [checks, setChecks] = useState({
     displayOk: true,
     touchOk: true,
@@ -99,52 +99,113 @@ export const BuybackAndDiagnosticsPage: React.FC<{ mode: 'buyback' | 'diagnostic
   });
   const [batPct, setBatPct] = useState('90');
 
-  if (mode === 'buyback') {
-    const requestGeminiValuation = async () => {
-      setAiLoading(true);
-      setAiResult(null);
-      setAiError(null);
-      try {
-        if (geminiKey.trim()) {
-          localStorage.setItem('mobicart_gemini_api_key', geminiKey.trim());
-        }
-        const prompt =
-          `You are a used-mobile buyback valuation specialist in India (currency INR ₹). ` +
-          `Provide a concise 3-bullet valuation estimate (Conservative Offer, Fair Buyback Offer, Max Ceiling) ` +
-          `and resale margin guidance for: ${spec.brand} ${spec.model} (${spec.ram}/${spec.storage}), Grade=${grade}, ` +
-          `ScreenOK=${screenOk}, BodyOK=${bodyOk}, CameraOK=${cameraOk}, BatteryOK=${batteryOk}, Box=${hasBox}, Charger=${hasCharger}.`;
-        const reply = await fetchGeminiBuybackValuation(geminiKey, prompt);
-        setAiResult(reply);
-      } catch (err) {
-        setAiError((err as Error).message || 'Gemini AI valuation unavailable.');
-      } finally {
-        setAiLoading(false);
+  const passedHardware =
+    Object.values(checks).filter(Boolean).length + ((Number(batPct) || 90) >= 80 ? 1 : 0);
+
+  const requestGeminiValuation = async () => {
+    setAiLoading(true);
+    setAiResult(null);
+    setAiError(null);
+    try {
+      if (geminiKey.trim()) {
+        localStorage.setItem('mobicart_gemini_api_key', geminiKey.trim());
       }
-    };
+      const failed = Object.entries(checks)
+        .filter(([, ok]) => !ok)
+        .map(([k]) => k.replace(/Ok$/, ''))
+        .join(', ');
+      const prompt =
+        `You are a used-mobile buyback valuation specialist in India (currency INR ₹). ` +
+        `Provide a concise 3-bullet valuation estimate (Conservative Offer, Fair Buyback Offer, Max Ceiling) ` +
+        `and resale margin guidance for: ${spec.brand} ${spec.model} (${spec.ram}/${spec.storage}), Grade=${grade}, ` +
+        `HardwarePassed=${passedHardware}/13, Battery=${batPct}%, Failed=[${failed || 'None'}], Box=${hasBox}, Charger=${hasCharger}.`;
+      const reply = await fetchGeminiBuybackValuation(geminiKey, prompt);
+      setAiResult(reply);
+    } catch (err) {
+      setAiError((err as Error).message || 'Gemini AI valuation unavailable.');
+    } finally {
+      setAiLoading(false);
+    }
+  };
 
-    return (
-      <div className="mx-auto max-w-4xl space-y-5">
+  return (
+    <div className="mx-auto max-w-4xl space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="flex items-center gap-2 text-xl font-extrabold text-slate-900">
-          <Calculator className="h-5 w-5 text-[#134E35]" /> Gemini AI Buyback Valuation
+          {flowMode === 'new' ? (
+            <Calculator className="h-5 w-5 text-[#134E35]" />
+          ) : (
+            <Smartphone className="h-5 w-5 text-[#134E35]" />
+          )}
+          Buyback &amp; Phone Check (Unified Diagnostics)
         </h1>
-        <div className="space-y-4 rounded-2xl bg-white p-5 shadow-sm">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <select value={selectedTac} onChange={(e) => setSelectedTac(e.target.value)} className="rounded-xl border px-3 py-2 text-sm">
-              {BUILT_IN_TAC_SPECS.map((s) => <option key={s.tac} value={s.tac}>{s.brand} {s.model} ({s.storage})</option>)}
-            </select>
-            <select value={grade} onChange={(e) => setGrade(e.target.value)} className="rounded-xl border px-3 py-2 text-sm">
-              <option>{DeviceGrade.A}</option><option>{DeviceGrade.B}</option><option>{DeviceGrade.C}</option>
-            </select>
-          </div>
-          <div className="flex flex-wrap gap-4 text-xs font-semibold">
-            <label className="flex items-center gap-1.5"><input type="checkbox" checked={screenOk} onChange={(e) => setScreenOk(e.target.checked)} /> Screen Intact</label>
-            <label className="flex items-center gap-1.5"><input type="checkbox" checked={bodyOk} onChange={(e) => setBodyOk(e.target.checked)} /> Body Clean</label>
-            <label className="flex items-center gap-1.5"><input type="checkbox" checked={cameraOk} onChange={(e) => setCameraOk(e.target.checked)} /> Camera/Biometrics OK</label>
-            <label className="flex items-center gap-1.5"><input type="checkbox" checked={batteryOk} onChange={(e) => setBatteryOk(e.target.checked)} /> Battery &gt; 80%</label>
-            <label className="flex items-center gap-1.5"><input type="checkbox" checked={hasBox} onChange={(e) => setHasBox(e.target.checked)} /> Original Box</label>
-            <label className="flex items-center gap-1.5"><input type="checkbox" checked={hasCharger} onChange={(e) => setHasCharger(e.target.checked)} /> Original Charger</label>
-          </div>
+        <select
+          value={flowMode}
+          onChange={(e) => setFlowMode(e.target.value as 'new' | 'stock')}
+          className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-extrabold text-slate-900"
+        >
+          <option value="new">Assess New Device (Buyback)</option>
+          <option value="stock">Diagnose Existing Stock</option>
+        </select>
+      </div>
 
+      <div className="space-y-4 rounded-2xl bg-white p-5 shadow-sm">
+        {flowMode === 'new' ? (
+          <>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <select value={selectedTac} onChange={(e) => setSelectedTac(e.target.value)} className="rounded-xl border px-3 py-2 text-sm">
+                {BUILT_IN_TAC_SPECS.map((s) => <option key={s.tac} value={s.tac}>{s.brand} {s.model} ({s.storage})</option>)}
+              </select>
+              <select value={grade} onChange={(e) => setGrade(e.target.value)} className="rounded-xl border px-3 py-2 text-sm">
+                <option>{DeviceGrade.A}</option><option>{DeviceGrade.B}</option><option>{DeviceGrade.C}</option>
+              </select>
+            </div>
+            <div className="flex flex-wrap gap-4 text-xs font-semibold">
+              <label className="flex items-center gap-1.5"><input type="checkbox" checked={hasBox} onChange={(e) => setHasBox(e.target.checked)} /> Original Box</label>
+              <label className="flex items-center gap-1.5"><input type="checkbox" checked={hasCharger} onChange={(e) => setHasCharger(e.target.checked)} /> Original Charger</label>
+            </div>
+          </>
+        ) : (
+          <select value={diagId} onChange={(e) => setDiagId(e.target.value)} className="w-full rounded-xl border px-3 py-2 text-sm">
+            {activeDevices.map((d) => <option key={d.id} value={d.id}>{d.brand} {d.model} (IMEI {d.imei})</option>)}
+          </select>
+        )}
+
+        <div className="space-y-3 border-t pt-3">
+          <div className="flex items-center justify-between">
+            <p className="text-sm font-extrabold text-slate-900">13-Point Hardware Check</p>
+            <span className={`rounded-full px-2.5 py-0.5 text-xs font-extrabold ${passedHardware >= 11 ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+              {passedHardware}/13 Passed
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 text-xs font-semibold">
+            {Object.entries(checks).map(([k, v]) => (
+              <label key={k} className="flex items-center gap-2 rounded-xl border p-2.5">
+                <input type="checkbox" checked={v} onChange={(e) => setChecks({ ...checks, [k]: e.target.checked })} />
+                <span>{k.replace(/Ok$/, '').replace(/([A-Z])/g, ' $1')}</span>
+              </label>
+            ))}
+          </div>
+          <div className="flex items-center gap-3">
+            <label className="text-xs font-bold">Battery Health %:</label>
+            <input value={batPct} onChange={(e) => setBatPct(e.target.value)} type="number" className="w-24 rounded-xl border px-3 py-1.5 text-sm" />
+            {flowMode === 'stock' && (
+              <button
+                onClick={async () => {
+                  const target = activeDevices.find((d) => d.id === diagId);
+                  if (!target) return;
+                  await saveDiagnosticReport(target, { ...checks, batteryHealthPercent: Number(batPct) || 90, technicianName: 'Web Check', notes: '', checkedAt: Date.now() });
+                  showToast('Diagnostic checklist saved to Firestore!');
+                }}
+                className="ml-auto rounded-xl bg-[#134E35] px-4 py-2 text-xs font-bold text-white"
+              >
+                Save Diagnostics to Device
+              </button>
+            )}
+          </div>
+        </div>
+
+        {flowMode === 'new' && (
           <div className="space-y-3 rounded-2xl border border-indigo-100 bg-indigo-50/40 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="flex items-center gap-1.5 text-sm font-extrabold text-indigo-950">
@@ -181,47 +242,11 @@ export const BuybackAndDiagnosticsPage: React.FC<{ mode: 'buyback' | 'diagnostic
             )}
             {!aiResult && !aiError && !aiLoading && (
               <p className="text-xs text-slate-500">
-                Select device condition options above and click &ldquo;Get Gemini AI Valuation&rdquo; to compute a live AI offer range.
+                Run the 13-point check above and click &ldquo;Get Gemini AI Valuation&rdquo; to compute a live AI offer range.
               </p>
             )}
           </div>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className="mx-auto max-w-4xl space-y-5">
-      <h1 className="flex items-center gap-2 text-xl font-extrabold text-slate-900">
-        <Smartphone className="h-5 w-5 text-[#134E35]" /> Phone Check — 13-Point Diagnostics
-      </h1>
-      <div className="space-y-4 rounded-2xl bg-white p-5 shadow-sm">
-        <select value={diagId} onChange={(e) => setDiagId(e.target.value)} className="w-full rounded-xl border px-3 py-2 text-sm">
-          {activeDevices.map((d) => <option key={d.id} value={d.id}>{d.brand} {d.model} (IMEI {d.imei})</option>)}
-        </select>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 text-xs font-semibold">
-          {Object.entries(checks).map(([k, v]) => (
-            <label key={k} className="flex items-center gap-2 rounded-xl border p-2.5">
-              <input type="checkbox" checked={v} onChange={(e) => setChecks({ ...checks, [k]: e.target.checked })} />
-              <span>{k.replace(/Ok$/, '').replace(/([A-Z])/g, ' $1')}</span>
-            </label>
-          ))}
-        </div>
-        <div className="flex items-center gap-3">
-          <label className="text-xs font-bold">Battery Health %:</label>
-          <input value={batPct} onChange={(e) => setBatPct(e.target.value)} type="number" className="w-24 rounded-xl border px-3 py-1.5 text-sm" />
-          <button
-            onClick={async () => {
-              const target = activeDevices.find((d) => d.id === diagId);
-              if (!target) return;
-              await saveDiagnosticReport(target, { ...checks, batteryHealthPercent: Number(batPct) || 90, technicianName: 'Web Check', notes: '', checkedAt: Date.now() });
-              showToast('Diagnostic checklist saved to Firestore!');
-            }}
-            className="ml-auto rounded-xl bg-[#134E35] px-4 py-2 text-xs font-bold text-white"
-          >
-            Save Diagnostics
-          </button>
-        </div>
+        )}
       </div>
     </div>
   );

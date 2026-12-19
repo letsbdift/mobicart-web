@@ -23,10 +23,11 @@ export const StockPage: React.FC = () => {
     showToast
   } = useMobiCart();
 
-  const [tab, setTab] = useState<'ready' | 'overall' | 'labels' | 'shifts'>('ready');
+  const [tab, setTab] = useState<'ready' | 'floor' | 'overall' | 'labels' | 'shifts'>('ready');
   const [search, setSearch] = useState('');
   const [gradeFilter, setGradeFilter] = useState('All');
   const [statusFilter, setStatusFilter] = useState('All');
+  const [floorFilter, setFloorFilter] = useState<'All' | 'Ready' | 'Not Ready'>('All');
   const [agingOnly, setAgingOnly] = useState(false);
 
   const [detailDev, setDetailDev] = useState<PhoneDevice | null>(null);
@@ -52,13 +53,18 @@ export const StockPage: React.FC = () => {
     const thirtyMs = 30 * 86400000;
     return activeDevices.filter((d) => {
       if (tab === 'ready' && !(d.status === DeviceStatus.IN_STOCK && (d.readyToSell || d.diagnosticPassed))) return false;
+      if (tab === 'floor') {
+        const isReady = d.status === DeviceStatus.IN_STOCK && (d.readyToSell || d.diagnosticPassed);
+        if (floorFilter === 'Ready' && !isReady) return false;
+        if (floorFilter === 'Not Ready' && isReady) return false;
+      }
       if (gradeFilter !== 'All' && d.grade !== gradeFilter) return false;
       if (tab === 'overall' && statusFilter !== 'All' && d.status !== statusFilter) return false;
       if (agingOnly && Date.now() - (d.purchasedAt || Date.now()) < thirtyMs) return false;
       if (search && !`${d.brand} ${d.model} ${d.imei}`.toLowerCase().includes(search.toLowerCase())) return false;
       return true;
     });
-  }, [activeDevices, tab, gradeFilter, statusFilter, agingOnly, search]);
+  }, [activeDevices, tab, gradeFilter, statusFilter, floorFilter, agingOnly, search]);
 
   const labelItems = activeDevices.filter((d) => selectedIds[d.id]);
 
@@ -69,7 +75,15 @@ export const StockPage: React.FC = () => {
         <div>
           <h1 className="flex items-center gap-2 text-xl font-extrabold text-slate-900">
             <Package className="h-5 w-5 text-[#134E35]" />
-            {tab === 'ready' ? `Ready to Sell Stock (${filtered.length})` : tab === 'labels' ? 'Barcode & SKU Label Studio' : tab === 'shifts' ? 'Multi-Location Stock Shifts' : `Overall Stock (${filtered.length})`}
+            {tab === 'ready'
+              ? `Ready to Sell & Share (${filtered.length})`
+              : tab === 'floor'
+                ? `Shop Floor Stock (${filtered.length})`
+                : tab === 'labels'
+                  ? 'Barcode & SKU Label Studio'
+                  : tab === 'shifts'
+                    ? 'Multi-Location Stock Shifts'
+                    : `Inventory Management (${filtered.length})`}
           </h1>
           <p className="text-xs text-slate-500">IMEI, Model, Storage, RAM, Selling Price &amp; Guardrails</p>
         </div>
@@ -103,8 +117,9 @@ export const StockPage: React.FC = () => {
       {/* Tabs */}
       <div className="flex flex-wrap gap-2">
         {[
-          { key: 'ready', label: 'Ready to Sell Stock' },
-          { key: 'overall', label: 'Overall Inventory' },
+          { key: 'ready', label: 'Ready to Sell & Share' },
+          { key: 'floor', label: 'Shop Floor Stock' },
+          { key: 'overall', label: 'Inventory Management' },
           { key: 'labels', label: 'Barcode Label Studio' },
           { key: 'shifts', label: `Stock Shifts (${stockTransfers.filter((s) => s.status === 'in_transit').length} In Transit)` }
         ].map((t) => (
@@ -209,6 +224,13 @@ export const StockPage: React.FC = () => {
               <option value="All">All Grades</option>
               {Object.values(DeviceGrade).map((g) => <option key={g}>{g}</option>)}
             </select>
+            {tab === 'floor' && (
+              <select value={floorFilter} onChange={(e) => setFloorFilter(e.target.value as 'All' | 'Ready' | 'Not Ready')} className="rounded-xl border px-2.5 py-2 text-xs">
+                <option value="All">Ready + Not Ready</option>
+                <option value="Ready">Ready Only</option>
+                <option value="Not Ready">Not Ready (Repair/Hold)</option>
+              </select>
+            )}
             {tab === 'overall' && (
               <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="rounded-xl border px-2.5 py-2 text-xs">
                 <option value="All">All Statuses</option>

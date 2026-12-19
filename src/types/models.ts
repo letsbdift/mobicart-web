@@ -13,6 +13,7 @@ export const Collections = {
   USERS: 'users',
   ROLES: 'roles',
   FOLLOW_UPS: 'follow_ups',
+  APP_NOTIFICATIONS: 'app_notifications',
   CASHIFY_RATES: 'cashify_market_rates',
   BUYBACK_QUOTES: 'buyback_quotes',
   // Web Parity & Extended Enterprise Modules
@@ -627,4 +628,17 @@ export interface StockAuditRecord {
   unrecordedImeis: string[];
   auditedBy: string;
   timestamp: number;
+}
+
+export interface AppNotification {
+  id: string;
+  branchId: string;
+  title: string;
+  message: string;
+  type: string;
+  referenceId?: string;
+  createdBy: string;
+  createdByUserId: string;
+  createdAt: number;
+  readByUserIds: string[];
 }
