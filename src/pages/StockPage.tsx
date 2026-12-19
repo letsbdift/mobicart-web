@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { FileSpreadsheet, FileText, Package, Printer, QrCode, Share2, Truck, X } from 'lucide-react';
+import { ArrowRightLeft, FileSpreadsheet, FileText, Package, Printer, QrCode, Share2, Truck, X } from 'lucide-react';
 import { useMobiCart } from '../context/MobiCartContext';
 import { DeviceGrade, DeviceStatus, PhoneDevice } from '../types/models';
 import { formatCurrency, formatDate } from '../services/gstAndMath';
@@ -10,8 +10,11 @@ import { LightboxState, PhotoGallerySection, PhotoLightboxModal } from '../compo
 export const StockPage: React.FC = () => {
   const {
     devices,
+    rawDevicesForAdmin,
     branches,
+    selectedBranchId,
     stockTransfers,
+    stockAudits,
     shopConfig,
     isSeller,
     isAdmin,
@@ -19,16 +22,28 @@ export const StockPage: React.FC = () => {
     updateDeviceRecord,
     completeDeviceRepair,
     initiateStockShift,
+    transferDeviceBranchDirect,
+    saveStockAuditReport,
     receiveStockShift,
     showToast
   } = useMobiCart();
 
-  const [tab, setTab] = useState<'ready' | 'floor' | 'overall' | 'labels' | 'shifts'>('ready');
+  const [tab, setTab] = useState<'ready' | 'floor' | 'overall' | 'audit' | 'labels' | 'shifts'>('ready');
   const [search, setSearch] = useState('');
   const [gradeFilter, setGradeFilter] = useState('All');
   const [statusFilter, setStatusFilter] = useState('All');
   const [floorFilter, setFloorFilter] = useState<'All' | 'Ready' | 'Not Ready'>('All');
   const [agingOnly, setAgingOnly] = useState(false);
+
+  // Stock Audit state
+  const [auditImeiInput, setAuditImeiInput] = useState('');
+  const [scannedImeis, setScannedImeis] = useState<string[]>([]);
+
+  // Direct IMEI Transfer Modal state
+  const [imeiTransferOpen, setImeiTransferOpen] = useState(false);
+  const [xferImeiQuery, setXferImeiQuery] = useState('');
+  const [xferDestBranchId, setXferDestBranchId] = useState('');
+  const [xferNotes, setXferNotes] = useState('');
 
   const [detailDev, setDetailDev] = useState<PhoneDevice | null>(null);
   const [repairDev, setRepairDev] = useState<PhoneDevice | null>(null);
@@ -48,10 +63,15 @@ export const StockPage: React.FC = () => {
   const [showCondBadge, setShowCondBadge] = useState(true);
 
   const activeDevices = useMemo(() => devices.filter((d) => d.status !== DeviceStatus.SOLD), [devices]);
+  const masterDevices = useMemo(
+    () => (tab === 'overall' && isAdmin && rawDevicesForAdmin.length ? rawDevicesForAdmin : activeDevices),
+    [tab, isAdmin, rawDevicesForAdmin, activeDevices]
+  );
 
   const filtered = useMemo(() => {
     const thirtyMs = 30 * 86400000;
-    return activeDevices.filter((d) => {
+    const sourceList = tab === 'overall' ? masterDevices : activeDevices;
+    return sourceList.filter((d) => {
       if (tab === 'ready' && !(d.status === DeviceStatus.IN_STOCK && (d.readyToSell || d.diagnosticPassed))) return false;
       if (tab === 'floor') {
         const isReady = d.status === DeviceStatus.IN_STOCK && (d.readyToSell || d.diagnosticPassed);
@@ -64,7 +84,7 @@ export const StockPage: React.FC = () => {
       if (search && !`${d.brand} ${d.model} ${d.imei}`.toLowerCase().includes(search.toLowerCase())) return false;
       return true;
     });
-  }, [activeDevices, tab, gradeFilter, statusFilter, floorFilter, agingOnly, search]);
+  }, [activeDevices, masterDevices, tab, gradeFilter, statusFilter, floorFilter, agingOnly, search]);
 
   const labelItems = activeDevices.filter((d) => selectedIds[d.id]);
 
@@ -79,15 +99,29 @@ export const StockPage: React.FC = () => {
               ? `Ready to Sell & Share (${filtered.length})`
               : tab === 'floor'
                 ? `Shop Floor Stock (${filtered.length})`
-                : tab === 'labels'
-                  ? 'Barcode & SKU Label Studio'
-                  : tab === 'shifts'
-                    ? 'Multi-Location Stock Shifts'
-                    : `Inventory Management (${filtered.length})`}
+                : tab === 'audit'
+                  ? 'Stock Audit'
+                  : tab === 'labels'
+                    ? 'Barcode & SKU Label Studio'
+                    : tab === 'shifts'
+                      ? 'Multi-Location Stock Shifts'
+                      : `Inventory Management (${filtered.length})`}
           </h1>
           <p className="text-xs text-slate-500">IMEI, Model, Storage, RAM, Selling Price &amp; Guardrails</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {tab === 'overall' && !isSeller && branches.length > 1 && (
+            <button
+              onClick={() => {
+                setXferImeiQuery('');
+                setXferNotes('');
+                setImeiTransferOpen(true);
+              }}
+              className="flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-bold text-white"
+            >
+              <ArrowRightLeft className="h-4 w-4" /> Transfer by IMEI
+            </button>
+          )}
           <button
             onClick={() => exportReadyStockXlsx(filtered)}
             className="flex items-center gap-1.5 rounded-xl bg-[#134E35] px-3 py-2 text-xs font-bold text-white"
@@ -120,6 +154,7 @@ export const StockPage: React.FC = () => {
           { key: 'ready', label: 'Ready to Sell & Share' },
           { key: 'floor', label: 'Shop Floor Stock' },
           { key: 'overall', label: 'Inventory Management' },
+          ...(!isSeller ? [{ key: 'audit', label: 'Stock Audit' }] : []),
           { key: 'labels', label: 'Barcode Label Studio' },
           { key: 'shifts', label: `Stock Shifts (${stockTransfers.filter((s) => s.status === 'in_transit').length} In Transit)` }
         ].map((t) => (
@@ -133,7 +168,108 @@ export const StockPage: React.FC = () => {
         ))}
       </div>
 
-      {tab === 'labels' ? (
+      {tab === 'audit' ? (() => {
+        const auditBranchId = selectedBranchId === 'ALL' ? (branches[0]?.id || 'branch-kora') : selectedBranchId;
+        const expectedDevices = activeDevices.filter((d) => d.branchId === auditBranchId);
+        const expectedSet = new Set(expectedDevices.map((d) => d.imei));
+        const matched = scannedImeis.filter((i) => expectedSet.has(i));
+        const missing = expectedDevices.filter((d) => !scannedImeis.includes(d.imei));
+        const unrecorded = scannedImeis.filter((i) => !expectedSet.has(i));
+
+        return (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-white p-4 shadow-sm">
+              <QrCode className="h-4 w-4 text-[#134E35]" />
+              <input
+                value={auditImeiInput}
+                onChange={(e) => setAuditImeiInput(e.target.value.replace(/\D/g, '').slice(0, 15))}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && auditImeiInput.length >= 6) {
+                    if (!scannedImeis.includes(auditImeiInput)) setScannedImeis([...scannedImeis, auditImeiInput]);
+                    setAuditImeiInput('');
+                  }
+                }}
+                placeholder="Scan or enter shelf IMEI (Press Enter to add)..."
+                className="flex-1 rounded-xl border px-3 py-2 text-xs"
+              />
+              <button
+                onClick={() => {
+                  if (auditImeiInput.length < 6) return;
+                  if (!scannedImeis.includes(auditImeiInput)) setScannedImeis([...scannedImeis, auditImeiInput]);
+                  setAuditImeiInput('');
+                }}
+                className="rounded-xl bg-[#134E35] px-4 py-2 text-xs font-bold text-white whitespace-nowrap"
+              >
+                Add Scanned
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-3 text-center">
+              <div className="rounded-2xl bg-white p-4 shadow-sm">
+                <p className="text-xs text-slate-500">Matched</p>
+                <p className="text-xl font-extrabold tabular-nums text-emerald-700">{matched.length}/{expectedDevices.length}</p>
+              </div>
+              <div className="rounded-2xl bg-white p-4 shadow-sm">
+                <p className="text-xs text-slate-500">Missing</p>
+                <p className="text-xl font-extrabold tabular-nums text-amber-600">{missing.length}</p>
+              </div>
+              <div className="rounded-2xl bg-white p-4 shadow-sm">
+                <p className="text-xs text-slate-500">Unrecorded</p>
+                <p className="text-xl font-extrabold tabular-nums text-rose-600">{unrecorded.length}</p>
+              </div>
+            </div>
+
+            {missing.length > 0 && (
+              <div className="space-y-2 rounded-2xl bg-white p-4 shadow-sm">
+                <p className="text-xs font-extrabold text-amber-700">Missing from Shelf Scan ({missing.length})</p>
+                <div className="divide-y">
+                  {missing.map((d) => (
+                    <div key={d.id} className="flex items-center justify-between gap-3 py-2">
+                      <span className="min-w-0 flex-1 truncate text-xs font-semibold text-slate-900">
+                        {d.brand} {d.model} {d.storage} ({d.imei.slice(-6)})
+                      </span>
+                      <button
+                        onClick={() => {
+                          if (!scannedImeis.includes(d.imei)) setScannedImeis([...scannedImeis, d.imei]);
+                        }}
+                        className="shrink-0 whitespace-nowrap rounded-lg border border-emerald-600 px-3 py-1.5 text-xs font-bold text-[#134E35] hover:bg-emerald-50"
+                      >
+                        Mark Scanned
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {unrecorded.length > 0 && (
+              <div className="space-y-1 rounded-2xl bg-white p-4 shadow-sm">
+                <p className="text-xs font-extrabold text-rose-700">Unrecorded / Wrong Branch IMEIs ({unrecorded.length})</p>
+                <p className="text-xs text-slate-600">{unrecorded.join(', ')}</p>
+              </div>
+            )}
+
+            <button
+              onClick={() => saveStockAuditReport(auditBranchId, matched.length, missing.map((m) => m.imei), unrecorded, expectedDevices.length)}
+              className="w-full rounded-xl bg-[#134E35] py-3 text-sm font-bold text-white"
+            >
+              Save Audit Report ({branchName(auditBranchId)})
+            </button>
+
+            {stockAudits.length > 0 && (
+              <div className="space-y-2 rounded-2xl bg-white p-4 shadow-sm">
+                <p className="text-xs font-extrabold text-slate-800">Recent Audits</p>
+                {stockAudits.slice(0, 5).map((a) => (
+                  <div key={a.id} className="flex items-center justify-between text-xs border-b pb-1.5">
+                    <span>{a.branchName} • {a.auditedBy}</span>
+                    <span className="font-bold text-[#134E35]">{a.matchedCount}/{a.totalExpected}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })() : tab === 'labels' ? (
         <div className="space-y-4 rounded-2xl bg-white p-5 shadow-sm">
           <div className="no-print flex flex-wrap items-center justify-between gap-3 border-b pb-3">
             <div className="flex flex-wrap items-center gap-3 text-xs font-semibold">
@@ -407,6 +543,71 @@ export const StockPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Direct Transfer by IMEI Modal */}
+      {imeiTransferOpen && (() => {
+        const transferable = activeDevices;
+        const matchedDev = xferImeiQuery.trim()
+          ? transferable.find((d) => d.imei.includes(xferImeiQuery.trim()))
+          : transferable[0];
+        const destOptions = branches.filter((b) => b.id !== matchedDev?.branchId);
+        const destId = destOptions.some((b) => b.id === xferDestBranchId) ? xferDestBranchId : (destOptions[0]?.id || '');
+
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+            <div className="w-full max-w-md space-y-3 rounded-2xl bg-white p-5 shadow-2xl">
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-extrabold text-slate-900">Transfer by IMEI</h3>
+                <button onClick={() => setImeiTransferOpen(false)} aria-label="Close"><X className="h-5 w-5" /></button>
+              </div>
+              <input
+                value={xferImeiQuery}
+                onChange={(e) => setXferImeiQuery(e.target.value.replace(/\D/g, '').slice(0, 15))}
+                placeholder="Enter / scan IMEI to select device..."
+                className="w-full rounded-xl border px-3 py-2 text-xs font-semibold"
+              />
+              {matchedDev ? (
+                <>
+                  <p className="rounded-xl bg-emerald-50 p-2.5 text-xs font-bold text-emerald-950">
+                    {matchedDev.brand} {matchedDev.model} ({matchedDev.imei}) • Current: {branchName(matchedDev.branchId)}
+                  </p>
+                  <select
+                    value={destId}
+                    onChange={(e) => setXferDestBranchId(e.target.value)}
+                    className="w-full rounded-xl border px-3 py-2 text-xs font-semibold"
+                  >
+                    {destOptions.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                  </select>
+                  <input
+                    value={xferNotes}
+                    onChange={(e) => setXferNotes(e.target.value)}
+                    placeholder="Transfer notes (optional)"
+                    className="w-full rounded-xl border px-3 py-2 text-xs"
+                  />
+                  <div className="flex justify-end gap-2">
+                    <button onClick={() => setImeiTransferOpen(false)} className="rounded-xl border px-4 py-2 text-xs font-bold">Cancel</button>
+                    <button
+                      disabled={!destId}
+                      onClick={async () => {
+                        const dest = branches.find((b) => b.id === destId);
+                        if (!dest) return;
+                        await transferDeviceBranchDirect(matchedDev, dest, xferNotes);
+                        setImeiTransferOpen(false);
+                        showToast(`Transferred ${matchedDev.model} to ${dest.name}`);
+                      }}
+                      className="rounded-xl bg-[#134E35] px-4 py-2 text-xs font-bold text-white"
+                    >
+                      Confirm Transfer
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <p className="text-xs text-rose-600">No active device matched that IMEI.</p>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Stock Shift Modal */}
       {shiftDev && (

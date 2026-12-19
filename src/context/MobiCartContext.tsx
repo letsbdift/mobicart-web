@@ -170,6 +170,8 @@ interface MobiCartContextValue {
   requestPriceOverride: (device: PhoneDevice, requestedPrice: number, reason: string) => Promise<string>;
   reviewOverrideRequest: (req: OverrideRequest, decision: 'approved' | 'counter_offer' | 'declined', counterPrice?: number, note?: string) => Promise<void>;
   initiateStockShift: (device: PhoneDevice, toBranch: Branch, carrier: string, tracking: string, notes: string) => Promise<void>;
+  transferDeviceBranchDirect: (device: PhoneDevice, toBranch: Branch, notes: string) => Promise<void>;
+  saveStockAuditReport: (branchId: string, matchedCount: number, missingImeis: string[], unrecordedImeis: string[], totalExpected: number) => Promise<void>;
   receiveStockShift: (transfer: StockTransfer, hasDiscrepancy: boolean, discrepancyNote?: string) => Promise<void>;
   saveFollowUp: (rem: Omit<FollowUpReminder, 'id'>) => Promise<void>;
   completeFollowUp: (rem: FollowUpReminder) => Promise<void>;
@@ -198,6 +200,22 @@ interface MobiCartContextValue {
   broadcastNotificationToAllUsers: (title: string, message: string) => Promise<void>;
   markAppNotificationRead: (notif: AppNotification) => Promise<void>;
   markAllAppNotificationsRead: () => Promise<void>;
+  buybackHandoff: {
+    spec: TacSpec;
+    imei: string;
+    grade: string;
+    hasBox: boolean;
+    hasCharger: boolean;
+    diagnosticReport?: NonNullable<PhoneDevice['diagnosticReport']>;
+  } | null;
+  setBuybackHandoff: (draft: {
+    spec: TacSpec;
+    imei: string;
+    grade: string;
+    hasBox: boolean;
+    hasCharger: boolean;
+    diagnosticReport?: NonNullable<PhoneDevice['diagnosticReport']>;
+  } | null) => void;
 }
 
 const DEFAULT_SHOP_CONFIG: ShopConfig = {
@@ -259,6 +277,7 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [retrySeconds, setRetrySeconds] = useState<number>(0);
   const [offlineQueue, setOfflineQueue] = useState<QueuedMutation[]>(readOfflineQueue());
   const [toast, setToast] = useState<string | null>(null);
+  const [buybackHandoff, setBuybackHandoff] = useState<MobiCartContextValue['buybackHandoff']>(null);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -1219,6 +1238,63 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
   };
 
+  const transferDeviceBranchDirect = async (device: PhoneDevice, toBranch: Branch, notes: string) => {
+    const shiftNumber = await generateSeqNumber('SHIFT', 'XFER');
+    const tRef = doc(collection(db, Collections.STOCK_TRANSFERS));
+    const batch = writeBatch(db);
+    const fromName = branchName(device.branchId);
+    batch.set(tRef, {
+      id: tRef.id,
+      shiftNumber,
+      deviceId: device.id,
+      imei: device.imei,
+      deviceTitle: `${device.brand} ${device.model}`,
+      fromBranchId: device.branchId,
+      fromBranchName: fromName,
+      toBranchId: toBranch.id,
+      toBranchName: toBranch.name,
+      carrierName: 'Direct Reassignment',
+      trackingCode: shiftNumber,
+      status: 'received',
+      transferredBy: currentUser?.name || 'Manager',
+      receivedBy: currentUser?.name || 'Manager',
+      receivedAt: Date.now(),
+      notes,
+      timestamp: Date.now()
+    });
+    batch.update(doc(db, Collections.DEVICES, device.id), { branchId: toBranch.id });
+    await batch.commit();
+    await publishAppNotification({
+      branchId: 'ALL',
+      title: `IMEI Transfer: ${device.brand} ${device.model}`,
+      message: `Reassigned (${device.imei.slice(-6)}) from ${fromName} to ${toBranch.name}.`,
+      type: 'TRANSFER',
+      referenceId: device.id
+    });
+  };
+
+  const saveStockAuditReport = async (
+    branchId: string,
+    matchedCount: number,
+    missingImeis: string[],
+    unrecordedImeis: string[],
+    totalExpected: number
+  ) => {
+    const aRef = doc(collection(db, Collections.STOCK_AUDITS));
+    await setDoc(aRef, {
+      id: aRef.id,
+      branchId,
+      branchName: branchName(branchId),
+      totalExpected,
+      matchedCount,
+      missingImeis,
+      unrecordedImeis,
+      auditedBy: currentUser?.name || 'Staff',
+      timestamp: Date.now()
+    });
+    showToast(`Stock Audit saved (${matchedCount}/${totalExpected} matched)`);
+  };
+
   const receiveStockShift = async (transfer: StockTransfer, hasDiscrepancy: boolean, discrepancyNote?: string) => {
     const batch = writeBatch(db);
     batch.update(doc(db, Collections.STOCK_TRANSFERS, transfer.id), {
@@ -1845,6 +1921,8 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         requestPriceOverride,
         reviewOverrideRequest,
         initiateStockShift,
+        transferDeviceBranchDirect,
+        saveStockAuditReport,
         receiveStockShift,
         saveFollowUp,
         completeFollowUp,
@@ -1872,7 +1950,9 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         saveDiagnosticReport,
         broadcastNotificationToAllUsers,
         markAppNotificationRead,
-        markAllAppNotificationsRead
+        markAllAppNotificationsRead,
+        buybackHandoff,
+        setBuybackHandoff
       }}
     >
       {children}

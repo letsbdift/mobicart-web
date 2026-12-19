@@ -9,6 +9,7 @@ import {
   ClipboardList,
   CreditCard,
   FileSpreadsheet,
+  History,
   Home,
   LogOut,
   Menu,
@@ -35,6 +36,7 @@ export type WebRoute =
   | 'sell'
   | 'stock'
   | 'sold'
+  | 'transactions'
   | 'reports'
   | 'buyback'
   | 'diagnostics'
@@ -110,11 +112,11 @@ export const Layout: React.FC<{
     { id: 'sell', label: 'Sell Mobile (POS)', icon: <ShoppingBag className="h-4 w-4" />, sellerAllowed: true, moduleKey: 'sell_phone' },
     { id: 'stock', label: 'Stock & Labels', icon: <Package className="h-4 w-4" />, sellerAllowed: true, moduleKey: 'inventory_management' },
     { id: 'sold', label: 'Sold Register', icon: <CheckCircle2 className="h-4 w-4" />, sellerAllowed: true },
+    { id: 'transactions', label: 'Transaction History', icon: <History className="h-4 w-4" />, moduleKey: 'transaction_history' },
     { id: 'repair', label: 'Repair Desk', icon: <Wrench className="h-4 w-4" />, sellerAllowed: true, moduleKey: 'repair_desk' },
     { id: 'cash_register', label: 'Cash Register', icon: <Wallet className="h-4 w-4" />, sellerAllowed: true },
     { id: 'points', label: 'Staff Points', icon: <Award className="h-4 w-4" />, sellerAllowed: true },
-    { id: 'buyback', label: 'Buyback Calculator', icon: <Calculator className="h-4 w-4" />, moduleKey: 'buy_back_guess' },
-    { id: 'diagnostics', label: 'Phone Check', icon: <Smartphone className="h-4 w-4" />, moduleKey: 'phone_check' },
+    { id: 'buyback', label: 'Buyback & Phone Check', icon: <Calculator className="h-4 w-4" />, moduleKey: 'buy_back_guess' },
     { id: 'returns', label: 'Returns & Lots', icon: <RotateCcw className="h-4 w-4" />, adminOnly: true },
     { id: 'dues', label: 'CRM & Dues (AR)', icon: <CreditCard className="h-4 w-4" />, moduleKey: 'dues_management' },
     { id: 'kyc', label: 'KYC Register', icon: <ClipboardList className="h-4 w-4" />, moduleKey: 'kyc_register' },
@@ -279,7 +281,56 @@ export const Layout: React.FC<{
           </div>
         </header>
 
-        <main className="flex-1 p-4 md:p-6">{children}</main>
+        <main className="flex-1 p-4 pb-24 md:p-6 lg:pb-6">{children}</main>
+
+        {/* Mobile Sticky Bottom Navigation Bar (Retains Transaction History as top-level tab) */}
+        <nav className="no-print fixed bottom-0 inset-x-0 z-30 flex items-center justify-around border-t border-emerald-100 bg-white/95 py-1.5 backdrop-blur lg:hidden">
+          <button
+            onClick={() => onNavigate('dashboard')}
+            className={`flex flex-col items-center gap-0.5 px-2 py-1 text-[11px] font-bold ${activeRoute === 'dashboard' ? 'text-[#134E35]' : 'text-slate-500'}`}
+          >
+            <Home className="h-5 w-5" />
+            <span>Home</span>
+          </button>
+          <button
+            onClick={() => onNavigate('stock')}
+            className={`flex flex-col items-center gap-0.5 px-2 py-1 text-[11px] font-bold ${activeRoute === 'stock' ? 'text-[#134E35]' : 'text-slate-500'}`}
+          >
+            <Package className="h-5 w-5" />
+            <span>Stock</span>
+          </button>
+          <button
+            onClick={() => onNavigate(isSeller && !hasPermission('transaction_history', 'view') ? 'sold' : 'transactions')}
+            className={`flex flex-col items-center gap-0.5 px-2 py-1 text-[11px] font-bold ${activeRoute === 'transactions' || (isSeller && activeRoute === 'sold') ? 'text-[#134E35]' : 'text-slate-500'}`}
+          >
+            <History className="h-5 w-5" />
+            <span>{isSeller && !hasPermission('transaction_history', 'view') ? 'Sold' : 'History'}</span>
+          </button>
+          {isAdmin ? (
+            <button
+              onClick={() => onNavigate('reports')}
+              className={`flex flex-col items-center gap-0.5 px-2 py-1 text-[11px] font-bold ${activeRoute === 'reports' ? 'text-[#134E35]' : 'text-slate-500'}`}
+            >
+              <BarChart3 className="h-5 w-5" />
+              <span>Reports</span>
+            </button>
+          ) : (
+            <button
+              onClick={() => onNavigate('sell')}
+              className={`flex flex-col items-center gap-0.5 px-2 py-1 text-[11px] font-bold ${activeRoute === 'sell' ? 'text-[#134E35]' : 'text-slate-500'}`}
+            >
+              <ShoppingBag className="h-5 w-5" />
+              <span>Sell</span>
+            </button>
+          )}
+          <button
+            onClick={() => setMobileOpen(true)}
+            className="flex flex-col items-center gap-0.5 px-2 py-1 text-[11px] font-bold text-slate-500"
+          >
+            <Menu className="h-5 w-5" />
+            <span>More</span>
+          </button>
+        </nav>
       </div>
 
       {/* Notifications Sheet */}

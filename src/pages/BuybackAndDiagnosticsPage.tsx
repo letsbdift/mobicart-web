@@ -61,12 +61,16 @@ async function fetchGeminiBuybackValuation(apiKey: string, prompt: string): Prom
   throw new Error(lastErr);
 }
 
-export const BuybackAndDiagnosticsPage: React.FC<{ mode: 'buyback' | 'diagnostics' }> = ({ mode }) => {
-  const { devices, saveDiagnosticReport, showToast } = useMobiCart();
+export const BuybackAndDiagnosticsPage: React.FC<{
+  mode: 'buyback' | 'diagnostics';
+  onProceedToBuy?: () => void;
+}> = ({ mode, onProceedToBuy }) => {
+  const { devices, currentUser, saveDiagnosticReport, setBuybackHandoff, showToast } = useMobiCart();
 
   const [flowMode, setFlowMode] = useState<'new' | 'stock'>(mode === 'diagnostics' ? 'stock' : 'new');
 
   // New Device Buyback Assessment
+  const [imei, setImei] = useState('');
   const [selectedTac, setSelectedTac] = useState(BUILT_IN_TAC_SPECS[0].tac);
   const [grade, setGrade] = useState<string>(DeviceGrade.A);
   const [hasBox, setHasBox] = useState(true);
@@ -152,7 +156,13 @@ export const BuybackAndDiagnosticsPage: React.FC<{ mode: 'buyback' | 'diagnostic
       <div className="space-y-4 rounded-2xl bg-white p-5 shadow-sm">
         {flowMode === 'new' ? (
           <>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <input
+                value={imei}
+                onChange={(e) => setImei(e.target.value.replace(/\D/g, '').slice(0, 15))}
+                placeholder="IMEI Number (Optional)"
+                className="rounded-xl border px-3 py-2 text-sm"
+              />
               <select value={selectedTac} onChange={(e) => setSelectedTac(e.target.value)} className="rounded-xl border px-3 py-2 text-sm">
                 {BUILT_IN_TAC_SPECS.map((s) => <option key={s.tac} value={s.tac}>{s.brand} {s.model} ({s.storage})</option>)}
               </select>
@@ -211,15 +221,42 @@ export const BuybackAndDiagnosticsPage: React.FC<{ mode: 'buyback' | 'diagnostic
               <p className="flex items-center gap-1.5 text-sm font-extrabold text-indigo-950">
                 <Sparkles className="h-4 w-4 text-indigo-600" /> Gemini AI Valuation Estimate
               </p>
-              <button
-                type="button"
-                disabled={aiLoading}
-                onClick={requestGeminiValuation}
-                className="flex items-center gap-1.5 rounded-xl bg-[#134E35] px-4 py-2 text-xs font-bold text-white disabled:opacity-60"
-              >
-                {aiLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
-                {aiLoading ? 'Estimating...' : 'Get Gemini AI Valuation'}
-              </button>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={aiLoading}
+                  onClick={requestGeminiValuation}
+                  className="flex items-center gap-1.5 rounded-xl bg-[#134E35] px-4 py-2 text-xs font-bold text-white disabled:opacity-60"
+                >
+                  {aiLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+                  {aiLoading ? 'Estimating...' : 'Get Gemini AI Valuation'}
+                </button>
+                {onProceedToBuy && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBuybackHandoff({
+                        spec,
+                        imei,
+                        grade,
+                        hasBox,
+                        hasCharger,
+                        diagnosticReport: {
+                          ...checks,
+                          batteryHealthPercent: Number(batPct) || 90,
+                          technicianName: currentUser?.name || 'Staff',
+                          notes: '',
+                          checkedAt: Date.now()
+                        }
+                      });
+                      onProceedToBuy();
+                    }}
+                    className="rounded-xl border border-[#134E35] bg-white px-4 py-2 text-xs font-bold text-[#134E35]"
+                  >
+                    Proceed to Buy Mobile →
+                  </button>
+                )}
+              </div>
             </div>
 
             <input

@@ -9,17 +9,28 @@ import { DeviceGrade, DeviceStatus, INVENTORY_TAG_PRESETS, PaymentMode, PaymentS
 import { exportShapathPatraPdf, shareWhatsAppText } from '../services/exporters';
 
 export const BuyPhonePage: React.FC = () => {
-  const { devices, tacSpecs, shopConfig, currentUser, submitCustomerPurchase, bulkImportDevices, uploadCompressedImage, showToast } = useMobiCart();
+  const {
+    devices,
+    tacSpecs,
+    shopConfig,
+    currentUser,
+    buybackHandoff,
+    setBuybackHandoff,
+    submitCustomerPurchase,
+    bulkImportDevices,
+    uploadCompressedImage,
+    showToast
+  } = useMobiCart();
 
   const [tab, setTab] = useState<'single' | 'bulk'>('single');
-  const [imei, setImei] = useState('');
+  const [imei, setImei] = useState(buybackHandoff?.imei || '');
   const [imei2, setImei2] = useState('');
-  const [brand, setBrand] = useState(BRANDS[0]);
-  const [model, setModel] = useState('');
-  const [ram, setRam] = useState('8 GB');
-  const [storage, setStorage] = useState('128 GB');
-  const [color, setColor] = useState('Black');
-  const [grade, setGrade] = useState<string>(DeviceGrade.A);
+  const [brand, setBrand] = useState(buybackHandoff?.spec.brand || BRANDS[0]);
+  const [model, setModel] = useState(buybackHandoff?.spec.model || '');
+  const [ram, setRam] = useState(buybackHandoff?.spec.ram || '8 GB');
+  const [storage, setStorage] = useState(buybackHandoff?.spec.storage || '128 GB');
+  const [color, setColor] = useState(buybackHandoff?.spec.color || 'Black');
+  const [grade, setGrade] = useState<string>(buybackHandoff?.grade || DeviceGrade.A);
   const [gstTreatment, setGstTreatment] = useState<'normal' | 'margin_scheme'>('margin_scheme');
 
   const [customerName, setCustomerName] = useState('');
@@ -29,8 +40,8 @@ export const BuyPhonePage: React.FC = () => {
   const [kycDocNumber, setKycDocNumber] = useState('');
   const [kycComplete, setKycComplete] = useState(true);
 
-  const [hasBox, setHasBox] = useState(false);
-  const [hasCharger, setHasCharger] = useState(false);
+  const [hasBox, setHasBox] = useState(buybackHandoff?.hasBox ?? false);
+  const [hasCharger, setHasCharger] = useState(buybackHandoff?.hasCharger ?? false);
   const [hasBill, setHasBill] = useState(false);
 
   const [buyPrice, setBuyPrice] = useState('');
@@ -188,6 +199,7 @@ export const BuyPhonePage: React.FC = () => {
       soldAt: 0,
       purchasedAt: new Date(purchaseDate).getTime(),
       diagnosticPassed: readyNow,
+      diagnosticReport: buybackHandoff?.diagnosticReport,
       inventoryTags: selectedTags,
       notes
     };
@@ -197,6 +209,7 @@ export const BuyPhonePage: React.FC = () => {
       : [];
 
     const id = await submitCustomerPurchase(devPayload, rems);
+    setBuybackHandoff(null);
     setSavedForShapath({ ...devPayload, id });
     showToast('Purchase saved cleanly to mobile-town!');
   };
