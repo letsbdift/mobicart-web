@@ -3,6 +3,7 @@ import { Receipt, Search, Wrench } from 'lucide-react';
 import { useMobiCart } from '../context/MobiCartContext';
 import { DeviceStatus, PhoneDevice, TransactionType } from '../types/models';
 import { DateFilterValue, DateRangeFilterBar, matchesDateFilter } from '../components/CalendarWidgets';
+import { DeviceDataTable, TableColumn } from '../components/DeviceDataTable';
 import { formatCurrency, formatDateTime } from '../services/gstAndMath';
 
 export const TransactionHistoryPage: React.FC = () => {
@@ -67,66 +68,57 @@ export const TransactionHistoryPage: React.FC = () => {
         </select>
       </div>
 
-      {filtered.length === 0 ? (
-        <div className="rounded-2xl bg-white p-8 text-center text-sm text-slate-500 shadow-sm">
-          No matching transactions found.
-        </div>
-      ) : (
-        <div className="space-y-3">
-          {filtered.map((t) => {
-            const linkedDev = devices.find((d) => d.id === t.deviceId || (t.imei && d.imei === t.imei));
-            const isInRepair = linkedDev && linkedDev.status === DeviceStatus.IN_REPAIR;
-            return (
-              <div key={t.id} className="rounded-2xl bg-white p-4 shadow-sm">
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-900">
-                        {t.type}
-                      </span>
-                      <span className="text-xs font-bold text-slate-500">{t.invoiceNumber}</span>
-                      {isInRepair && (
-                        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
-                          In Repair
-                        </span>
-                      )}
-                    </div>
-                    <p className="mt-1 text-sm font-extrabold text-slate-900">{t.itemTitle}</p>
-                    <p className="text-xs text-slate-600">
-                      Party: {t.partyName || 'Walk-in'} {t.imei ? `• IMEI: ${t.imei}` : ''} • {t.paymentMode}
-                    </p>
-                    <p className="text-[11px] text-slate-400">{formatDateTime(t.timestamp)}</p>
-                  </div>
-                  <div className="text-right">
-                    <p className="text-base font-extrabold tabular-nums text-[#134E35]">{formatCurrency(t.amount)}</p>
-                    {t.dueAmount > 0 && (
-                      <p className="text-[11px] font-bold text-rose-600">Due: {formatCurrency(t.dueAmount)}</p>
-                    )}
-                    {!isSeller && t.type === TransactionType.PHONE_SALE && (
-                      <p className="text-[11px] font-semibold text-slate-500">Profit: {formatCurrency(t.profit)}</p>
-                    )}
-                  </div>
-                </div>
-                {isInRepair && !isSeller && linkedDev && (
-                  <div className="mt-3 border-t pt-2.5">
-                    <button
-                      onClick={() => {
-                        setRepairDev(linkedDev);
-                        setRepairCost('0');
-                        setReadyCheck(true);
-                        setRepairNotes('');
-                      }}
-                      className="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white"
-                    >
-                      <Wrench className="h-3.5 w-3.5" /> Move to In Stock (+ Repair Cost)
-                    </button>
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
+      <DeviceDataTable
+        items={filtered}
+        rowKey={(t) => t.id}
+        defaultSortId="date"
+        emptyMessage="No matching transactions found."
+        columns={([
+          { id: 'ref', label: 'Invoice / Ref', sortValue: (t) => t.invoiceNumber || '', render: (t) => <span className="font-bold text-[#134E35]">{t.invoiceNumber}</span> },
+          { id: 'type', label: 'Type', sortValue: (t) => t.type, render: (t) => <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-900">{t.type}</span> },
+          { id: 'item', label: 'Device Name', sortValue: (t) => t.itemTitle || '', render: (t) => <span className="font-bold">{t.itemTitle}</span> },
+          { id: 'imei', label: 'IMEI / Serial', sortValue: (t) => t.imei || '', render: (t) => t.imei || '-' },
+          { id: 'party', label: 'Customer / Dealer', sortValue: (t) => t.partyName || '', render: (t) => t.partyName || 'Walk-in' },
+          { id: 'amount', label: 'Amount', align: 'right', sortValue: (t) => t.amount, render: (t) => <span className="font-extrabold text-[#134E35]">{formatCurrency(t.amount)}</span> },
+          { id: 'due', label: 'Due', align: 'right', sortValue: (t) => t.dueAmount, render: (t) => <span className={t.dueAmount > 0 ? 'font-bold text-rose-600' : 'text-slate-500'}>{t.dueAmount > 0 ? formatCurrency(t.dueAmount) : '-'}</span> },
+          ...(!isSeller
+            ? [{ id: 'profit', label: 'Profit', align: 'right' as const, sortValue: (t: typeof filtered[number]) => t.profit || 0, render: (t: typeof filtered[number]) => (t.type === TransactionType.PHONE_SALE ? formatCurrency(t.profit) : '-') }]
+            : []),
+          {
+            id: 'status',
+            label: 'Status',
+            render: (t) => {
+              const linkedDev = devices.find((d) => d.id === t.deviceId || (t.imei && d.imei === t.imei));
+              return linkedDev ? linkedDev.status : t.paymentStatus;
+            }
+          },
+          { id: 'date', label: 'Date', sortValue: (t) => t.timestamp, render: (t) => formatDateTime(t.timestamp) },
+          {
+            id: 'actions',
+            label: 'Actions',
+            align: 'right',
+            render: (t) => {
+              const linkedDev = devices.find((d) => d.id === t.deviceId || (t.imei && d.imei === t.imei));
+              const isInRepair = linkedDev && linkedDev.status === DeviceStatus.IN_REPAIR;
+              return isInRepair && !isSeller && linkedDev ? (
+                <button
+                  onClick={() => {
+                    setRepairDev(linkedDev);
+                    setRepairCost('0');
+                    setReadyCheck(true);
+                    setRepairNotes('');
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-bold text-white"
+                >
+                  <Wrench className="h-3.5 w-3.5" /> Move to Stock
+                </button>
+              ) : (
+                <span className="text-slate-400">—</span>
+              );
+            }
+          }
+        ] as TableColumn<typeof filtered[number]>[])}
+      />
 
       {repairDev && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">

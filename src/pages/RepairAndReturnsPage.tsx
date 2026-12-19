@@ -3,6 +3,7 @@ import { FileText, RotateCcw, Wrench } from 'lucide-react';
 import { useMobiCart } from '../context/MobiCartContext';
 import { DeviceStatus, PaymentMode, RepairTicket, RestockRequest } from '../types/models';
 import { exportRepairServicePdf } from '../services/exporters';
+import { DeviceDataTable } from '../components/DeviceDataTable';
 import { formatCurrency } from '../services/gstAndMath';
 
 export const RepairAndReturnsPage: React.FC<{ initialTab?: 'repair' | 'returns' | 'lots' }> = ({ initialTab = 'repair' }) => {
@@ -117,16 +118,23 @@ export const RepairAndReturnsPage: React.FC<{ initialTab?: 'repair' | 'returns' 
             </button>
           </div>
 
-          <div className="space-y-3 lg:col-span-2">
-            {repairTickets.map((t) => (
-              <div key={t.id} className="rounded-2xl bg-white p-4 shadow-sm">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="text-xs font-extrabold text-[#134E35]">{t.ticketNumber} • {t.warrantyType}</p>
-                    <p className="text-sm font-bold">{t.brandModel} (IMEI {t.imei})</p>
-                    <p className="text-xs text-slate-500">{t.customerName} ({t.customerPhone}) • {t.issueDescription}</p>
-                  </div>
-                  <div className="flex items-center gap-2">
+          <div className="lg:col-span-2">
+            <DeviceDataTable
+              items={repairTickets}
+              rowKey={(t) => t.id}
+              defaultSortId="ticket"
+              emptyMessage="No repair tickets yet."
+              columns={[
+                { id: 'ticket', label: 'Ticket #', sortValue: (t) => t.ticketNumber, render: (t) => <span className="font-extrabold text-[#134E35]">{t.ticketNumber}</span> },
+                { id: 'device', label: 'Device Name', sortValue: (t) => t.brandModel, render: (t) => <span className="font-bold">{t.brandModel}</span> },
+                { id: 'imei', label: 'IMEI', sortValue: (t) => t.imei, render: (t) => t.imei || '-' },
+                { id: 'customer', label: 'Customer', sortValue: (t) => t.customerName, render: (t) => `${t.customerName} (${t.customerPhone})` },
+                { id: 'issue', label: 'Issue', render: (t) => t.issueDescription },
+                { id: 'cost', label: 'Cost', align: 'right', sortValue: (t) => t.totalCharge, render: (t) => formatCurrency(t.totalCharge) },
+                {
+                  id: 'stage',
+                  label: 'Stage',
+                  render: (t) => (
                     <select
                       value={t.stage}
                       onChange={(e) => {
@@ -139,17 +147,24 @@ export const RepairAndReturnsPage: React.FC<{ initialTab?: 'repair' | 'returns' 
                           updateRepairTicketStage(t, nextStage);
                         }
                       }}
-                      className="rounded-xl border px-2.5 py-1.5 text-xs font-bold"
+                      className="rounded-lg border px-2 py-1 text-xs font-bold"
                     >
                       {['Received', 'Diagnosed', 'Repairing', 'Ready', 'Delivered'].map((s) => <option key={s}>{s}</option>)}
                     </select>
-                    <button onClick={() => exportRepairServicePdf(t, shopConfig)} className="rounded-xl bg-emerald-50 p-2 text-[#134E35]">
-                      <FileText className="h-4 w-4" />
+                  )
+                },
+                {
+                  id: 'actions',
+                  label: 'Actions',
+                  align: 'right',
+                  render: (t) => (
+                    <button onClick={() => exportRepairServicePdf(t, shopConfig)} className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs font-bold text-[#134E35]">
+                      <FileText className="h-3.5 w-3.5" /> PDF
                     </button>
-                  </div>
-                </div>
-              </div>
-            ))}
+                  )
+                }
+              ]}
+            />
           </div>
         </div>
       )}

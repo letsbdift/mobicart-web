@@ -5,6 +5,7 @@ import { DeviceStatus, PhoneDevice, Transaction, TransactionType } from '../type
 import { DateFilterValue, DateRangeFilterBar, matchesDateFilter } from '../components/CalendarWidgets';
 import { formatCurrency, formatDate, formatDateTime } from '../services/gstAndMath';
 import { exportSaleInvoicePdf, shareWhatsAppText } from '../services/exporters';
+import { DeviceDataTable, TableColumn } from '../components/DeviceDataTable';
 import { LightboxState, PhotoGallerySection, PhotoLightboxModal } from '../components/PhotoGalleryLightbox';
 
 export const SoldPage: React.FC = () => {
@@ -99,33 +100,44 @@ export const SoldPage: React.FC = () => {
       <DateRangeFilterBar value={dateFilter} onChange={setDateFilter} />
       <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search IMEI, invoice #, model, or customer..." className="w-full rounded-xl border bg-white px-3 py-2.5 text-sm shadow-sm" />
 
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        {filtered.map((rec) => (
-          <div key={rec.dev.id} onClick={() => setSelected(rec)} className="cursor-pointer rounded-2xl bg-white p-4 shadow-sm hover:ring-2 hover:ring-emerald-200">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-extrabold text-slate-900">{rec.dev.brand} {rec.dev.model} ({rec.dev.ram}/{rec.dev.storage})</h3>
-              <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">{rec.due > 0 ? 'Partial / Due' : 'Paid'}</span>
-            </div>
-            <p className="mt-1 text-xs text-slate-500">IMEI: {rec.dev.imei} • {rec.saleTxn.invoiceNumber} • {formatDate(rec.saleTxn.timestamp)}</p>
-            <p className="mt-1 text-xs text-slate-700">Customer: <strong>{rec.saleTxn.partyName}</strong> ({rec.saleTxn.partyPhone || '-'})</p>
-            <div className="mt-3 flex items-center justify-between">
-              <div>
-                <p className="text-sm font-extrabold text-[#134E35]">Sold: {formatCurrency(rec.saleTxn.amount)}</p>
-                {rec.due > 0 && <p className="text-[11px] font-bold text-rose-600">Outstanding Due: {formatCurrency(rec.due)}</p>}
+      <DeviceDataTable
+        items={filtered}
+        rowKey={(r) => r.dev.id}
+        defaultSortId="date"
+        onRowClick={(rec) => setSelected(rec)}
+        columns={([
+          { id: 'name', label: 'Device Name', sortValue: (r) => `${r.dev.brand} ${r.dev.model}`, render: (r) => <span className="font-bold">{r.dev.brand} {r.dev.model}</span> },
+          { id: 'brand', label: 'Brand', sortValue: (r) => r.dev.brand, render: (r) => r.dev.brand },
+          { id: 'model', label: 'Model', sortValue: (r) => r.dev.model, render: (r) => r.dev.model },
+          { id: 'imei', label: 'IMEI / Serial', sortValue: (r) => r.dev.imei, render: (r) => r.dev.imei },
+          { id: 'customer', label: 'Customer', sortValue: (r) => r.saleTxn.partyName, render: (r) => `${r.saleTxn.partyName} (${r.saleTxn.partyPhone || '-'})` },
+          ...(!isSeller
+            ? [{ id: 'buy', label: 'Purchase Price', align: 'right' as const, sortValue: (r: typeof filtered[number]) => r.dev.buyPrice || 0, render: (r: typeof filtered[number]) => formatCurrency(r.dev.buyPrice) }]
+            : []),
+          { id: 'sell', label: 'Selling Price', align: 'right', sortValue: (r) => r.saleTxn.amount, render: (r) => <span className="font-extrabold text-[#134E35]">{formatCurrency(r.saleTxn.amount)}</span> },
+          { id: 'due', label: 'Due', align: 'right', sortValue: (r) => r.due, render: (r) => <span className={r.due > 0 ? 'font-bold text-rose-600' : 'text-emerald-700'}>{formatCurrency(r.due)}</span> },
+          { id: 'status', label: 'Status', render: (r) => <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">{r.due > 0 ? 'Partial / Due' : 'Paid'}</span> },
+          { id: 'date', label: 'Sold Date', sortValue: (r) => r.saleTxn.timestamp, render: (r) => formatDate(r.saleTxn.timestamp) },
+          {
+            id: 'actions',
+            label: 'Actions',
+            align: 'right',
+            render: (rec) => (
+              <div className="inline-flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                <button onClick={() => setSelected(rec)} className="rounded-lg border px-2.5 py-1.5 text-[11px] font-bold text-slate-800 hover:bg-slate-50">
+                  View
+                </button>
+                <button
+                  onClick={() => exportSaleInvoicePdf(rec.saleTxn, rec.dev, shopConfig, false)}
+                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-[11px] font-bold text-[#134E35]"
+                >
+                  <FileText className="h-3.5 w-3.5" /> Invoice
+                </button>
               </div>
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  exportSaleInvoicePdf(rec.saleTxn, rec.dev, shopConfig, false);
-                }}
-                className="flex items-center gap-1 rounded-xl bg-emerald-50 px-3 py-1.5 text-xs font-bold text-[#134E35]"
-              >
-                <FileText className="h-3.5 w-3.5" /> Invoice PDF
-              </button>
-            </div>
-          </div>
-        ))}
-      </div>
+            )
+          }
+        ] as TableColumn<typeof filtered[number]>[])}
+      />
 
       {selected && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">

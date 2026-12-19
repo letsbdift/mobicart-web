@@ -5,6 +5,7 @@ import { DeviceGrade, DeviceStatus, PhoneDevice } from '../types/models';
 import { formatCurrency, formatDate } from '../services/gstAndMath';
 import { exportReadyStockPdf, exportReadyStockXlsx, shareWhatsAppText } from '../services/exporters';
 import { BarcodeSvg } from '../components/BarcodeWidgets';
+import { DeviceDataTable, TableColumn } from '../components/DeviceDataTable';
 import { LightboxState, PhotoGallerySection, PhotoLightboxModal } from '../components/PhotoGalleryLightbox';
 
 export const StockPage: React.FC = () => {
@@ -220,25 +221,33 @@ export const StockPage: React.FC = () => {
             </div>
 
             {missing.length > 0 && (
-              <div className="space-y-2 rounded-2xl bg-white p-4 shadow-sm">
+              <div className="space-y-2">
                 <p className="text-xs font-extrabold text-amber-700">Missing from Shelf Scan ({missing.length})</p>
-                <div className="divide-y">
-                  {missing.map((d) => (
-                    <div key={d.id} className="flex items-center justify-between gap-3 py-2">
-                      <span className="min-w-0 flex-1 truncate text-xs font-semibold text-slate-900">
-                        {d.brand} {d.model} {d.storage} ({d.imei.slice(-6)})
-                      </span>
-                      <button
-                        onClick={() => {
-                          if (!scannedImeis.includes(d.imei)) setScannedImeis([...scannedImeis, d.imei]);
-                        }}
-                        className="shrink-0 whitespace-nowrap rounded-lg border border-emerald-600 px-3 py-1.5 text-xs font-bold text-[#134E35] hover:bg-emerald-50"
-                      >
-                        Mark Scanned
-                      </button>
-                    </div>
-                  ))}
-                </div>
+                <DeviceDataTable
+                  items={missing}
+                  rowKey={(d) => d.id}
+                  columns={[
+                    { id: 'name', label: 'Device Name', sortValue: (d) => `${d.brand} ${d.model}`, render: (d) => <span className="font-bold">{d.brand} {d.model} ({d.storage})</span> },
+                    { id: 'imei', label: 'IMEI / Serial', sortValue: (d) => d.imei, render: (d) => d.imei },
+                    { id: 'status', label: 'Status', render: (d) => d.status },
+                    {
+                      id: 'action',
+                      label: 'Action',
+                      align: 'right',
+                      render: (d) => (
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (!scannedImeis.includes(d.imei)) setScannedImeis([...scannedImeis, d.imei]);
+                          }}
+                          className="shrink-0 whitespace-nowrap rounded-lg border border-emerald-600 px-3 py-1.5 text-xs font-bold text-[#134E35] hover:bg-emerald-50"
+                        >
+                          Mark Scanned
+                        </button>
+                      )
+                    }
+                  ]}
+                />
               </div>
             )}
 
@@ -378,53 +387,77 @@ export const StockPage: React.FC = () => {
             </label>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            {filtered.map((dev) => {
-              const isAging = Date.now() - (dev.purchasedAt || Date.now()) >= 30 * 86400000;
-              return (
-                <div key={dev.id} className="rounded-2xl bg-white p-4 shadow-sm">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <h3 className="text-sm font-extrabold text-slate-900">{dev.brand} {dev.model}</h3>
-                      <p className="text-xs text-slate-500">IMEI: {dev.imei} • {dev.ram}/{dev.storage} • {branchName(dev.branchId)}</p>
-                    </div>
-                    <div className="flex gap-1">
-                      <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">{dev.grade}</span>
-                      {isAging && <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-700">30+ Days</span>}
-                    </div>
-                  </div>
-                  <div className="mt-3 flex items-center justify-between">
-                    <div>
-                      <p className="text-sm font-extrabold text-[#134E35]">Sell: {formatCurrency(dev.targetSellPrice)}</p>
-                      {dev.minSellingPrice > 0 && <p className="text-[11px] font-semibold text-amber-700">Min Guardrail: {formatCurrency(dev.minSellingPrice)}</p>}
-                      {!isSeller && <p className="text-[11px] text-slate-500">Unit Cost: {formatCurrency((dev.buyPrice || 0) + (dev.repairCost || 0))}</p>}
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {dev.status === DeviceStatus.IN_REPAIR && !isSeller && (
-                        <button
-                          onClick={() => {
-                            setRepairDev(dev);
-                            setRepairCostInput('0');
-                            setRepairReadyCheck(true);
-                            setRepairNotesInput('');
-                          }}
-                          className="rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700"
-                        >
-                          Complete Repair → In Stock
-                        </button>
-                      )}
-                      <button onClick={() => setDetailDev(dev)} className="rounded-xl border px-3 py-2 text-xs font-bold text-slate-800 hover:bg-slate-50">
-                        Details &amp; Photos
+          <DeviceDataTable
+            items={filtered}
+            rowKey={(d) => d.id}
+            defaultSortId="date"
+            onRowClick={(dev) => setDetailDev(dev)}
+            columns={([
+              { id: 'name', label: 'Device Name', sortValue: (d) => `${d.brand} ${d.model}`, render: (d) => <span className="font-bold">{d.brand} {d.model}</span> },
+              { id: 'brand', label: 'Brand', sortValue: (d) => d.brand, render: (d) => d.brand },
+              { id: 'model', label: 'Model', sortValue: (d) => d.model, render: (d) => d.model },
+              { id: 'imei', label: 'IMEI / Serial', sortValue: (d) => d.imei, render: (d) => d.imei },
+              { id: 'specs', label: 'RAM / Storage', render: (d) => `${d.ram}/${d.storage}` },
+              { id: 'grade', label: 'Grade', sortValue: (d) => d.grade, render: (d) => <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">{d.grade}</span> },
+              ...(!isSeller && tab !== 'ready'
+                ? [{ id: 'cost', label: 'Purchase+Repair', align: 'right' as const, sortValue: (d: PhoneDevice) => (d.buyPrice || 0) + (d.repairCost || 0), render: (d: PhoneDevice) => formatCurrency((d.buyPrice || 0) + (d.repairCost || 0)) }]
+                : []),
+              { id: 'sell', label: 'Selling Price', align: 'right', sortValue: (d) => d.targetSellPrice || 0, render: (d) => <span className="font-extrabold text-[#134E35]">{formatCurrency(d.targetSellPrice)}</span> },
+              {
+                id: 'status',
+                label: 'Status',
+                sortValue: (d) => d.status,
+                render: (d) => {
+                  const isAging = Date.now() - (d.purchasedAt || Date.now()) >= 30 * 86400000;
+                  return (
+                    <span className="inline-flex items-center gap-1">
+                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-800">{d.status}</span>
+                      {isAging && <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-700">30+d</span>}
+                    </span>
+                  );
+                }
+              },
+              { id: 'branch', label: 'Branch', sortValue: (d) => branchName(d.branchId), render: (d) => branchName(d.branchId) },
+              { id: 'date', label: 'Date', sortValue: (d) => d.purchasedAt || 0, render: (d) => formatDate(d.purchasedAt) },
+              {
+                id: 'actions',
+                label: 'Actions',
+                align: 'right',
+                render: (dev) => (
+                  <div className="inline-flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                    {dev.status === DeviceStatus.IN_REPAIR && !isSeller && (
+                      <button
+                        onClick={() => {
+                          setRepairDev(dev);
+                          setRepairCostInput('0');
+                          setRepairReadyCheck(true);
+                          setRepairNotesInput('');
+                        }}
+                        className="rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700"
+                      >
+                        Repair Done
                       </button>
-                      <button onClick={() => { setShiftDev(dev); setToBranchId(branches.find((b) => b.id !== dev.branchId)?.id || ''); }} className="rounded-xl bg-emerald-50 p-2 text-[#134E35]">
-                        <Truck className="h-4 w-4" />
+                    )}
+                    <button onClick={() => setDetailDev(dev)} className="rounded-lg border px-2.5 py-1.5 text-[11px] font-bold text-slate-800 hover:bg-slate-50">
+                      View
+                    </button>
+                    {!isSeller && dev.status !== DeviceStatus.SOLD && branches.length > 1 && (
+                      <button
+                        onClick={() => {
+                          setShiftDev(dev);
+                          setToBranchId(branches.find((b) => b.id !== dev.branchId)?.id || '');
+                        }}
+                        title="Shift / Transfer"
+                        className="rounded-lg bg-emerald-50 p-1.5 text-[#134E35]"
+                      >
+                        <Truck className="h-3.5 w-3.5" />
                       </button>
-                    </div>
+                    )}
                   </div>
-                </div>
-              );
-            })}
-          </div>
+                )
+              }
+            ] as TableColumn<PhoneDevice>[])}
+          />
         </>
       )}
 
