@@ -1,10 +1,21 @@
 import React, { useMemo, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
-import { AlertTriangle, CheckCircle2, FileText, QrCode, Search, Share2, ShoppingBag } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  FileText,
+  Printer,
+  QrCode,
+  Search,
+  Share2,
+  ShieldAlert,
+  ShoppingBag,
+  X
+} from 'lucide-react';
 import { useMobiCart } from '../context/MobiCartContext';
 import { DeviceStatus, PaymentMode, PhoneDevice, Transaction } from '../types/models';
-import { computeGstBreakdown, formatCurrency } from '../services/gstAndMath';
-import { exportSaleInvoicePdf, shareWhatsAppText } from '../services/exporters';
+import { computeGstBreakdown, formatCurrency, formatDate } from '../services/gstAndMath';
+import { exportSaleInvoicePdf, printSaleInvoiceDirectly, shareWhatsAppText } from '../services/exporters';
 import { BarcodeScannerModal } from '../components/BarcodeWidgets';
 
 export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' }> = ({
@@ -12,6 +23,7 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
 }) => {
   const {
     devices,
+    rawDevicesForAdmin,
     dealers,
     overrideRequests,
     shopConfig,
@@ -32,12 +44,28 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
     () => devices.filter((d) => d.status === DeviceStatus.IN_STOCK || d.status === DeviceStatus.RESERVED),
     [devices]
   );
+  const allLookupPool = useMemo(
+    () => (rawDevicesForAdmin.length ? rawDevicesForAdmin : devices),
+    [rawDevicesForAdmin, devices]
+  );
 
-  const [selectedId, setSelectedId] = useState(sellable[0]?.id || '');
-  const selectedDevice = sellable.find((d) => d.id === selectedId) || sellable[0];
-  const [lotIds, setLotIds] = useState<string[]>(() => (sellable[0] && initialSaleChannel === 'Dealer' ? [sellable[0].id] : []));
+  // Start clean with NO pre-selected mobile
+  const [selectedId, setSelectedId] = useState('');
+  const selectedDevice = useMemo(
+    () => (selectedId ? sellable.find((d) => d.id === selectedId) : undefined),
+    [sellable, selectedId]
+  );
+  const [lotIds, setLotIds] = useState<string[]>([]);
   const [lotUnitPrices, setLotUnitPrices] = useState<Record<string, string>>({});
   const [lotSearch, setLotSearch] = useState('');
+
+  const [imeiInput, setImeiInput] = useState('');
+  const [soldImeiAlert, setSoldImeiAlert] = useState<{
+    imei: string;
+    title: string;
+    message: string;
+    isSold: boolean;
+  } | null>(null);
 
   const selectedLotDevices = useMemo(
     () => sellable.filter((d) => lotIds.includes(d.id)),
@@ -52,7 +80,7 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
   const [customerPhone, setCustomerPhone] = useState('');
   const [customerGstin, setCustomerGstin] = useState('');
   const [wholesaleDealerId, setWholesaleDealerId] = useState('');
-  const [sellingPrice, setSellingPrice] = useState(selectedDevice ? String(selectedDevice.targetSellPrice) : '');
+  const [sellingPrice, setSellingPrice] = useState('');
   const [discount, setDiscount] = useState('0');
   const [warrantyDays, setWarrantyDays] = useState(String(shopConfig.defaultWarrantyDays || 7));
   const [paymentMode, setPaymentMode] = useState<string>(PaymentMode.UPI);
@@ -61,14 +89,87 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
   const [cardAmt, setCardAmt] = useState('');
   const [advancePaid, setAdvancePaid] = useState('');
   const [advanceMode, setAdvanceMode] = useState<'Cash' | 'UPI' | 'Card'>('Cash');
-  const [gstTreatment, setGstTreatment] = useState<'normal' | 'margin_scheme'>(selectedDevice?.gstTreatment || 'margin_scheme');
+  const [gstTreatment, setGstTreatment] = useState<'normal' | 'margin_scheme'>('margin_scheme');
   const [sellingDate, setSellingDate] = useState(new Date().toISOString().slice(0, 10));
 
   const [overrideReason, setOverrideReason] = useState('');
   const [overrideCodeInput, setOverrideCodeInput] = useState('');
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [isCompleting, setIsCompleting] = useState(false);
   const [completedTxn, setCompletedTxn] = useState<Transaction | null>(null);
   const [completedDevice, setCompletedDevice] = useState<PhoneDevice | undefined>(undefined);
+  const [saleConfirmPopupOpen, setSaleConfirmPopupOpen] = useState(false);
+
+  const handleImeiLookup = (rawCode: string) => {
+    const code = rawCode.replace(/\s+/g, '').trim();
+    if (!code) return;
+
+    // First check across ALL devices (including Sold / In Repair / other statuses)
+    const anyMatches = allLookupPool.filter((d) => d.imei === code || (code.length >= 6 && d.imei.endsWith(code)));
+    const soldMatch = anyMatches.find((d) => d.status === DeviceStatus.SOLD);
+    const sellableMatch = sellable.find((d) => d.imei === code || (code.length >= 6 && d.imei.endsWith(code)));
+
+    if (!sellableMatch && soldMatch) {
+      const msg = `IMEI ${soldMatch.imei} (${soldMatch.brand} ${soldMatch.model}) is ALREADY SOLD${
+        soldMatch.soldAt ? ` on ${formatDate(soldMatch.soldAt)}` : ''
+      } and cannot be added to cart or sold again.`;
+      setSoldImeiAlert({
+        imei: soldMatch.imei,
+        title: 'Mobile Already Sold',
+        message: msg,
+        isSold: true
+      });
+      showToast(msg);
+      return;
+    }
+
+    if (!sellableMatch && anyMatches.length > 0) {
+      const blocked = anyMatches[0];
+      const msg = `IMEI ${blocked.imei} (${blocked.brand} ${blocked.model}) is currently "${blocked.status}" and not available for sale.`;
+      setSoldImeiAlert({
+        imei: blocked.imei,
+        title: `Device Unavailable (${blocked.status})`,
+        message: msg,
+        isSold: false
+      });
+      showToast(msg);
+      return;
+    }
+
+    if (!sellableMatch) {
+      const msg = `IMEI ${code} was not found in available unsold stock.`;
+      setSoldImeiAlert({
+        imei: code,
+        title: 'IMEI Not in Available Stock',
+        message: msg,
+        isSold: false
+      });
+      showToast(msg);
+      return;
+    }
+
+    setSoldImeiAlert(null);
+    setSelectedId(sellableMatch.id);
+    setGstTreatment(sellableMatch.gstTreatment || 'margin_scheme');
+    if (isDealerLot) {
+      const already = lotIds.includes(sellableMatch.id);
+      if (!already) {
+        setLotIds((prev) => [...prev, sellableMatch.id]);
+        if (lotUnitPrices[sellableMatch.id] === undefined) {
+          setLotUnitPrices((prev) => ({ ...prev, [sellableMatch.id]: String(defaultLotPrice(sellableMatch)) }));
+        }
+      }
+      showToast(
+        already
+          ? `${sellableMatch.brand} ${sellableMatch.model} is already in B2B cart`
+          : `Added ${sellableMatch.brand} ${sellableMatch.model} to B2B cart`
+      );
+    } else {
+      setSellingPrice(String(sellableMatch.targetSellPrice || ''));
+      showToast(`Loaded ${sellableMatch.brand} ${sellableMatch.model} into cart`);
+    }
+    setImeiInput('');
+  };
 
   const sp = isDealerLot
     ? selectedLotDevices.reduce((sum, d) => sum + lotPriceOf(d), 0)
@@ -119,9 +220,18 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
   });
 
   const handleCheckout = async () => {
+    if (soldImeiAlert?.isSold) {
+      showToast('Clear sold-IMEI alert before proceeding.');
+      return;
+    }
+
     if (isDealerLot) {
-      if (selectedLotDevices.length === 0 || !customerName || netPayable <= 0) {
-        showToast('Select at least one phone, enter dealer name, and set valid unit prices.');
+      if (selectedLotDevices.length === 0 || !customerName.trim() || netPayable <= 0) {
+        showToast('Add at least one unsold phone to cart, enter dealer name, and set valid unit prices.');
+        return;
+      }
+      if (selectedLotDevices.some((d) => d.status === DeviceStatus.SOLD)) {
+        showToast('One or more selected devices are already sold and cannot proceed.');
         return;
       }
       if (belowMin) {
@@ -130,8 +240,12 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
         return;
       }
     } else {
-      if (!selectedDevice || !customerName || netPayable <= 0) {
-        showToast('Select device, enter customer name and selling price.');
+      if (!selectedDevice || selectedDevice.status === DeviceStatus.SOLD) {
+        showToast('Scan or select an unsold mobile first.');
+        return;
+      }
+      if (!customerName.trim() || netPayable <= 0) {
+        showToast('Enter customer name and selling price.');
         return;
       }
       if (belowMin && !overrideCodeInput) {
@@ -172,13 +286,15 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
             ? adv
             : 0;
 
+    setIsCompleting(true);
     try {
+      const targetDeviceForInvoice = isDealerLot ? selectedLotDevices[0] : selectedDevice;
       const txn = isDealerLot
         ? await sellDealerLotPos({
             items: selectedLotDevices.map((d) => ({ device: d, sellingPrice: lotPriceOf(d) })),
-            customerName,
-            customerPhone,
-            customerGstin,
+            customerName: customerName.trim(),
+            customerPhone: customerPhone.trim(),
+            customerGstin: customerGstin.trim(),
             dealerId: wholesaleDealerId || undefined,
             discount: disc,
             paidAmount: paid,
@@ -192,9 +308,9 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
           })
         : await sellPhonePos({
             device: selectedDevice!,
-            customerName,
-            customerPhone,
-            customerGstin,
+            customerName: customerName.trim(),
+            customerPhone: customerPhone.trim(),
+            customerGstin: customerGstin.trim(),
             dealerId: wholesaleDealerId || undefined,
             sellingPrice: sp,
             discount: disc,
@@ -210,7 +326,10 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
             sellingDate: new Date(sellingDate).getTime()
           });
       setCompletedTxn(txn);
-      setCompletedDevice(isDealerLot ? selectedLotDevices[0] : selectedDevice);
+      setCompletedDevice(targetDeviceForInvoice);
+      setSaleConfirmPopupOpen(true);
+      setSelectedId('');
+      setSellingPrice('');
       if (isDealerLot) {
         setLotIds([]);
         setLotUnitPrices({});
@@ -222,43 +341,126 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
       setAdvancePaid('');
       setCustomerName('');
       setCustomerPhone('');
+      setCustomerGstin('');
       setOverrideCodeInput('');
-      showToast(`Invoice ${txn.invoiceNumber} completed!`);
+      showToast(`Sold! Invoice ${txn.invoiceNumber} generated`);
     } catch (err) {
       showToast((err as Error).message);
+    } finally {
+      setIsCompleting(false);
     }
   };
 
   return (
-    <div className="mx-auto max-w-5xl space-y-5">
+    <div className="mx-auto max-w-6xl space-y-5">
       {scannerOpen && (
         <BarcodeScannerModal
-          onDetected={(code) => {
-            const match = sellable.find((d) => d.imei === code);
-            if (match) {
-              setSelectedId(match.id);
-              if (isDealerLot) {
-                const already = lotIds.includes(match.id);
-                if (!already) {
-                  setLotIds((prev) => [...prev, match.id]);
-                  if (lotUnitPrices[match.id] === undefined) {
-                    setLotUnitPrices((prev) => ({ ...prev, [match.id]: String(defaultLotPrice(match)) }));
-                  }
-                }
-                showToast(
-                  already
-                    ? `${match.brand} ${match.model} is already in B2B lot`
-                    : `Added ${match.brand} ${match.model} to B2B lot`
-                );
-              } else {
-                setSellingPrice(String(match.targetSellPrice));
-              }
-            } else {
-              showToast(`IMEI ${code} not found in active stock`);
-            }
-          }}
+          onDetected={(code) => handleImeiLookup(code)}
           onClose={() => setScannerOpen(false)}
         />
+      )}
+
+      {/* Sold / Blocked IMEI Alert Modal */}
+      {soldImeiAlert && (
+        <div className="fixed inset-0 z-[65] flex items-center justify-center bg-black/60 p-4">
+          <div className="w-full max-w-md space-y-3 rounded-2xl border border-rose-200 bg-white p-5 shadow-2xl">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2 text-rose-700">
+                <ShieldAlert className="h-6 w-6 shrink-0" />
+                <h3 className="text-base font-extrabold">{soldImeiAlert.title}</h3>
+              </div>
+              <button type="button" onClick={() => setSoldImeiAlert(null)} aria-label="Close">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <p className="rounded-xl bg-rose-50 p-3 text-xs font-semibold text-rose-900">
+              {soldImeiAlert.message}
+            </p>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setSoldImeiAlert(null)}
+                className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white"
+              >
+                OK, Scan Unsold Mobile
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Immediate Sale Confirmation Popup Dialog */}
+      {saleConfirmPopupOpen && completedTxn && (
+        <div className="fixed inset-0 z-[65] flex items-center justify-center bg-black/60 p-4">
+          <div className="w-full max-w-lg space-y-4 rounded-2xl bg-white p-6 shadow-2xl">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-11 w-11 items-center justify-center rounded-full bg-emerald-100 text-[#134E35]">
+                  <CheckCircle2 className="h-6 w-6" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-base font-extrabold text-slate-900">Mobile Successfully Sold!</h3>
+                    <span className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-[10px] font-extrabold text-white">
+                      SOLD
+                    </span>
+                  </div>
+                  <p className="text-xs font-semibold text-slate-500">
+                    Invoice {completedTxn.invoiceNumber} • {formatDate(completedTxn.timestamp)}
+                  </p>
+                </div>
+              </div>
+              <button type="button" onClick={() => setSaleConfirmPopupOpen(false)} aria-label="Close">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="space-y-1.5 rounded-xl border border-emerald-200 bg-emerald-50/60 p-3.5 text-xs">
+              <p><strong>Item(s):</strong> {completedTxn.itemTitle}</p>
+              <p><strong>IMEI(s):</strong> <span className="font-mono">{completedTxn.imei}</span></p>
+              <p><strong>Customer / Dealer:</strong> {completedTxn.partyName} {completedTxn.partyPhone ? `(${completedTxn.partyPhone})` : ''}</p>
+              <p className="text-sm font-extrabold text-[#134E35]">
+                Total: {formatCurrency(completedTxn.amount)} • Paid: {formatCurrency(completedTxn.paidAmount)} ({completedTxn.paymentMode})
+                {completedTxn.dueAmount > 0 ? ` • Due: ${formatCurrency(completedTxn.dueAmount)}` : ''}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => printSaleInvoiceDirectly(completedTxn, completedDevice, shopConfig, false)}
+                className="flex items-center gap-1.5 rounded-xl bg-[#134E35] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#0e3c29]"
+              >
+                <Printer className="h-4 w-4" /> Print Invoice
+              </button>
+              <button
+                type="button"
+                onClick={() => printSaleInvoiceDirectly(completedTxn, completedDevice, shopConfig, true)}
+                className="flex items-center gap-1.5 rounded-xl border border-[#134E35] px-3 py-2 text-xs font-bold text-[#134E35]"
+              >
+                <Printer className="h-3.5 w-3.5" /> 80mm Print
+              </button>
+              <button
+                type="button"
+                onClick={() => exportSaleInvoicePdf(completedTxn, completedDevice, shopConfig, false)}
+                className="flex items-center gap-1 rounded-xl border px-3 py-2 text-xs font-bold text-slate-700"
+              >
+                <FileText className="h-3.5 w-3.5" /> Download PDF
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  shareWhatsAppText(
+                    `Invoice ${completedTxn.invoiceNumber}\n${shopConfig.shopName}\nItem: ${completedTxn.itemTitle}\nIMEI(s): ${completedTxn.imei}\nTotal: ${formatCurrency(completedTxn.amount)}\nWarranty: ${completedTxn.warrantyDays} days`
+                  )
+                }
+                className="flex items-center gap-1 rounded-xl bg-emerald-100 px-3 py-2 text-xs font-bold text-emerald-900"
+              >
+                <Share2 className="h-3.5 w-3.5" /> WhatsApp
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Admin Live Override Queue */}
@@ -294,36 +496,6 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
         </div>
       )}
 
-      {completedTxn && (
-        <div className="rounded-2xl border border-emerald-300 bg-emerald-50 p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <p className="flex items-center gap-1.5 text-sm font-extrabold text-[#134E35]">
-                <CheckCircle2 className="h-5 w-5" /> {completedTxn.itemCount > 1 ? 'B2B Lot Sale Complete' : 'Sale Complete'} • {completedTxn.invoiceNumber}
-              </p>
-              <p className="text-xs text-slate-600">{completedTxn.itemTitle} • {formatCurrency(completedTxn.amount)} • {completedTxn.paymentMode}</p>
-              {completedTxn.itemCount > 1 && completedTxn.imei && (
-                <p className="mt-0.5 text-[11px] text-slate-500">IMEIs: {completedTxn.imei.split(',').join(', ')}</p>
-              )}
-            </div>
-            <div className="flex gap-2">
-              <button onClick={() => exportSaleInvoicePdf(completedTxn, completedDevice || selectedDevice, shopConfig, false)} className="flex items-center gap-1 rounded-xl bg-[#134E35] px-3 py-1.5 text-xs font-bold text-white">
-                <FileText className="h-3.5 w-3.5" /> A4 Invoice PDF
-              </button>
-              <button onClick={() => exportSaleInvoicePdf(completedTxn, completedDevice || selectedDevice, shopConfig, true)} className="rounded-xl border border-emerald-700 px-3 py-1.5 text-xs font-bold text-[#134E35]">
-                80mm Thermal
-              </button>
-              <button
-                onClick={() => shareWhatsAppText(`Invoice ${completedTxn.invoiceNumber}\n${shopConfig.shopName}\nItem: ${completedTxn.itemTitle}\nIMEI(s): ${completedTxn.imei}\nTotal: ${formatCurrency(completedTxn.amount)}\nWarranty: ${completedTxn.warrantyDays} days`)}
-                className="flex items-center gap-1 rounded-xl bg-emerald-200 px-3 py-1.5 text-xs font-bold text-emerald-950"
-              >
-                <Share2 className="h-3.5 w-3.5" /> WhatsApp
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-3">
           <h1 className="flex items-center gap-2 text-xl font-extrabold text-slate-900">
@@ -332,34 +504,24 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
           <div className="flex rounded-xl bg-white p-1 text-xs font-bold shadow-sm">
             <button onClick={() => setSaleChannel('Customer')} className={`rounded-lg px-2.5 py-1 ${!isDealerLot ? 'bg-indigo-600 text-white' : 'text-slate-600'}`}>Customer</button>
             <button
-              onClick={() => {
-                setSaleChannel('Dealer');
-                if (lotIds.length === 0 && selectedDevice) {
-                  setLotIds([selectedDevice.id]);
-                  if (lotUnitPrices[selectedDevice.id] === undefined) {
-                    setLotUnitPrices((prev) => ({ ...prev, [selectedDevice.id]: String(defaultLotPrice(selectedDevice)) }));
-                  }
-                }
-              }}
+              onClick={() => setSaleChannel('Dealer')}
               className={`rounded-lg px-2.5 py-1 ${isDealerLot ? 'bg-slate-900 text-white' : 'text-slate-600'}`}
             >
               Dealer B2B
             </button>
           </div>
         </div>
-        <button onClick={() => setScannerOpen(true)} className="flex items-center gap-1.5 rounded-xl bg-white px-3 py-2 text-xs font-bold text-[#134E35] shadow-sm">
-          <QrCode className="h-4 w-4" /> {isDealerLot ? 'Scan IMEI to Add' : 'Scan IMEI'}
-        </button>
       </div>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+        {/* Left 2 Columns: Customer/Dealer & Pricing */}
         <div className="space-y-4 lg:col-span-2">
           <div className="space-y-3 rounded-2xl bg-white p-5 shadow-sm">
             {isDealerLot ? (
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="text-xs font-extrabold text-slate-700">
-                    Select Mobiles for B2B Lot ({selectedLotDevices.length} selected)
+                    B2B Lot Selection ({selectedLotDevices.length} in cart • Scan IMEI on right or pick unsold below)
                   </label>
                   <div className="flex flex-wrap gap-1.5 text-xs font-bold">
                     <button
@@ -379,29 +541,13 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
                     >
                       Ready Only
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setLotIds(sellable.map((d) => d.id));
-                        setLotUnitPrices((prev) => {
-                          const next = { ...prev };
-                          sellable.forEach((d) => {
-                            if (next[d.id] === undefined) next[d.id] = String(defaultLotPrice(d));
-                          });
-                          return next;
-                        });
-                      }}
-                      className="rounded-lg bg-slate-100 px-2.5 py-1 text-slate-700 hover:bg-slate-200"
-                    >
-                      Select All ({sellable.length})
-                    </button>
                     {lotIds.length > 0 && (
                       <button
                         type="button"
                         onClick={() => setLotIds([])}
                         className="rounded-lg bg-rose-50 px-2.5 py-1 text-rose-700 hover:bg-rose-100"
                       >
-                        Clear
+                        Clear Cart
                       </button>
                     )}
                   </div>
@@ -412,12 +558,12 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
                   <input
                     value={lotSearch}
                     onChange={(e) => setLotSearch(e.target.value)}
-                    placeholder="Search brand, model, IMEI or grade..."
+                    placeholder="Filter unsold phones by brand, model, or IMEI..."
                     className="w-full rounded-xl border py-2 pl-9 pr-3 text-sm"
                   />
                 </div>
 
-                <div className="max-h-80 space-y-2 overflow-y-auto pr-1">
+                <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
                   {sellable
                     .filter((d) => {
                       const q = lotSearch.trim().toLowerCase();
@@ -498,16 +644,20 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
               </div>
             ) : (
               <>
-                <label className="text-xs font-bold text-slate-500">Select In-Stock Phone</label>
+                <label className="text-xs font-bold text-slate-500">Select Available Unsold Phone (or Scan IMEI next to Cart)</label>
                 <select
-                  value={selectedDevice?.id || ''}
+                  value={selectedId}
                   onChange={(e) => {
-                    setSelectedId(e.target.value);
-                    const d = sellable.find((x) => x.id === e.target.value);
-                    if (d) setSellingPrice(String(d.targetSellPrice));
+                    const nextId = e.target.value;
+                    setSoldImeiAlert(null);
+                    setSelectedId(nextId);
+                    const d = sellable.find((x) => x.id === nextId);
+                    setSellingPrice(d ? String(d.targetSellPrice) : '');
+                    if (d) setGstTreatment(d.gstTreatment || 'margin_scheme');
                   }}
                   className="w-full rounded-xl border px-3 py-2.5 text-sm font-semibold"
                 >
+                  <option value="">-- Select or Scan In-Stock Mobile --</option>
                   {sellable.map((d) => (
                     <option key={d.id} value={d.id}>
                       {d.brand} {d.model} ({d.ram}/{d.storage}) • IMEI {d.imei.slice(-6)} • {formatCurrency(d.targetSellPrice)}
@@ -515,11 +665,15 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
                   ))}
                 </select>
 
-                {selectedDevice && (
+                {selectedDevice ? (
                   <div className="flex flex-wrap items-center justify-between rounded-xl bg-emerald-50/70 px-3 py-2 text-xs">
-                    <span>IMEI: <strong>{selectedDevice.imei}</strong> • Grade: <strong>{selectedDevice.grade}</strong></span>
+                    <span>Selected: <strong>{selectedDevice.brand} {selectedDevice.model}</strong> • IMEI: <strong>{selectedDevice.imei}</strong> • Grade: <strong>{selectedDevice.grade}</strong></span>
                     {selectedDevice.minSellingPrice > 0 && <span className="font-bold text-amber-700">Min Price Guardrail: {formatCurrency(selectedDevice.minSellingPrice)}</span>}
                   </div>
+                ) : (
+                  <p className="rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-500">
+                    No mobile pre-selected. Scan or enter an unsold IMEI in the cart scanner box on the right, or choose from dropdown above.
+                  </p>
                 )}
               </>
             )}
@@ -636,42 +790,163 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
           </div>
         </div>
 
-        {/* Summary & Dynamic UPI QR */}
-        <div className="space-y-4 rounded-2xl bg-white p-5 shadow-sm">
-          <h2 className="text-sm font-extrabold text-slate-900">Checkout Summary</h2>
-          <div className="space-y-1.5 text-xs">
-            {isDealerLot && (
-              <div className="flex justify-between font-bold text-slate-700">
-                <span>Selected B2B Units</span>
-                <span>{selectedLotDevices.length} phone(s)</span>
+        {/* Right Column: IMEI Scanner & Input Closer to Cart + Checkout Summary */}
+        <div className="space-y-4">
+          <div className="space-y-2.5 rounded-2xl border border-emerald-200 bg-white p-4 shadow-sm">
+            <div className="flex items-center justify-between">
+              <p className="flex items-center gap-1.5 text-xs font-extrabold text-[#134E35]">
+                <QrCode className="h-4 w-4" /> Scan or Enter IMEI for Cart
+              </p>
+              <button
+                type="button"
+                onClick={() => setScannerOpen(true)}
+                className="flex items-center gap-1 rounded-lg bg-[#134E35] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#0e3c29]"
+              >
+                <QrCode className="h-3.5 w-3.5" /> Camera Scan
+              </button>
+            </div>
+            <div className="flex gap-2">
+              <input
+                value={imeiInput}
+                onChange={(e) => setImeiInput(e.target.value.replace(/\D/g, '').slice(0, 15))}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && imeiInput.trim()) {
+                    e.preventDefault();
+                    handleImeiLookup(imeiInput);
+                  }
+                }}
+                placeholder="Type or barcode-scan IMEI..."
+                className="flex-1 rounded-xl border px-3 py-2 text-xs font-semibold tabular-nums"
+              />
+              <button
+                type="button"
+                onClick={() => handleImeiLookup(imeiInput)}
+                className="rounded-xl bg-emerald-50 px-3 py-2 text-xs font-extrabold text-[#134E35] ring-1 ring-emerald-200 hover:bg-emerald-100"
+              >
+                Add
+              </button>
+            </div>
+            {soldImeiAlert && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 p-2.5 text-[11px] font-bold text-rose-700">
+                {soldImeiAlert.message}
               </div>
             )}
-            {mrpSavings > 0 && (
-              <div className="flex justify-between font-bold text-emerald-700"><span>Customer MRP Savings</span><span>{formatCurrency(mrpSavings)}</span></div>
-            )}
-            <div className="flex justify-between"><span>GST Treatment</span><span>{gstTreatment === 'margin_scheme' ? 'Margin Sec 32(5)' : '18% GST'}</span></div>
-            <div className="flex justify-between"><span>Computed Tax (incl.)</span><span>{formatCurrency(gstPreview.totalGst)}</span></div>
-            <div className="flex justify-between border-t pt-2 text-base font-extrabold text-[#134E35]">
-              <span>Net Payable</span><span>{formatCurrency(netPayable)}</span>
-            </div>
           </div>
 
-          {paymentMode === PaymentMode.UPI && netPayable > 0 && (
-            <div className="flex flex-col items-center rounded-xl border border-emerald-100 bg-emerald-50/50 p-3">
-              <QRCodeSVG value={`upi://pay?pa=mkcommunication@upi&pn=${encodeURIComponent(shopConfig.shopName)}&am=${netPayable}&cu=INR`} size={120} />
-              <p className="mt-2 text-[11px] font-bold text-[#134E35]">Dynamic UPI QR • {formatCurrency(netPayable)}</p>
+          {/* Cart & Checkout Summary */}
+          <div className="space-y-4 rounded-2xl bg-white p-5 shadow-sm">
+            <h2 className="text-sm font-extrabold text-slate-900">Cart &amp; Checkout Summary</h2>
+            <div className="space-y-1.5 text-xs">
+              {isDealerLot ? (
+                <div className="flex justify-between font-bold text-slate-700">
+                  <span>Selected B2B Units</span>
+                  <span>{selectedLotDevices.length} phone(s)</span>
+                </div>
+              ) : selectedDevice ? (
+                <div className="flex justify-between font-bold text-slate-700">
+                  <span className="truncate pr-2">{selectedDevice.brand} {selectedDevice.model}</span>
+                  <span className="shrink-0">{formatCurrency(sp)}</span>
+                </div>
+              ) : (
+                <p className="text-[11px] text-slate-400">Cart is empty — scan or select an unsold mobile.</p>
+              )}
+              {mrpSavings > 0 && (
+                <div className="flex justify-between font-bold text-emerald-700"><span>Customer MRP Savings</span><span>{formatCurrency(mrpSavings)}</span></div>
+              )}
+              <div className="flex justify-between"><span>GST Treatment</span><span>{gstTreatment === 'margin_scheme' ? 'Margin Sec 32(5)' : '18% GST'}</span></div>
+              <div className="flex justify-between"><span>Computed Tax (incl.)</span><span>{formatCurrency(gstPreview.totalGst)}</span></div>
+              <div className="flex justify-between border-t pt-2 text-base font-extrabold text-[#134E35]">
+                <span>Net Payable</span><span>{formatCurrency(netPayable)}</span>
+              </div>
             </div>
-          )}
 
-          <button
-            onClick={handleCheckout}
-            disabled={(isDealerLot && selectedLotDevices.length === 0) || belowMin}
-            className="w-full rounded-xl bg-[#134E35] py-3 text-sm font-bold text-white hover:bg-[#0e3c29] disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {isDealerLot ? `Complete B2B Lot (${selectedLotDevices.length}) & Generate Invoice` : 'Complete Sale & Generate Invoice'}
-          </button>
+            {paymentMode === PaymentMode.UPI && netPayable > 0 && (
+              <div className="flex flex-col items-center rounded-xl border border-emerald-100 bg-emerald-50/50 p-3">
+                <QRCodeSVG value={`upi://pay?pa=mkcommunication@upi&pn=${encodeURIComponent(shopConfig.shopName)}&am=${netPayable}&cu=INR`} size={120} />
+                <p className="mt-2 text-[11px] font-bold text-[#134E35]">Dynamic UPI QR • {formatCurrency(netPayable)}</p>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={handleCheckout}
+              disabled={
+                isCompleting ||
+                Boolean(soldImeiAlert?.isSold) ||
+                (!isDealerLot && !selectedDevice) ||
+                (isDealerLot && selectedLotDevices.length === 0) ||
+                belowMin
+              }
+              className="w-full rounded-xl bg-[#134E35] py-3 text-sm font-bold text-white hover:bg-[#0e3c29] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {isCompleting
+                ? 'Generating Invoice...'
+                : isDealerLot
+                  ? `Complete B2B Lot (${selectedLotDevices.length}) & Generate Invoice`
+                  : 'Complete Sale & Generate Invoice'}
+            </button>
+          </div>
         </div>
       </div>
+
+      {/* Sold Status & Generated Invoice Display at the BOTTOM of Screen */}
+      {completedTxn && (
+        <div className="rounded-2xl border-2 border-emerald-400 bg-emerald-50 p-4 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="h-5 w-5 text-[#134E35]" />
+                <p className="text-sm font-extrabold text-[#134E35]">
+                  {completedTxn.itemCount > 1 ? 'B2B Lot Sale Complete' : 'Sale Complete'} • {completedTxn.invoiceNumber}
+                </p>
+                <span className="rounded-full bg-[#134E35] px-2.5 py-0.5 text-[10px] font-extrabold text-white">
+                  SOLD
+                </span>
+              </div>
+              <p className="mt-0.5 text-xs font-medium text-slate-700">
+                {completedTxn.itemTitle} • {formatCurrency(completedTxn.amount)} • {completedTxn.paymentMode} • Party: {completedTxn.partyName}
+              </p>
+              {completedTxn.itemCount > 1 && completedTxn.imei && (
+                <p className="mt-0.5 text-[11px] text-slate-500">IMEIs: {completedTxn.imei.split(',').join(', ')}</p>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => printSaleInvoiceDirectly(completedTxn, completedDevice, shopConfig, false)}
+                className="flex items-center gap-1.5 rounded-xl bg-[#134E35] px-3.5 py-2 text-xs font-extrabold text-white hover:bg-[#0e3c29]"
+              >
+                <Printer className="h-4 w-4" /> Print Invoice
+              </button>
+              <button
+                type="button"
+                onClick={() => printSaleInvoiceDirectly(completedTxn, completedDevice, shopConfig, true)}
+                className="flex items-center gap-1 rounded-xl border border-[#134E35] bg-white px-3 py-2 text-xs font-bold text-[#134E35]"
+              >
+                <Printer className="h-3.5 w-3.5" /> 80mm Print
+              </button>
+              <button
+                type="button"
+                onClick={() => exportSaleInvoicePdf(completedTxn, completedDevice, shopConfig, false)}
+                className="flex items-center gap-1 rounded-xl border border-emerald-700 bg-white px-3 py-2 text-xs font-bold text-[#134E35]"
+              >
+                <FileText className="h-3.5 w-3.5" /> Download PDF
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  shareWhatsAppText(
+                    `Invoice ${completedTxn.invoiceNumber}\n${shopConfig.shopName}\nItem: ${completedTxn.itemTitle}\nIMEI(s): ${completedTxn.imei}\nTotal: ${formatCurrency(completedTxn.amount)}\nWarranty: ${completedTxn.warrantyDays} days`
+                  )
+                }
+                className="flex items-center gap-1 rounded-xl bg-emerald-200 px-3 py-2 text-xs font-bold text-emerald-950"
+              >
+                <Share2 className="h-3.5 w-3.5" /> WhatsApp
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

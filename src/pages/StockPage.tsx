@@ -630,8 +630,21 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                 <button onClick={() => setDetailDev(null)} aria-label="Close"><X className="h-5 w-5" /></button>
               </div>
               <div className="space-y-3 text-xs">
-                <p><strong>IMEI:</strong> {liveDev.imei} | <strong>Specs:</strong> {liveDev.ram}/{liveDev.storage} • {liveDev.color}</p>
+                <p><strong>IMEI:</strong> {liveDev.imei} | <strong>Specs:</strong> {liveDev.ram}/{liveDev.storage} • {liveDev.color} | <strong>Location:</strong> {branchName(liveDev.branchId)}</p>
                 <p><strong>Purchase Date:</strong> {formatDate(liveDev.purchasedAt)} | <strong>Seller:</strong> {liveDev.customerName} ({liveDev.customerPhone})</p>
+                <p>
+                  <strong>Battery Health:</strong> {liveDev.batteryHealthPercent != null ? `${liveDev.batteryHealthPercent}%` : 'Not shown'} |{' '}
+                  <strong>Company Warranty:</strong> {liveDev.companyWarranty || 'None'}
+                </p>
+                {liveDev.conditionChecklist && Object.keys(liveDev.conditionChecklist).length > 0 && (
+                  <p className="rounded-lg bg-slate-50 px-2.5 py-1.5 text-[11px] text-slate-700">
+                    <strong>Condition Checked:</strong>{' '}
+                    {Object.entries(liveDev.conditionChecklist)
+                      .filter(([, ok]) => ok)
+                      .map(([k]) => k)
+                      .join(', ') || 'None checked'}
+                  </p>
+                )}
                 {!isSeller && <p><strong>Buy Cost:</strong> {formatCurrency(liveDev.buyPrice)} | <strong>Repair Cost:</strong> {formatCurrency(liveDev.repairCost)}</p>}
 
                 <PhotoGallerySection

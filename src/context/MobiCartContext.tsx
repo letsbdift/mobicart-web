@@ -128,7 +128,7 @@ interface MobiCartContextValue {
   logAudit: (entry: Omit<AuditLogEntry, 'id' | 'timestamp' | 'userId' | 'userName' | 'role'>) => Promise<void>;
   generateSeqNumber: (key: string, prefix: string) => Promise<string>;
   submitCustomerPurchase: (device: Omit<PhoneDevice, 'id'>, reminders?: Partial<FollowUpReminder>[]) => Promise<string>;
-  bulkImportDevices: (devices: Omit<PhoneDevice, 'id'>[], lotCode?: string) => Promise<number>;
+  bulkImportDevices: (devices: Omit<PhoneDevice, 'id'>[], lotCode?: string) => Promise<{ imported: number; skippedDuplicates: number; lotId: string }>;
   updateDeviceRecord: (device: PhoneDevice) => Promise<void>;
   sellPhonePos: (params: {
     device: PhoneDevice;
@@ -502,6 +502,19 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
   };
 
+  const stripUndefined = <T,>(obj: T): T => {
+    if (Array.isArray(obj)) {
+      return obj.map((v) => stripUndefined(v)) as unknown as T;
+    }
+    if (obj && typeof obj === 'object') {
+      const entries = Object.entries(obj as Record<string, unknown>)
+        .filter(([, v]) => v !== undefined)
+        .map(([k, v]) => [k, stripUndefined(v)]);
+      return Object.fromEntries(entries) as T;
+    }
+    return obj;
+  };
+
   const generateSeqNumber = async (key: string, prefix: string): Promise<string> => {
     const seqRef = doc(db, Collections.SYSTEM_SEQUENCES, key);
     const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
@@ -609,19 +622,19 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const invNo = await generateSeqNumber('PURCHASE', 'PUR');
     const devRef = doc(collection(db, Collections.DEVICES));
     const batch = writeBatch(db);
-    const fullDevice: PhoneDevice = {
+    const fullDevice = stripUndefined<PhoneDevice>({
       ...deviceInput,
       id: devRef.id,
       branchId,
       devicePhotoUrls: Array.from(new Set((deviceInput.devicePhotoUrls || []).filter((u) => Boolean(u && u.trim())))),
       kycImageUrls: Array.from(new Set((deviceInput.kycImageUrls || []).filter((u) => Boolean(u && u.trim())))),
       sellerSignatureUrl: (deviceInput.sellerSignatureUrl || '').trim()
-    };
+    });
     batch.set(devRef, fullDevice);
 
     const dueAmount = Math.max(0, fullDevice.buyPrice - fullDevice.paidAmount);
     const txnRef = doc(collection(db, Collections.TRANSACTIONS));
-    batch.set(txnRef, {
+    batch.set(txnRef, stripUndefined({
       id: txnRef.id,
       branchId,
       type: TransactionType.CUSTOMER_BUY,
@@ -649,8 +662,8 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       staffUserId: currentUser?.id || '',
       staffName: currentUser?.name || '',
       timestamp: fullDevice.purchasedAt,
-      notes: fullDevice.notes
-    });
+      notes: fullDevice.notes || ''
+    }));
 
     if (dueAmount > 0) {
       const lRef = doc(collection(db, Collections.LEDGER_ENTRIES));
@@ -700,43 +713,106 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
 
     await batch.commit();
-    await logAudit({
+    void logAudit({
       action: 'BUY_DEVICE',
       module: 'Buy Mobile',
       severity: 'info',
       branchId,
       summary: `Purchased ${fullDevice.brand} ${fullDevice.model} (IMEI ${fullDevice.imei})`
-    });
-    await publishAppNotification({
+    }).catch(() => {});
+    void publishAppNotification({
       branchId,
       title: `New Purchase: ${fullDevice.brand} ${fullDevice.model}`,
       message: `${currentUser?.name || 'Staff'} bought ${fullDevice.brand} ${fullDevice.model} (${fullDevice.imei.slice(-6)}) at ${branchName(branchId)}.`,
       type: 'BUY',
       referenceId: devRef.id
-    });
+    }).catch(() => {});
     return devRef.id;
   };
 
-  const bulkImportDevices = async (items: Omit<PhoneDevice, 'id'>[], lotCode?: string): Promise<number> => {
-    const existingImeis = new Set(rawDevices.map((d) => d.imei));
-    const unique = items.filter((i) => i.imei && !existingImeis.has(i.imei));
-    if (!unique.length) return 0;
-    const lotId = lotCode || (await generateSeqNumber('LOT', 'LOT-BULK'));
+  const bulkImportDevices = async (
+    items: Omit<PhoneDevice, 'id'>[],
+    lotCode?: string
+  ): Promise<{ imported: number; skippedDuplicates: number; lotId: string }> => {
+    const activeExistingImeis = new Set(
+      rawDevices.filter((d) => d.status !== DeviceStatus.SOLD).map((d) => (d.imei || '').trim())
+    );
+    const seenInBatch = new Set<string>();
+    const unique: Omit<PhoneDevice, 'id'>[] = [];
+    let skippedDuplicates = 0;
+
+    items.forEach((item) => {
+      const cleanImei = (item.imei || '').trim();
+      if (!cleanImei || activeExistingImeis.has(cleanImei) || seenInBatch.has(cleanImei)) {
+        skippedDuplicates++;
+        return;
+      }
+      seenInBatch.add(cleanImei);
+      unique.push({ ...item, imei: cleanImei });
+    });
+
+    const lotId = (lotCode || '').trim() || (await generateSeqNumber('LOT', 'LOT-BULK'));
+    if (!unique.length) return { imported: 0, skippedDuplicates, lotId };
+
     const batch = writeBatch(db);
+    const primaryBranch =
+      unique[0].branchId && unique[0].branchId !== 'ALL' ? unique[0].branchId : activeWriteBranch();
+    let totalBuy = 0;
+
     unique.forEach((item) => {
       const dRef = doc(collection(db, Collections.DEVICES));
-      const bId = item.branchId && item.branchId !== 'ALL' ? item.branchId : activeWriteBranch();
-      batch.set(dRef, { ...item, id: dRef.id, branchId: bId, lotId });
+      const bId = item.branchId && item.branchId !== 'ALL' ? item.branchId : primaryBranch;
+      const cleanDevice = stripUndefined<PhoneDevice>({
+        ...item,
+        id: dRef.id,
+        branchId: bId,
+        lotId
+      });
+      totalBuy += cleanDevice.buyPrice || 0;
+      batch.set(dRef, cleanDevice);
     });
+
+    const txnRef = doc(collection(db, Collections.TRANSACTIONS));
+    batch.set(txnRef, {
+      id: txnRef.id,
+      branchId: primaryBranch,
+      type: TransactionType.DEALER_BUY,
+      invoiceNumber: lotId,
+      deviceId: '',
+      imei: unique.map((u) => u.imei).join(','),
+      itemTitle: `Bulk CSV Import (${unique.length} Units • ${lotId})`,
+      partyId: 'BULK-CSV',
+      partyName: unique[0].customerName || 'Bulk CSV Import',
+      partyPhone: unique[0].customerPhone || '',
+      amount: totalBuy,
+      discount: 0,
+      costBasis: totalBuy,
+      profit: 0,
+      paidAmount: totalBuy,
+      cashAmount: 0,
+      upiAmount: 0,
+      dueAmount: 0,
+      dueDate: Date.now(),
+      warrantyDays: shopConfig.defaultWarrantyDays,
+      gstNumber: '',
+      paymentMode: PaymentMode.BANK,
+      paymentStatus: PaymentStatus.PAID,
+      itemCount: unique.length,
+      staffUserId: currentUser?.id || '',
+      staffName: currentUser?.name || '',
+      timestamp: Date.now(),
+      notes: `CSV Bulk Import (${lotId})`
+    });
+
     await batch.commit();
-    await logAudit({
+    void logAudit({
       action: 'BULK_IMPORT',
       module: 'Inventory',
       severity: 'info',
-      branchId: activeWriteBranch(),
+      branchId: primaryBranch,
       summary: `Bulk imported ${unique.length} devices under Lot ${lotId}`
-    });
-    return unique.length;
+    }).catch(() => {});
+    return { imported: unique.length, skippedDuplicates, lotId };
   };
 
   const updateDeviceRecord = async (device: PhoneDevice) => {
@@ -794,7 +870,9 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }
     }
 
-    const invoiceNumber = await generateSeqNumber('INVOICE', 'INV');
+    const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    const seqRef = doc(db, Collections.SYSTEM_SEQUENCES, 'INVOICE');
+    const customPrefix = shopConfig.idPrefixes?.INVOICE || 'INV';
     const costBasis = (realDevice.buyPrice || 0) + (realDevice.repairCost || 0);
     const profit = netSale - costBasis;
     const dueAmount = Math.max(0, netSale - paidAmount);
@@ -806,11 +884,11 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
     const payStatus = dueAmount <= 0 ? PaymentStatus.PAID : paidAmount <= 0 ? PaymentStatus.DUE : PaymentStatus.PARTIAL;
     const txnRef = doc(collection(db, Collections.TRANSACTIONS));
-    const txn: Transaction = {
+    const buildTxn = (invNo: string): Transaction => ({
       id: txnRef.id,
       branchId: realDevice.branchId,
       type: TransactionType.PHONE_SALE,
-      invoiceNumber,
+      invoiceNumber: invNo,
       deviceId: realDevice.id,
       imei: realDevice.imei,
       itemTitle: `${realDevice.brand} ${realDevice.model} ${realDevice.storage}`.trim(),
@@ -844,15 +922,21 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       overrideCodeUsed: params.overrideCodeUsed || '',
       timestamp: params.sellingDate,
       notes: ''
-    };
+    });
 
+    let finalizedTxn = buildTxn(`${customPrefix}-${today}-${String(Math.floor(100 + Math.random() * 900))}`);
     try {
       await runTransaction(db, async (tx) => {
         const dRef = doc(db, Collections.DEVICES, realDevice.id);
-        const snap = await tx.get(dRef);
+        const [snap, seqSnap] = await Promise.all([tx.get(dRef), tx.get(seqRef)]);
         if (snap.exists() && (snap.data() as PhoneDevice).status === DeviceStatus.SOLD) {
           throw new Error('Device already sold in another terminal.');
         }
+        const nextNum = (seqSnap.exists() ? Number((seqSnap.data() as { count?: number }).count || 0) : 0) + 1;
+        const invoiceNumber = `${customPrefix}-${today}-${String(nextNum).padStart(3, '0')}`;
+        finalizedTxn = buildTxn(invoiceNumber);
+
+        tx.set(seqRef, { count: nextNum, updatedAt: Date.now() }, { merge: true });
         tx.update(dRef, {
           status: DeviceStatus.SOLD,
           readyToSell: false,
@@ -868,7 +952,7 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           upiPaid: params.upiAmount,
           soldAt: params.sellingDate
         });
-        tx.set(txnRef, txn);
+        tx.set(txnRef, stripUndefined(finalizedTxn));
 
         if (dueAmount > 0) {
           const lRef = doc(collection(db, Collections.LEDGER_ENTRIES));
@@ -890,7 +974,7 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             dueDate: params.sellingDate + 7 * 86400000,
             lastPaymentAt: 0,
             settled: false,
-            description: `Receivable on ${txn.itemTitle} (${invoiceNumber})`,
+            description: `Receivable on ${finalizedTxn.itemTitle} (${invoiceNumber})`,
             timestamp: params.sellingDate
           });
         }
@@ -917,27 +1001,27 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       });
     } catch (e) {
       if (!navigator.onLine) {
-        setOfflineQueue(enqueueOfflineMutation({ label: `POS Sale ${invoiceNumber}`, collection: Collections.TRANSACTIONS, payload: txn as unknown as Record<string, unknown> }));
-        return txn;
+        setOfflineQueue(enqueueOfflineMutation({ label: `POS Sale ${finalizedTxn.invoiceNumber}`, collection: Collections.TRANSACTIONS, payload: finalizedTxn as unknown as Record<string, unknown> }));
+        return finalizedTxn;
       }
       throw e;
     }
 
-    await logAudit({
+    void logAudit({
       action: 'POS_SALE',
       module: 'Sell Mobile',
       severity: params.overrideCodeUsed ? 'warning' : 'info',
       branchId: realDevice.branchId,
-      summary: `Sold ${txn.itemTitle} (${invoiceNumber}) for ${netSale}${params.overrideCodeUsed ? ` with override ${params.overrideCodeUsed}` : ''}`
-    });
-    await publishAppNotification({
+      summary: `Sold ${finalizedTxn.itemTitle} (${finalizedTxn.invoiceNumber}) for ${netSale}${params.overrideCodeUsed ? ` with override ${params.overrideCodeUsed}` : ''}`
+    }).catch(() => {});
+    void publishAppNotification({
       branchId: realDevice.branchId,
-      title: `Sold: ${txn.itemTitle}`,
-      message: `Invoice ${invoiceNumber} to ${params.customerName} (${branchName(realDevice.branchId)}) by ${currentUser?.name || 'Staff'}.`,
+      title: `Sold: ${finalizedTxn.itemTitle}`,
+      message: `Invoice ${finalizedTxn.invoiceNumber} to ${params.customerName} (${branchName(realDevice.branchId)}) by ${currentUser?.name || 'Staff'}.`,
       type: 'SALE',
-      referenceId: txn.id
-    });
-    return txn;
+      referenceId: finalizedTxn.id
+    }).catch(() => {});
+    return finalizedTxn;
   };
 
   const sellDealerLotPos: MobiCartContextValue['sellDealerLotPos'] = async (params) => {
@@ -980,7 +1064,9 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }
     }
 
-    const invoiceNumber = await generateSeqNumber('B2B_INVOICE', 'B2B-INV');
+    const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    const seqRef = doc(db, Collections.SYSTEM_SEQUENCES, 'B2B_INVOICE');
+    const customPrefix = shopConfig.idPrefixes?.B2B_INVOICE || 'B2B-INV';
     const primaryDevice = resolved[0].device;
     const totalCostBasis = resolved.reduce(
       (acc, { device }) => acc + (device.buyPrice || 0) + (device.repairCost || 0),
@@ -996,11 +1082,11 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const payStatus = dueAmount <= 0 ? PaymentStatus.PAID : clampedPaid <= 0 ? PaymentStatus.DUE : PaymentStatus.PARTIAL;
     const lotImeis = resolved.map((x) => x.device.imei || x.device.id).join(',');
     const txnRef = doc(collection(db, Collections.TRANSACTIONS));
-    const txn: Transaction = {
+    const buildLotTxn = (invNo: string): Transaction => ({
       id: txnRef.id,
       branchId: primaryDevice.branchId,
       type: TransactionType.PHONE_SALE,
-      invoiceNumber,
+      invoiceNumber: invNo,
       deviceId: primaryDevice.id,
       imei: lotImeis,
       itemTitle: `${params.customerName || 'Dealer'} B2B Lot (${resolved.length} Units)`,
@@ -1036,23 +1122,31 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       notes: resolved
         .map(({ device, sellingPrice }) => `${device.brand} ${device.model} (${device.imei}): ₹${Math.round(sellingPrice)}`)
         .join(' | ')
-    };
+    });
 
+    let finalizedLotTxn = buildLotTxn(`${customPrefix}-${today}-${String(Math.floor(100 + Math.random() * 900))}`);
     try {
       await runTransaction(db, async (tx) => {
-        const refsAndSnaps = await Promise.all(
-          resolved.map(async (item) => {
+        const [seqSnap, ...refsAndSnaps] = await Promise.all([
+          tx.get(seqRef),
+          ...resolved.map(async (item) => {
             const dRef = doc(db, Collections.DEVICES, item.device.id);
             const snap = await tx.get(dRef);
             return { item, dRef, snap };
           })
-        );
+        ]);
 
         refsAndSnaps.forEach(({ item, snap }) => {
           if (snap.exists() && (snap.data() as PhoneDevice).status === DeviceStatus.SOLD) {
             throw new Error(`Device ${item.device.brand} ${item.device.model} was already sold in another terminal.`);
           }
         });
+
+        const nextNum = (seqSnap.exists() ? Number((seqSnap.data() as { count?: number }).count || 0) : 0) + 1;
+        const invoiceNumber = `${customPrefix}-${today}-${String(nextNum).padStart(3, '0')}`;
+        finalizedLotTxn = buildLotTxn(invoiceNumber);
+
+        tx.set(seqRef, { count: nextNum, updatedAt: Date.now() }, { merge: true });
 
         refsAndSnaps.forEach(({ item, dRef }) => {
           const ratio = grossTotal > 0 ? item.sellingPrice / grossTotal : 1 / resolved.length;
@@ -1081,7 +1175,7 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           });
         });
 
-        tx.set(txnRef, txn);
+        tx.set(txnRef, stripUndefined(finalizedLotTxn));
 
         if (dueAmount > 0) {
           const lRef = doc(collection(db, Collections.LEDGER_ENTRIES));
@@ -1128,31 +1222,31 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (!navigator.onLine) {
         setOfflineQueue(
           enqueueOfflineMutation({
-            label: `B2B Lot Sale ${invoiceNumber}`,
+            label: `B2B Lot Sale ${finalizedLotTxn.invoiceNumber}`,
             collection: Collections.TRANSACTIONS,
-            payload: txn as unknown as Record<string, unknown>
+            payload: finalizedLotTxn as unknown as Record<string, unknown>
           })
         );
-        return txn;
+        return finalizedLotTxn;
       }
       throw e;
     }
 
-    await logAudit({
+    void logAudit({
       action: 'B2B_LOT_SALE',
       module: 'Sell Mobile',
       severity: 'info',
       branchId: primaryDevice.branchId,
-      summary: `Sold B2B lot ${txn.itemTitle} (${invoiceNumber}) for ${netSale}`
-    });
-    await publishAppNotification({
+      summary: `Sold B2B lot ${finalizedLotTxn.itemTitle} (${finalizedLotTxn.invoiceNumber}) for ${netSale}`
+    }).catch(() => {});
+    void publishAppNotification({
       branchId: primaryDevice.branchId,
       title: `Dealer Sell: ${resolved.length} Units`,
-      message: `B2B lot ${invoiceNumber} to ${params.customerName} (${branchName(primaryDevice.branchId)}).`,
+      message: `B2B lot ${finalizedLotTxn.invoiceNumber} to ${params.customerName} (${branchName(primaryDevice.branchId)}).`,
       type: 'SALE',
-      referenceId: txn.id
-    });
-    return txn;
+      referenceId: finalizedLotTxn.id
+    }).catch(() => {});
+    return finalizedLotTxn;
   };
 
   const requestPriceOverride = async (device: PhoneDevice, requestedPrice: number, reason: string): Promise<string> => {

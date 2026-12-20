@@ -1,10 +1,10 @@
 import React, { useMemo, useState } from 'react';
-import { CheckCircle2, FileText, Share2, X } from 'lucide-react';
+import { CheckCircle2, FileText, Printer, Share2, X } from 'lucide-react';
 import { useMobiCart } from '../context/MobiCartContext';
 import { DeviceStatus, PhoneDevice, Transaction, TransactionType } from '../types/models';
 import { DateFilterValue, DateRangeFilterBar, matchesDateFilter } from '../components/CalendarWidgets';
 import { formatCurrency, formatDate, formatDateTime } from '../services/gstAndMath';
-import { exportSaleInvoicePdf, shareWhatsAppText } from '../services/exporters';
+import { exportSaleInvoicePdf, printSaleInvoiceDirectly, shareWhatsAppText } from '../services/exporters';
 import { DeviceDataTable, TableColumn } from '../components/DeviceDataTable';
 import { LightboxState, PhotoGallerySection, PhotoLightboxModal } from '../components/PhotoGalleryLightbox';
 
@@ -128,10 +128,16 @@ export const SoldPage: React.FC = () => {
                   View
                 </button>
                 <button
+                  onClick={() => printSaleInvoiceDirectly(rec.saleTxn, rec.dev, shopConfig, false)}
+                  className="inline-flex items-center gap-1 rounded-lg bg-[#134E35] px-2.5 py-1.5 text-[11px] font-bold text-white"
+                >
+                  <Printer className="h-3.5 w-3.5" /> Print
+                </button>
+                <button
                   onClick={() => exportSaleInvoicePdf(rec.saleTxn, rec.dev, shopConfig, false)}
                   className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-[11px] font-bold text-[#134E35]"
                 >
-                  <FileText className="h-3.5 w-3.5" /> Invoice
+                  <FileText className="h-3.5 w-3.5" /> PDF
                 </button>
               </div>
             )
@@ -184,8 +190,11 @@ export const SoldPage: React.FC = () => {
                 />
               )}
               <div className="flex flex-wrap gap-2 pt-2">
-                <button onClick={() => exportSaleInvoicePdf(selected.saleTxn, selected.dev, shopConfig, false)} className="rounded-xl bg-[#134E35] px-4 py-2 font-bold text-white">Download A4 Invoice</button>
-                <button onClick={() => exportSaleInvoicePdf(selected.saleTxn, selected.dev, shopConfig, true)} className="rounded-xl border px-4 py-2 font-bold">80mm Print</button>
+                <button onClick={() => printSaleInvoiceDirectly(selected.saleTxn, selected.dev, shopConfig, false)} className="flex items-center gap-1.5 rounded-xl bg-[#134E35] px-4 py-2 font-bold text-white">
+                  <Printer className="h-4 w-4" /> Print Invoice
+                </button>
+                <button onClick={() => printSaleInvoiceDirectly(selected.saleTxn, selected.dev, shopConfig, true)} className="rounded-xl border border-[#134E35] px-4 py-2 font-bold text-[#134E35]">80mm Print</button>
+                <button onClick={() => exportSaleInvoicePdf(selected.saleTxn, selected.dev, shopConfig, false)} className="rounded-xl border px-4 py-2 font-bold">Download A4 PDF</button>
                 <button onClick={() => shareWhatsAppText(`Invoice ${selected.saleTxn.invoiceNumber} — ${selected.dev.brand} ${selected.dev.model} (${formatCurrency(selected.saleTxn.amount)})`)} className="flex items-center gap-1 rounded-xl bg-emerald-100 px-4 py-2 font-bold text-emerald-900">
                   <Share2 className="h-3.5 w-3.5" /> WhatsApp
                 </button>

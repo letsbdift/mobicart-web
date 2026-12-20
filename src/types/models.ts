@@ -44,6 +44,7 @@ export const DeviceGrade = {
   A: 'Grade A',
   B: 'Grade B',
   C: 'Grade C',
+  D: 'Grade D',
   NEW: 'New',
   OPEN_BOX: 'Open Box',
   USED: 'Used',
@@ -220,6 +221,9 @@ export interface PhoneDevice {
   soldPrice: number;
   discount: number;
   warrantyDays: number;
+  companyWarranty?: string;
+  batteryHealthPercent?: number | null;
+  conditionChecklist?: Record<string, boolean>;
   paymentMode: string;
   paymentStatus: string;
   paidAmount: number;

@@ -137,6 +137,183 @@ export function exportSaleInvoicePdf(
   doc.save(`${txn.invoiceNumber}_A4.pdf`);
 }
 
+function escapeHtml(val: unknown): string {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function printSaleInvoiceDirectly(
+  txn: Transaction,
+  dev: PhoneDevice | undefined,
+  shop: ShopConfig,
+  isThermal80mm = false
+) {
+  const shopTitle = shop.shopName || 'M K COMMUNICATION';
+  const modelLabel = dev ? `${dev.brand} ${dev.model}` : txn.itemTitle;
+  const gstLine =
+    txn.gstAmount && txn.gstAmount > 0
+      ? `GST (${txn.gstTreatment === 'margin_scheme' ? 'Sec 32(5) Margin Scheme' : 'Standard 18%'}): ${formatCurrency(txn.gstAmount)}`
+      : '';
+
+  const html = isThermal80mm
+    ? `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>${escapeHtml(txn.invoiceNumber)} - Receipt</title>
+<style>
+  @page { size: 80mm auto; margin: 4mm; }
+  body { font-family: monospace, sans-serif; width: 72mm; margin: 0 auto; font-size: 11px; color: #000; }
+  h2 { margin: 0 0 4px; font-size: 14px; text-align: center; }
+  .center { text-align: center; }
+  .hr { border-top: 1px dashed #000; margin: 6px 0; }
+  .row { display: flex; justify-content: space-between; gap: 6px; margin: 2px 0; }
+  .bold { font-weight: bold; }
+</style>
+</head>
+<body>
+  <h2>${escapeHtml(shopTitle)}</h2>
+  ${shop.address ? `<div class="center">${escapeHtml(shop.address)}</div>` : ''}
+  ${shop.phone ? `<div class="center">Ph: ${escapeHtml(shop.phone)}</div>` : ''}
+  ${shop.gstin || txn.gstNumber ? `<div class="center">GSTIN: ${escapeHtml(txn.gstNumber || shop.gstin)}</div>` : ''}
+  <div class="hr"></div>
+  <div class="row"><span>Invoice:</span><span class="bold">${escapeHtml(txn.invoiceNumber)}</span></div>
+  <div class="row"><span>Date:</span><span>${escapeHtml(formatDate(txn.timestamp))}</span></div>
+  <div class="row"><span>Customer:</span><span>${escapeHtml(txn.partyName)}</span></div>
+  <div class="row"><span>Phone:</span><span>${escapeHtml(txn.partyPhone || '-')}</span></div>
+  <div class="hr"></div>
+  <div class="bold">${escapeHtml(modelLabel)}</div>
+  <div>Specs: ${escapeHtml(dev?.ram || '-')} / ${escapeHtml(dev?.storage || '-')}</div>
+  <div>IMEI: ${escapeHtml(txn.imei || '-')}</div>
+  <div class="hr"></div>
+  <div class="row bold"><span>Total Payable:</span><span>${escapeHtml(formatCurrency(txn.amount))}</span></div>
+  <div class="row"><span>Mode / Paid:</span><span>${escapeHtml(txn.paymentMode)} (${escapeHtml(formatCurrency(txn.paidAmount))})</span></div>
+  ${txn.dueAmount > 0 ? `<div class="row bold"><span>Balance Due:</span><span>${escapeHtml(formatCurrency(txn.dueAmount))}</span></div>` : ''}
+  ${gstLine ? `<div>${escapeHtml(gstLine)}</div>` : ''}
+  <div>Warranty: ${txn.warrantyDays} Days</div>
+  <div class="hr"></div>
+  <div class="center">${escapeHtml(shop.invoiceFooter || 'Thank you for your business!')}</div>
+</body>
+</html>`
+    : `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>${escapeHtml(txn.invoiceNumber)} - Tax / Retail Invoice</title>
+<style>
+  @page { size: A4; margin: 14mm; }
+  body { font-family: Arial, Helvetica, sans-serif; color: #0f172a; margin: 0; font-size: 12px; }
+  .header { display: flex; justify-content: space-between; border-bottom: 2px solid #134E35; padding-bottom: 10px; margin-bottom: 14px; }
+  .shop { font-size: 20px; font-weight: 800; color: #134E35; margin: 0 0 4px; }
+  .meta { text-align: right; font-size: 12px; }
+  .box { background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; padding: 10px 12px; margin-bottom: 14px; }
+  table { width: 100%; border-collapse: collapse; margin-bottom: 14px; }
+  th { background: #134E35; color: #fff; text-align: left; padding: 8px 10px; font-size: 11px; }
+  td { border-bottom: 1px solid #e2e8f0; padding: 9px 10px; font-size: 12px; }
+  .num { text-align: right; }
+  .summary { display: flex; justify-content: space-between; align-items: flex-start; border-top: 2px solid #e2e8f0; padding-top: 12px; }
+  .badge { display: inline-block; background: #d1fae5; color: #065f46; padding: 3px 10px; border-radius: 999px; font-weight: 700; font-size: 11px; }
+  .footer { margin-top: 28px; font-size: 11px; color: #475569; border-top: 1px dashed #cbd5e1; padding-top: 8px; }
+</style>
+</head>
+<body>
+  <div class="header">
+    <div>
+      <p class="shop">${escapeHtml(shopTitle)}</p>
+      <div>${escapeHtml(shop.address || '')}</div>
+      <div>Phone: ${escapeHtml(shop.phone || '-')}</div>
+      ${shop.gstin || txn.gstNumber ? `<div><strong>GSTIN:</strong> ${escapeHtml(txn.gstNumber || shop.gstin)}</div>` : ''}
+    </div>
+    <div class="meta">
+      <div style="font-size:15px;font-weight:800;">RETAIL / TAX INVOICE</div>
+      <div><strong>No:</strong> ${escapeHtml(txn.invoiceNumber)}</div>
+      <div><strong>Date:</strong> ${escapeHtml(formatDate(txn.timestamp))}</div>
+      <div style="margin-top:4px;"><span class="badge">SOLD</span></div>
+    </div>
+  </div>
+
+  <div class="box">
+    <strong>Customer / Party:</strong> ${escapeHtml(txn.partyName)} &nbsp;|&nbsp;
+    <strong>Mobile:</strong> ${escapeHtml(txn.partyPhone || '-')}
+    ${txn.partyGstin ? ` &nbsp;|&nbsp; <strong>Party GSTIN:</strong> ${escapeHtml(txn.partyGstin)}` : ''}
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Model Name</th>
+        <th>IMEI Number</th>
+        <th>Storage</th>
+        <th>RAM</th>
+        <th class="num">Selling Price</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>${escapeHtml(modelLabel)}</strong></td>
+        <td style="font-family:monospace;">${escapeHtml(txn.imei || '-')}</td>
+        <td>${escapeHtml(dev?.storage || '-')}</td>
+        <td>${escapeHtml(dev?.ram || '-')}</td>
+        <td class="num"><strong>${escapeHtml(formatCurrency(txn.amount))}</strong></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="summary">
+    <div>
+      <div><strong>Payment Mode:</strong> ${escapeHtml(txn.paymentMode)}</div>
+      <div><strong>Warranty:</strong> ${txn.warrantyDays} Days</div>
+      ${gstLine ? `<div>${escapeHtml(gstLine)}</div>` : ''}
+    </div>
+    <div style="text-align:right;font-size:13px;">
+      <div><strong>Total Payable:</strong> ${escapeHtml(formatCurrency(txn.amount))}</div>
+      <div><strong>Amount Paid:</strong> ${escapeHtml(formatCurrency(txn.paidAmount))}</div>
+      ${txn.dueAmount > 0 ? `<div style="color:#be123c;"><strong>Balance Due:</strong> ${escapeHtml(formatCurrency(txn.dueAmount))}</div>` : ''}
+    </div>
+  </div>
+
+  <div class="footer">${escapeHtml(shop.invoiceFooter || 'Thank you for your business!')}</div>
+</body>
+</html>`;
+
+  const iframe = document.createElement('iframe');
+  iframe.style.position = 'fixed';
+  iframe.style.right = '0';
+  iframe.style.bottom = '0';
+  iframe.style.width = '0';
+  iframe.style.height = '0';
+  iframe.style.border = '0';
+  document.body.appendChild(iframe);
+
+  const win = iframe.contentWindow;
+  if (win) {
+    win.document.open();
+    win.document.write(html);
+    win.document.close();
+    setTimeout(() => {
+      try {
+        win.focus();
+        win.print();
+      } finally {
+        setTimeout(() => iframe.remove(), 2000);
+      }
+    }, 150);
+  } else {
+    iframe.remove();
+    const popup = window.open('', '_blank', 'width=820,height=680');
+    if (popup) {
+      popup.document.write(html);
+      popup.document.close();
+      popup.focus();
+      popup.print();
+    }
+  }
+}
+
 export function exportShapathPatraPdf(
   dev: PhoneDevice,
   shop: ShopConfig,
