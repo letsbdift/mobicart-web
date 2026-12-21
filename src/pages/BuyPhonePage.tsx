@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
 import { Camera, CheckCircle2, Download, FileSpreadsheet, Loader2, MapPin, QrCode, Upload } from 'lucide-react';
 import { useMobiCart } from '../context/MobiCartContext';
@@ -158,7 +158,7 @@ export const BuyPhonePage: React.FC = () => {
   const [remindAccessory, setRemindAccessory] = useState(false);
   const [accessoryDue, setAccessoryDue] = useState('');
 
-  const [scannerOpen, setScannerOpen] = useState(false);
+  const [scannerTarget, setScannerTarget] = useState<'imei1' | 'imei2' | null>(null);
   const [cameraTarget, setCameraTarget] = useState<'devices' | 'kyc' | null>(null);
   const [lightbox, setLightbox] = useState<LightboxState | null>(null);
   const [savedForShapath, setSavedForShapath] = useState<PhoneDevice | null>(null);
@@ -178,22 +178,38 @@ export const BuyPhonePage: React.FC = () => {
   const duplicate =
     imei.length >= 8 ? checkPool.find((d) => d.imei === imei && d.status !== DeviceStatus.SOLD) : undefined;
 
-  const handleImeiChange = (raw: string) => {
-    const clean = raw.replace(/\D/g, '').slice(0, 15);
-    setImei(clean);
-    if (clean.length >= 8) {
-      const spec = lookupTacSpec(clean, tacSpecs);
-      if (spec) {
-        setBrand(spec.brand);
-        setModel(spec.model);
-        setRam(spec.ram);
-        setStorage(spec.storage);
-        setColor(spec.color);
-        if (!buyPrice) setBuyPrice(String(spec.baseBuybackPrice));
-        if (!targetSellPrice) setTargetSellPrice(String(spec.typicalRetailPrice));
+  const handleImeiChange = useCallback(
+    (raw: string) => {
+      const clean = raw.replace(/\D/g, '').slice(0, 15);
+      setImei(clean);
+      if (clean.length >= 8) {
+        const spec = lookupTacSpec(clean, tacSpecs);
+        if (spec) {
+          setBrand(spec.brand);
+          setModel(spec.model);
+          setRam(spec.ram);
+          setStorage(spec.storage);
+          setColor(spec.color);
+          if (!buyPrice) setBuyPrice(String(spec.baseBuybackPrice));
+          if (!targetSellPrice) setTargetSellPrice(String(spec.typicalRetailPrice));
+        }
       }
-    }
-  };
+    },
+    [tacSpecs, buyPrice, targetSellPrice]
+  );
+
+  const handleBarcodeDetected = useCallback(
+    (raw: string) => {
+      if (scannerTarget === 'imei2') {
+        setImei2(raw.replace(/\D/g, '').slice(0, 15));
+      } else {
+        handleImeiChange(raw);
+      }
+    },
+    [scannerTarget, handleImeiChange]
+  );
+
+  const closeScanner = useCallback(() => setScannerTarget(null), []);
 
   const handleFiles = async (files: FileList | null, target: 'devices' | 'kyc') => {
     if (!files?.length) return;
@@ -633,7 +649,7 @@ export const BuyPhonePage: React.FC = () => {
 
   return (
     <div className="mx-auto max-w-4xl space-y-5">
-      {scannerOpen && <BarcodeScannerModal onDetected={handleImeiChange} onClose={() => setScannerOpen(false)} />}
+      {scannerTarget && <BarcodeScannerModal onDetected={handleBarcodeDetected} onClose={closeScanner} />}
       {cameraTarget && (
         <CameraCaptureModal
           title={cameraTarget === 'devices' ? 'Direct Camera — Mobile Photo' : 'Direct Camera — KYC ID'}
@@ -842,44 +858,58 @@ export const BuyPhonePage: React.FC = () => {
             <h2 className="text-sm font-extrabold text-slate-900">1. IMEI Scan, Purchase Location &amp; Specifications</h2>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <div className="sm:col-span-2 flex gap-2">
+              <div className="flex items-stretch overflow-hidden rounded-xl border bg-white focus-within:border-[#134E35] focus-within:ring-1 focus-within:ring-[#134E35]">
                 <input
                   value={imei}
                   onChange={(e) => handleImeiChange(e.target.value)}
                   placeholder="15-Digit IMEI 1 *"
-                  className="flex-1 rounded-xl border px-3 py-2 text-sm"
-                />
-                <input
-                  value={imei2}
-                  onChange={(e) => setImei2(e.target.value.replace(/\D/g, '').slice(0, 15))}
-                  placeholder="IMEI 2 (Opt)"
-                  className="w-36 rounded-xl border px-3 py-2 text-sm"
+                  inputMode="numeric"
+                  className="min-w-0 flex-1 bg-transparent px-3 py-2 text-sm focus:outline-none"
                 />
                 <button
                   type="button"
-                  onClick={() => setScannerOpen(true)}
-                  className="flex items-center gap-1.5 rounded-xl bg-emerald-50 px-3 py-2 text-xs font-bold text-[#134E35]"
+                  onClick={() => setScannerTarget('imei1')}
+                  title="Scan IMEI 1"
+                  aria-label="Scan IMEI 1"
+                  className="flex shrink-0 items-center gap-1 border-l border-emerald-200 bg-emerald-50 px-2.5 py-2 text-xs font-bold text-[#134E35] transition-colors hover:bg-emerald-100"
                 >
                   <QrCode className="h-4 w-4" /> Scan
                 </button>
               </div>
 
-              <div>
-                <div className="flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50/60 px-2.5 py-2">
-                  <MapPin className="h-4 w-4 shrink-0 text-[#134E35]" />
-                  <select
-                    aria-label="Purchase Location"
-                    value={purchaseLocationId}
-                    onChange={(e) => setPurchaseLocationId(e.target.value)}
-                    className="w-full bg-transparent text-xs font-bold text-[#134E35] focus:outline-none"
-                  >
-                    {branches.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        Purchase Location: {b.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+              <div className="flex items-stretch overflow-hidden rounded-xl border bg-white focus-within:border-[#134E35] focus-within:ring-1 focus-within:ring-[#134E35]">
+                <input
+                  value={imei2}
+                  onChange={(e) => setImei2(e.target.value.replace(/\D/g, '').slice(0, 15))}
+                  placeholder="IMEI 2 (Opt)"
+                  inputMode="numeric"
+                  className="min-w-0 flex-1 bg-transparent px-3 py-2 text-sm focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setScannerTarget('imei2')}
+                  title="Scan IMEI 2"
+                  aria-label="Scan IMEI 2"
+                  className="flex shrink-0 items-center gap-1 border-l border-emerald-200 bg-emerald-50 px-2.5 py-2 text-xs font-bold text-[#134E35] transition-colors hover:bg-emerald-100"
+                >
+                  <QrCode className="h-4 w-4" /> Scan
+                </button>
+              </div>
+
+              <div className="flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50/60 px-2.5 py-2">
+                <MapPin className="h-4 w-4 shrink-0 text-[#134E35]" />
+                <select
+                  aria-label="Purchase Location"
+                  value={purchaseLocationId}
+                  onChange={(e) => setPurchaseLocationId(e.target.value)}
+                  className="w-full bg-transparent text-xs font-bold text-[#134E35] focus:outline-none"
+                >
+                  {branches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      Purchase Location: {b.name}
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
 
