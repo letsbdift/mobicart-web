@@ -17,7 +17,7 @@ import { BRANDS, RAM_OPTIONS, STORAGE_OPTIONS, isValidLuhnImei } from '../data/t
 import { BarcodeScannerModal, CameraCaptureModal, DigitalSignatureCanvas } from '../components/BarcodeWidgets';
 import { LightboxState, PhotoLightboxModal } from '../components/PhotoGalleryLightbox';
 import { DeviceGrade, DeviceStatus, PaymentMode, PaymentStatus, PhoneDevice } from '../types/models';
-import { exportShapathPatraPdf, shareWhatsAppText } from '../services/exporters';
+import { printShapathPatra, shareWhatsAppText } from '../services/exporters';
 import { formatCurrency } from '../services/gstAndMath';
 import { DeviceVariant, ImeiLookupResult, verifyAndLookupImei } from '../services/imeiLookupService';
 
@@ -210,7 +210,6 @@ export const BuyPhonePage: React.FC = () => {
   const [scannerTarget, setScannerTarget] = useState<'imei1' | 'imei2' | null>(null);
   const [lightbox, setLightbox] = useState<LightboxState | null>(null);
   const [savedForShapath, setSavedForShapath] = useState<PhoneDevice | null>(null);
-  const [shapathLang, setShapathLang] = useState<'English' | 'Hindi' | 'Bilingual'>('Bilingual');
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -931,43 +930,6 @@ export const BuyPhonePage: React.FC = () => {
 
       {lightbox && <PhotoLightboxModal state={lightbox} onClose={() => setLightbox(null)} />}
 
-      {savedForShapath && (
-        <div className="rounded-2xl border border-emerald-300 bg-emerald-50 p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="flex items-center gap-2 text-sm font-extrabold text-[#134E35]">
-              <CheckCircle2 className="h-5 w-5" /> Saved to Inventory! Print / Share Shapath Patra
-            </p>
-            <div className="flex items-center gap-2">
-              <select
-                value={shapathLang}
-                onChange={(e) => setShapathLang(e.target.value as typeof shapathLang)}
-                className="rounded-lg border px-2 py-1 text-xs"
-              >
-                <option value="Bilingual">Bilingual (Hindi + English)</option>
-                <option value="English">English</option>
-                <option value="Hindi">Hindi</option>
-              </select>
-              <button
-                onClick={() => exportShapathPatraPdf(savedForShapath, shopConfig, shapathLang)}
-                className="rounded-xl bg-[#134E35] px-3 py-1.5 text-xs font-bold text-white"
-              >
-                Download Shapath PDF
-              </button>
-              <button
-                onClick={() =>
-                  shareWhatsAppText(
-                    `Shapath Patra Confirmed: ${savedForShapath.brand} ${savedForShapath.model} | IMEI ${savedForShapath.imei} | Seller: ${savedForShapath.customerName}`
-                  )
-                }
-                className="rounded-xl border border-emerald-700 px-3 py-1.5 text-xs font-bold text-[#134E35]"
-              >
-                WhatsApp
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-extrabold text-slate-900">Buy Mobile</h1>
         <div className="flex rounded-xl bg-white p-1 text-xs font-bold shadow-sm">
@@ -1512,6 +1474,42 @@ export const BuyPhonePage: React.FC = () => {
               {isSaving && <Loader2 className="h-4 w-4 animate-spin" />}
               {isSaving ? 'Saving Purchase...' : 'Save Purchase & Generate Shapath Patra'}
             </button>
+
+            {savedForShapath && (
+              <div className="rounded-2xl border border-emerald-300 bg-emerald-50 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="flex items-center gap-2 text-sm font-extrabold text-[#134E35]">
+                    <CheckCircle2 className="h-5 w-5" /> Saved to Inventory! Print / Share Shapath Patra
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        printShapathPatra(
+                          savedForShapath,
+                          shopConfig,
+                          activeBranches.find((b) => b.id === savedForShapath.branchId)?.name
+                        )
+                      }
+                      className="rounded-xl bg-[#134E35] px-4 py-1.5 text-xs font-bold text-white hover:bg-[#0e3c29]"
+                    >
+                      Print
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        shareWhatsAppText(
+                          `Shapath Patra Confirmed: ${savedForShapath.brand} ${savedForShapath.model} | IMEI ${savedForShapath.imei} | Seller: ${savedForShapath.customerName}`
+                        )
+                      }
+                      className="rounded-xl border border-emerald-700 px-3 py-1.5 text-xs font-bold text-[#134E35] hover:bg-emerald-100"
+                    >
+                      WhatsApp
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

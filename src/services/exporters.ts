@@ -367,6 +367,100 @@ export function exportShapathPatraPdf(
   doc.save(`Shapath_Patra_${dev.imei}.pdf`);
 }
 
+export function printShapathPatra(dev: PhoneDevice, shop: ShopConfig, branchLabel?: string) {
+  const esc = (s: unknown) =>
+    String(s ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+
+  const sigHtml =
+    dev.sellerSignatureUrl && dev.sellerSignatureUrl.startsWith('data:image')
+      ? `<img src="${dev.sellerSignatureUrl}" alt="Seller Signature" style="max-height:70px;max-width:220px;display:block;margin:8px auto 0;object-fit:contain;" />`
+      : '<div style="height:56px;"></div>';
+
+  const html = `<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Shapath Patra - ${esc(dev.imei)}</title>
+  <style>
+    body { font-family: Arial, Helvetica, sans-serif; color: #0f172a; margin: 0; padding: 32px; line-height: 1.5; }
+    .sheet { max-width: 720px; margin: 0 auto; border: 1.5px solid #cbd5e1; border-radius: 10px; padding: 28px 32px; }
+    h1 { font-size: 20px; margin: 0 0 4px; color: #134E35; }
+    .sub { font-size: 12px; color: #475569; margin: 0 0 20px; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 18px; font-size: 13px; }
+    th, td { border: 1px solid #cbd5e1; padding: 8px 10px; text-align: left; }
+    th { background: #f1f5f9; width: 32%; font-weight: 700; }
+    .decl { background: #f8fafc; border-left: 4px solid #134E35; padding: 12px 14px; font-size: 13px; margin: 16px 0 28px; }
+    .sig-row { display: flex; justify-content: space-between; gap: 24px; margin-top: 24px; }
+    .sig-box { flex: 1; text-align: center; border-top: 1px solid #334155; padding-top: 6px; font-size: 12px; font-weight: 700; }
+    @media print { body { padding: 12px; } .sheet { border: none; padding: 0; } }
+  </style>
+</head>
+<body>
+  <div class="sheet">
+    <h1>${esc(shop.shopName || 'M K COMMUNICATION')}</h1>
+    <p class="sub">SHAPATH PATRA / SELLER DECLARATION${branchLabel ? ` • Branch: ${esc(branchLabel)}` : ''}</p>
+    <table>
+      <tr><th>Date</th><td>${esc(formatDate(dev.purchasedAt))}</td></tr>
+      <tr><th>Seller Name</th><td>${esc(dev.customerName)}</td></tr>
+      <tr><th>Contact Number</th><td>${esc(dev.customerPhone || '-')}</td></tr>
+      <tr><th>Address</th><td>${esc(dev.customerAddress || '-')}</td></tr>
+      <tr><th>ID Proof</th><td>${esc(dev.kycDocType)} — ${esc(dev.kycDocNumber || '-')}</td></tr>
+      <tr><th>Device</th><td>${esc(dev.brand)} ${esc(dev.model)} (${esc(dev.ram)} / ${esc(dev.storage)}${dev.color ? `, ${esc(dev.color)}` : ''})</td></tr>
+      <tr><th>IMEI 1</th><td style="font-family:monospace;">${esc(dev.imei)}</td></tr>
+      ${dev.imei2 ? `<tr><th>IMEI 2</th><td style="font-family:monospace;">${esc(dev.imei2)}</td></tr>` : ''}
+      <tr><th>Agreed Consideration</th><td>${esc(formatCurrency(dev.buyPrice))} (${esc(dev.paymentMode)})</td></tr>
+    </table>
+    <div class="decl">
+      <strong>SELLER DECLARATION:</strong> I hereby declare that I am the lawful owner of the above-mentioned mobile device and that it is free from theft, EMI lock, financing lien, or any legal dispute.
+    </div>
+    <div class="sig-row">
+      <div style="flex:1;text-align:center;">
+        ${sigHtml}
+        <div class="sig-box" style="margin-top:4px;">Seller Signature</div>
+      </div>
+      <div style="flex:1;text-align:center;">
+        <div style="height:78px;"></div>
+        <div class="sig-box" style="margin-top:4px;">Authorized Store Signatory</div>
+      </div>
+    </div>
+  </div>
+  <script>window.onload = function () { window.focus(); window.print(); };</script>
+</body>
+</html>`;
+
+  const popup = window.open('', '_blank', 'width=820,height=920');
+  if (popup) {
+    popup.document.open();
+    popup.document.write(html);
+    popup.document.close();
+  } else {
+    // Fallback if browser blocks popups: print via hidden iframe
+    const iframe = document.createElement('iframe');
+    iframe.style.position = 'fixed';
+    iframe.style.right = '0';
+    iframe.style.bottom = '0';
+    iframe.style.width = '0';
+    iframe.style.height = '0';
+    iframe.style.border = '0';
+    document.body.appendChild(iframe);
+    const doc = iframe.contentWindow?.document;
+    if (doc) {
+      doc.open();
+      doc.write(html);
+      doc.close();
+      setTimeout(() => {
+        iframe.contentWindow?.focus();
+        iframe.contentWindow?.print();
+        setTimeout(() => iframe.remove(), 2000);
+      }, 250);
+    }
+  }
+}
+
 export function exportRepairServicePdf(ticket: RepairTicket, shop: ShopConfig) {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
   doc.setFontSize(15);
