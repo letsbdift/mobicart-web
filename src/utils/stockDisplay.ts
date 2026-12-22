@@ -99,6 +99,26 @@ export function formatCleanModelName(brand?: string, model?: string): string {
   return out || (model || '').trim() || '—';
 }
 
+const KNOWN_BRAND_PREFIXES = new Set(Object.values(BRAND_CANONICAL).map((b) => b.toLowerCase()));
+
+/**
+ * Produces a single standardized "Brand Model" label without duplicate or mixed brand prefixes
+ * (e.g. brand="iQOO", model="Samsung Smartphone" -> "Samsung Smartphone";
+ *       brand="OPPO", model="Reno 14 Pro 5G" -> "Oppo Reno 14 Pro 5G").
+ */
+export function formatBrandModelLabel(brand?: string, model?: string): string {
+  const cleanBrand = normalizeBrandCase(brand);
+  const cleanModel = formatCleanModelName(cleanBrand, model);
+  if (!cleanModel || cleanModel === '—') return cleanBrand || '—';
+  if (!cleanBrand) return cleanModel;
+
+  const firstWord = cleanModel.split(/\s+/)[0]?.toLowerCase() || '';
+  if (firstWord && firstWord !== cleanBrand.toLowerCase() && KNOWN_BRAND_PREFIXES.has(firstWord)) {
+    return cleanModel;
+  }
+  return `${cleanBrand} ${cleanModel}`;
+}
+
 export function formatReadableLocation(branchId?: string, resolvedLabel?: string, defaultLocation?: string): string {
   const candidate = (resolvedLabel || '').trim();
   const slug = (branchId || '').trim();

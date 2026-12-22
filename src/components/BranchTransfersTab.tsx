@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronUp,
   History,
+  Info,
   MapPin,
   PackageCheck,
   QrCode,
@@ -183,6 +184,7 @@ interface BranchTransfersTabProps {
   branches: Branch[];
   selectedBranchId: string;
   isSeller: boolean;
+  isAdmin: boolean;
   branchName: (id: string) => string;
   focusSendTick?: number;
   dispatchBatchTransfer: (params: {
@@ -211,6 +213,7 @@ export const BranchTransfersTab: React.FC<BranchTransfersTabProps> = ({
   branches,
   selectedBranchId,
   isSeller,
+  isAdmin,
   branchName,
   focusSendTick = 0,
   dispatchBatchTransfer,
@@ -290,8 +293,16 @@ export const BranchTransfersTab: React.FC<BranchTransfersTabProps> = ({
 
   const handleAddToSend = (rawValue: string) => {
     const code = rawValue.replace(/\D/g, '').trim();
-    const fromLabel = formatReadableLocation(fromBranchId, branchName(fromBranchId));
     setSendError(null);
+
+    if (!fromBranchId) {
+      setSendError('Select a From Branch before scanning or adding stock.');
+      setSendImeiInput('');
+      focusSendInput();
+      return;
+    }
+
+    const fromLabel = formatReadableLocation(fromBranchId, branchName(fromBranchId));
 
     if (!code) {
       setSendError('Enter or scan a valid 15-digit IMEI (or last 5 digits).');
@@ -433,9 +444,23 @@ export const BranchTransfersTab: React.FC<BranchTransfersTabProps> = ({
   };
 
   // ---------------- RIGHT CARD: RECEIVE STOCK ----------------
-  const [receiveBranchFilter, setReceiveBranchFilter] = useState<string>(
-    selectedBranchId && selectedBranchId !== 'ALL' ? selectedBranchId : 'ALL'
-  );
+  const initialReceiveBranchId =
+    selectedBranchId && selectedBranchId !== 'ALL' && branches.some((b) => b.id === selectedBranchId)
+      ? selectedBranchId
+      : branches[0]?.id || '';
+
+  const [receiveBranchFilter, setReceiveBranchFilter] = useState<string>(initialReceiveBranchId);
+
+  useEffect(() => {
+    if (!branches.length) return;
+    setReceiveBranchFilter((prev) => {
+      if (prev && prev !== 'ALL' && branches.some((b) => b.id === prev)) return prev;
+      if (selectedBranchId && selectedBranchId !== 'ALL' && branches.some((b) => b.id === selectedBranchId)) {
+        return selectedBranchId;
+      }
+      return branches[0].id;
+    });
+  }, [branches, selectedBranchId]);
   const [selectedBatchKey, setSelectedBatchKey] = useState<string>('');
   const [receiveImeiInput, setReceiveImeiInput] = useState('');
   const [receiveWarning, setReceiveWarning] = useState<string | null>(null);
@@ -450,7 +475,8 @@ export const BranchTransfersTab: React.FC<BranchTransfersTabProps> = ({
       batches.filter(
         (b) =>
           b.status === 'in_transit' &&
-          (receiveBranchFilter === 'ALL' || b.toBranchId === receiveBranchFilter)
+          Boolean(receiveBranchFilter) &&
+          b.toBranchId === receiveBranchFilter
       ),
     [batches, receiveBranchFilter]
   );
@@ -661,8 +687,8 @@ export const BranchTransfersTab: React.FC<BranchTransfersTabProps> = ({
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
         {/* ================= LEFT CARD: TRANSFER STOCK (SEND) ================= */}
         <section className="flex flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-          {/* Card Header */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 py-3.5">
+          {/* Card Header with Compact From -> To Row */}
+          <div className="space-y-2.5 border-b border-slate-100 px-5 py-3.5">
             <div className="flex items-center gap-2">
               <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-50 text-amber-700">
                 <Send className="h-3.5 w-3.5" />
@@ -670,41 +696,68 @@ export const BranchTransfersTab: React.FC<BranchTransfersTabProps> = ({
               <h2 className="text-sm font-semibold text-slate-900">Transfer Stock (Send)</h2>
             </div>
 
-            {/* Subtle From Branch selector */}
-            <div className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1 text-[11px] font-medium text-slate-600">
-              <MapPin className="h-3 w-3 text-slate-400" />
-              <span className="text-slate-400">From:</span>
-              <select
-                aria-label="Sending branch"
-                value={fromBranchId}
-                onChange={(e) => {
-                  const next = e.target.value;
-                  setFromBranchId(next);
-                  setSendIds([]);
-                  setSendError(null);
-                  if (toBranchId === next) {
-                    setToBranchId(branches.find((b) => b.id !== next)?.id || '');
-                  }
-                  focusSendInput();
-                }}
-                className="bg-transparent font-semibold text-slate-800 focus:outline-none"
-              >
-                {branches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {formatReadableLocation(b.id, b.name)}
-                  </option>
-                ))}
-              </select>
+            <div className="flex flex-wrap items-center gap-2 text-[11px]">
+              <div className="inline-flex min-w-0 flex-1 items-center gap-1 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 font-medium text-slate-600">
+                <span className="shrink-0 text-slate-400">From:</span>
+                <select
+                  aria-label="From branch"
+                  value={fromBranchId}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setFromBranchId(next);
+                    setSendIds([]);
+                    setSendError(null);
+                    if (toBranchId === next) {
+                      setToBranchId(branches.find((b) => b.id !== next)?.id || '');
+                    }
+                    focusSendInput();
+                  }}
+                  className="min-w-0 flex-1 bg-transparent font-semibold text-slate-800 focus:outline-none"
+                >
+                  <option value="">Select Branch...</option>
+                  {branches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {formatReadableLocation(b.id, b.name)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <ArrowRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+
+              <div className="inline-flex min-w-0 flex-1 items-center gap-1 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 font-medium text-slate-600">
+                <span className="shrink-0 text-slate-400">To:</span>
+                <select
+                  aria-label="To branch"
+                  value={toBranchId}
+                  onChange={(e) => {
+                    setToBranchId(e.target.value);
+                    setSendError(null);
+                    focusSendInput();
+                  }}
+                  className="min-w-0 flex-1 bg-transparent font-semibold text-slate-800 focus:outline-none"
+                >
+                  <option value="">Select Branch...</option>
+                  {branches
+                    .filter((b) => b.id !== fromBranchId)
+                    .map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {formatReadableLocation(b.id, b.name)}
+                      </option>
+                    ))}
+                </select>
+              </div>
             </div>
           </div>
 
-          {/* Single-Row Top Bar: IMEI Input + Scan | To Branch | Transfer (N) */}
+          {/* Single-Row Top Bar: IMEI Input + Scan | Transfer (N) */}
           <div className="space-y-2 border-b border-slate-100 bg-slate-50/50 px-5 py-3.5">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-stretch">
               <div className="flex min-w-0 flex-1 items-stretch overflow-hidden rounded-xl border border-slate-200 bg-white focus-within:border-[#134E35] focus-within:ring-1 focus-within:ring-[#134E35]">
                 <input
                   ref={sendInputRef}
                   value={sendImeiInput}
+                  disabled={!fromBranchId}
                   onChange={(e) => {
                     setSendImeiInput(e.target.value);
                     if (sendError) setSendError(null);
@@ -715,45 +768,27 @@ export const BranchTransfersTab: React.FC<BranchTransfersTabProps> = ({
                       handleAddToSend(sendImeiInput);
                     }
                   }}
-                  placeholder="Scan IMEI or last 5 digits..."
-                  className="min-w-0 flex-1 bg-transparent px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none"
+                  placeholder={fromBranchId ? 'Scan IMEI or last 5 digits...' : 'Select From Branch first...'}
+                  className="min-w-0 flex-1 bg-transparent px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none disabled:cursor-not-allowed disabled:bg-slate-50"
                 />
                 <button
                   type="button"
+                  disabled={!fromBranchId}
                   onClick={() => setSendScannerOpen(true)}
                   title="Scan IMEI with camera"
                   aria-label="Scan IMEI with camera"
-                  className="flex min-h-0 shrink-0 items-center gap-1 border-l border-slate-200 px-2.5 text-xs font-semibold text-[#134E35] transition hover:bg-emerald-50"
+                  className="flex min-h-0 shrink-0 items-center gap-1 border-l border-slate-200 px-3 text-xs font-semibold text-[#134E35] transition hover:bg-emerald-50 disabled:cursor-not-allowed disabled:text-slate-300 disabled:hover:bg-transparent"
                 >
                   <QrCode className="h-3.5 w-3.5" />
-                  <span className="hidden xl:inline">Scan</span>
+                  <span>Scan</span>
                 </button>
               </div>
 
-              <select
-                aria-label="To Branch"
-                value={toBranchId}
-                onChange={(e) => {
-                  setToBranchId(e.target.value);
-                  setSendError(null);
-                }}
-                className="min-h-0 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-800 sm:w-36"
-              >
-                <option value="">To Branch...</option>
-                {branches
-                  .filter((b) => b.id !== fromBranchId)
-                  .map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {formatReadableLocation(b.id, b.name)}
-                    </option>
-                  ))}
-              </select>
-
               <button
                 type="button"
-                disabled={dispatching || sendDevices.length === 0 || !toBranchId}
+                disabled={dispatching || sendDevices.length === 0 || !fromBranchId || !toBranchId}
                 onClick={handleDispatch}
-                className="inline-flex min-h-0 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#134E35] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#0e3c29] disabled:opacity-45"
+                className="inline-flex min-h-0 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#134E35] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#0e3c29] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 disabled:hover:bg-slate-200"
               >
                 <Truck className="h-3.5 w-3.5" />
                 {dispatching ? 'Sending...' : `Transfer (${sendDevices.length})`}
@@ -874,46 +909,58 @@ export const BranchTransfersTab: React.FC<BranchTransfersTabProps> = ({
         {/* ================= RIGHT CARD: RECEIVE STOCK ================= */}
         <section className="flex flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           {/* Card Header */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 py-3.5">
-            <div className="flex items-center gap-2">
-              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-50 text-[#134E35]">
-                <PackageCheck className="h-3.5 w-3.5" />
-              </span>
-              <h2 className="text-sm font-semibold text-slate-900">Receive Stock</h2>
-              <span
-                className={`inline-flex h-5 min-w-[20px] items-center justify-center rounded-full px-1.5 text-[10px] font-bold tabular-nums ${
-                  pendingIncomingUnitsCount > 0
-                    ? 'bg-amber-100 text-amber-800'
-                    : 'bg-slate-100 text-slate-500'
-                }`}
-              >
-                {pendingIncomingUnitsCount}
-              </span>
+          <div className="space-y-2 border-b border-slate-100 px-5 py-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-50 text-[#134E35]">
+                  <PackageCheck className="h-3.5 w-3.5" />
+                </span>
+                <h2 className="text-sm font-semibold text-slate-900">Receive Stock</h2>
+                <span
+                  className={`inline-flex h-5 min-w-[20px] items-center justify-center rounded-full px-1.5 text-[10px] font-bold tabular-nums ${
+                    pendingIncomingUnitsCount > 0
+                      ? 'bg-amber-100 text-amber-800'
+                      : 'bg-slate-100 text-slate-500'
+                  }`}
+                >
+                  {pendingIncomingUnitsCount}
+                </span>
+              </div>
+
+              {/* Specific Receiving Branch selector (only Admin can switch branches) */}
+              <div className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-[11px] font-medium text-slate-600">
+                <MapPin className="h-3 w-3 text-slate-400" />
+                <span className="text-slate-400">To:</span>
+                {isAdmin ? (
+                  <select
+                    aria-label="Receiving branch"
+                    value={receiveBranchFilter}
+                    onChange={(e) => {
+                      setReceiveBranchFilter(e.target.value);
+                      setConfirmingMissing(false);
+                      setReceiveWarning(null);
+                      focusReceiveInput();
+                    }}
+                    className="bg-transparent font-semibold text-slate-800 focus:outline-none"
+                  >
+                    {branches.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {formatReadableLocation(b.id, b.name)}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <span className="font-semibold text-slate-800">
+                    {receiveBranchFilter ? formatReadableLocation(receiveBranchFilter, branchName(receiveBranchFilter)) : 'Select Branch...'}
+                  </span>
+                )}
+              </div>
             </div>
 
-            {/* Subtle Branch Filter */}
-            <div className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1 text-[11px] font-medium text-slate-600">
-              <MapPin className="h-3 w-3 text-slate-400" />
-              <span className="text-slate-400">To:</span>
-              <select
-                aria-label="Receiving branch filter"
-                value={receiveBranchFilter}
-                onChange={(e) => {
-                  setReceiveBranchFilter(e.target.value);
-                  setConfirmingMissing(false);
-                  setReceiveWarning(null);
-                  focusReceiveInput();
-                }}
-                className="bg-transparent font-semibold text-slate-800 focus:outline-none"
-              >
-                <option value="ALL">All Branches</option>
-                {branches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {formatReadableLocation(b.id, b.name)}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <p className="flex items-center gap-1.5 text-[11px] text-slate-500">
+              <Info className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+              <span>Only verified devices move location on Receive.</span>
+            </p>
           </div>
 
           {/* Single-Row Top Bar: IMEI Input + Scan | Receive (verified/total) */}
@@ -941,18 +988,18 @@ export const BranchTransfersTab: React.FC<BranchTransfersTabProps> = ({
                   onClick={() => setReceiveScannerOpen(true)}
                   title="Scan arriving IMEI with camera"
                   aria-label="Scan arriving IMEI with camera"
-                  className="flex min-h-0 shrink-0 items-center gap-1 border-l border-slate-200 px-2.5 text-xs font-semibold text-[#134E35] transition hover:bg-emerald-50"
+                  className="flex min-h-0 shrink-0 items-center gap-1 border-l border-slate-200 px-3 text-xs font-semibold text-[#134E35] transition hover:bg-emerald-50"
                 >
                   <QrCode className="h-3.5 w-3.5" />
-                  <span className="hidden xl:inline">Scan</span>
+                  <span>Scan</span>
                 </button>
               </div>
 
               <button
                 type="button"
-                disabled={receiving || !activeBatch || totalExpectedCount === 0}
+                disabled={receiving || !activeBatch || verifiedCount === 0}
                 onClick={handleReceiveClick}
-                className="inline-flex min-h-0 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#134E35] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#0e3c29] disabled:opacity-45"
+                className="inline-flex min-h-0 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#134E35] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#0e3c29] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 disabled:hover:bg-slate-200"
               >
                 <PackageCheck className="h-3.5 w-3.5" />
                 {receiving
@@ -1106,22 +1153,18 @@ export const BranchTransfersTab: React.FC<BranchTransfersTabProps> = ({
           </div>
 
           {/* Card Footer */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/60 px-5 py-2.5 text-[11px] text-slate-500">
-            {activeBatch ? (
-              <>
-                <span className="truncate">
-                  Batch <strong className="font-mono text-slate-800">{activeBatch.displayCode}</strong>
-                  {' · '}
-                  Sent by {activeBatch.transferredBy}
-                </span>
-                <span className="shrink-0 tabular-nums">
-                  {activeBatch.toBranchName}
-                </span>
-              </>
-            ) : (
-              <span>Only verified devices move location on Receive.</span>
-            )}
-          </div>
+          {activeBatch && (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/60 px-5 py-2.5 text-[11px] text-slate-500">
+              <span className="truncate">
+                Batch <strong className="font-mono text-slate-800">{activeBatch.displayCode}</strong>
+                {' · '}
+                Sent by {activeBatch.transferredBy}
+              </span>
+              <span className="shrink-0 tabular-nums">
+                {activeBatch.toBranchName}
+              </span>
+            </div>
+          )}
         </section>
       </div>
 
@@ -1144,19 +1187,20 @@ export const BranchTransfersTab: React.FC<BranchTransfersTabProps> = ({
               </span>
             )}
           </div>
-          {historyOpen ? (
+          {batches.length > 0 && (historyOpen ? (
             <ChevronUp className="h-4 w-4 text-slate-400" />
           ) : (
             <ChevronDown className="h-4 w-4 text-slate-400" />
-          )}
+          ))}
         </button>
 
-        {historyOpen && (
+        {batches.length === 0 ? (
+          <div className="border-t border-slate-100 px-5 py-6 text-center text-xs text-slate-400">
+            No transfers recorded yet.
+          </div>
+        ) : historyOpen && (
           <div className="overflow-x-auto border-t border-slate-100">
-            {batches.length === 0 ? (
-              <p className="p-6 text-center text-xs text-slate-400">No transfers recorded yet.</p>
-            ) : (
-              <table className="w-full min-w-[720px] border-separate border-spacing-0 text-left text-xs">
+            <table className="w-full min-w-[720px] border-separate border-spacing-0 text-left text-xs">
                 <thead>
                   <tr>
                     <th className="border-b border-slate-200 bg-slate-50/90 px-4 py-2.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
@@ -1318,7 +1362,6 @@ export const BranchTransfersTab: React.FC<BranchTransfersTabProps> = ({
                   })}
                 </tbody>
               </table>
-            )}
           </div>
         )}
       </div>

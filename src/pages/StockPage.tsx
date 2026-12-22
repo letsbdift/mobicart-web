@@ -12,6 +12,7 @@ import {
   IndianRupee,
   Lock,
   MapPin,
+  Minus,
   Plus,
   Printer,
   QrCode,
@@ -33,8 +34,10 @@ import { exportReadyStockXlsx, exportStockStandardCsv, maskImei } from '../servi
 import { formatStockStatusLabel } from '../data/standardStockSchema';
 import {
   computeDevicePnl,
+  formatBrandModelLabel,
   formatCleanModelName,
   formatConfiguration,
+  formatMemorySize,
   formatReadableLocation,
   formatSignedCurrency,
   normalizeBrandCase,
@@ -47,6 +50,7 @@ import { BulkDealerShareModal, SingleCustomerSharePreviewModal } from '../compon
 import {
   DeviceHistoryModal,
   EditDeviceModal,
+  ImeiDisplayMode,
   LabelSizeKey,
   printThermalStickerLabels
 } from '../components/StockManagementModals';
@@ -222,17 +226,37 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
   const [bulkShareList, setBulkShareList] = useState<PhoneDevice[] | null>(null);
   const [lightbox, setLightbox] = useState<LightboxState | null>(null);
 
-  // Label Studio state (preserved intact)
+  // Label Studio state
   const [labelSelectedIds, setLabelSelectedIds] = useState<Record<string, boolean>>({});
   const [labelSearch, setLabelSearch] = useState('');
+  const [labelScannerOpen, setLabelScannerOpen] = useState(false);
   const [labelSize, setLabelSize] = useState<LabelSizeKey>('50x25');
-  const [labelShopName, setLabelShopName] = useState('M K COMMUNICATION');
+  const [labelShopName, setLabelShopName] = useState(() => {
+    try {
+      return window.localStorage.getItem('mobicart_label_shop_name') || 'M K COMMUNICATION';
+    } catch {
+      return 'M K COMMUNICATION';
+    }
+  });
   const [showShopName, setShowShopName] = useState(true);
   const [showModel, setShowModel] = useState(true);
   const [showGrade, setShowGrade] = useState(true);
   const [showPrice, setShowPrice] = useState(true);
   const [showBarcode, setShowBarcode] = useState(true);
   const [showBattery, setShowBattery] = useState(true);
+  const [showColor, setShowColor] = useState(false);
+  const [showRamStorage, setShowRamStorage] = useState(true);
+  const [showWarranty, setShowWarranty] = useState(false);
+  const [imeiDisplayMode, setImeiDisplayMode] = useState<ImeiDisplayMode>('full');
+  const [labelCopies, setLabelCopies] = useState(1);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('mobicart_label_shop_name', labelShopName);
+    } catch {
+      // ignore storage errors
+    }
+  }, [labelShopName]);
 
   // Close drawer on Escape
   useEffect(() => {
@@ -276,19 +300,20 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
     };
   }, [allDbDevices]);
 
-  // Pending incoming units count for the Branch Transfers tab badge (matches Receive Stock card badge)
+  // Pending incoming units count for the Branch Transfers tab badge (matches Receive Stock specific branch)
   const pendingIncomingUnitsCount = useMemo(() => {
+    const targetBranchId =
+      selectedBranchId && selectedBranchId !== 'ALL' && branches.some((b) => b.id === selectedBranchId)
+        ? selectedBranchId
+        : branches[0]?.id || '';
+    if (!targetBranchId) return 0;
     const devMap = new Map<string, PhoneDevice>();
     allDbDevices.forEach((d) => devMap.set(d.id, d));
     const batches = groupStockTransfersToBatches(stockTransfers, devMap, branchName);
     return batches
-      .filter(
-        (b) =>
-          b.status === 'in_transit' &&
-          (!selectedBranchId || selectedBranchId === 'ALL' || b.toBranchId === selectedBranchId)
-      )
+      .filter((b) => b.status === 'in_transit' && b.toBranchId === targetBranchId)
       .reduce((sum, b) => sum + b.pendingCount, 0);
-  }, [stockTransfers, allDbDevices, branchName, selectedBranchId]);
+  }, [stockTransfers, allDbDevices, branchName, selectedBranchId, branches]);
 
   // Live counts scoped to selected location (status tabs vs overlapping channel filters)
   const counts = useMemo(() => {
@@ -862,31 +887,33 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
         />
       )}
 
-      {/* Minimal Header */}
+      {/* Minimal Header (hide Stock Overview export buttons on Label Studio) */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Stock &amp; Labels</h1>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() =>
-              exportStockStandardCsv(
-                selectedDevices.length > 0 ? selectedDevices : filteredDevices,
-                undefined,
-                branchName
-              )
-            }
-            className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
-          >
-            <Download className="h-3.5 w-3.5" /> CSV
-          </button>
-          <button
-            type="button"
-            onClick={() => exportReadyStockXlsx(selectedDevices.length > 0 ? selectedDevices : filteredDevices)}
-            className="flex items-center gap-1.5 rounded-xl bg-[#134E35] px-3.5 py-2 text-xs font-medium text-white transition hover:bg-[#0e3c29]"
-          >
-            <FileSpreadsheet className="h-3.5 w-3.5" /> Excel
-          </button>
-        </div>
+        {mainTab !== 'labels' && (
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                exportStockStandardCsv(
+                  selectedDevices.length > 0 ? selectedDevices : filteredDevices,
+                  undefined,
+                  branchName
+                )
+              }
+              className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
+            >
+              <Download className="h-3.5 w-3.5" /> CSV
+            </button>
+            <button
+              type="button"
+              onClick={() => exportReadyStockXlsx(selectedDevices.length > 0 ? selectedDevices : filteredDevices)}
+              className="flex items-center gap-1.5 rounded-xl bg-[#134E35] px-3.5 py-2 text-xs font-medium text-white transition hover:bg-[#0e3c29]"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5" /> Excel
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Three Main Tabs + Primary + New Transfer Button */}
@@ -926,7 +953,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
           </button>
         </div>
 
-        {mainTab !== 'transfers' && (
+        {mainTab === 'overview' && (
           <button
             type="button"
             onClick={() => {
@@ -947,6 +974,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
           branches={branches}
           selectedBranchId={selectedBranchId}
           isSeller={isSeller}
+          isAdmin={isAdmin}
           branchName={branchName}
           focusSendTick={focusSendTick}
           dispatchBatchTransfer={dispatchBatchTransfer}
@@ -1336,223 +1364,487 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
           )}
         </div>
       ) : (
-        /* 7. LABEL STUDIO (50 × 25 mm & 38 × 25 mm Thermal Sticker Designer) */
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
-          {/* Controls & Device Picker */}
-          <div className="space-y-4 rounded-2xl bg-white p-5 shadow-sm lg:col-span-1">
-            <h2 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
-              <Tag className="h-4 w-4 text-[#134E35]" /> Label Designer
-            </h2>
+        /* LABEL STUDIO (50 × 25 mm & 38 × 25 mm Thermal Sticker Designer) */
+        (() => {
+          const safeCopies = Math.max(1, Math.min(50, Math.round(labelCopies || 1)));
+          const totalLabelCount = selectedLabelDevices.length * safeCopies;
+          const sizeLabel = labelSize === '38x25' ? '38×25 mm' : '50×25 mm';
+          const printButtonText =
+            totalLabelCount === 1
+              ? `Print 1 Label (${sizeLabel})`
+              : `Print ${totalLabelCount} Labels (${sizeLabel})`;
 
-            {/* Sticker Size Selector */}
-            <div className="space-y-1.5">
-              <p className="text-xs font-bold text-slate-700">Label Size</p>
-              <div className="grid grid-cols-2 gap-2">
-                {(
-                  [
-                    { key: '50x25', label: '50 × 25 mm', desc: 'Standard thermal' },
-                    { key: '38x25', label: '38 × 25 mm', desc: 'Compact sticker' }
-                  ] as const
-                ).map((s) => (
-                  <button
-                    key={s.key}
-                    type="button"
-                    onClick={() => setLabelSize(s.key)}
-                    className={`rounded-xl border px-3 py-2 text-left text-xs transition ${
-                      labelSize === s.key
-                        ? 'border-[#134E35] bg-emerald-50 text-[#134E35]'
-                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                    }`}
-                  >
-                    <p className="font-extrabold">{s.label}</p>
-                    <p className="text-[10px] opacity-75">{s.desc}</p>
-                  </button>
-                ))}
-              </div>
-            </div>
+          const triggerPrintLabels = () => {
+            if (selectedLabelDevices.length === 0) return;
+            printThermalStickerLabels(selectedLabelDevices, {
+              size: labelSize,
+              shopName: labelShopName,
+              showShopName,
+              showModel,
+              showGrade,
+              showPrice,
+              showBarcode,
+              showBattery,
+              showColor,
+              showRamStorage,
+              showWarranty,
+              imeiDisplayMode,
+              copiesPerDevice: safeCopies
+            });
+          };
 
-            {/* Print on Sticker Checkboxes */}
-            <div className="space-y-2 border-t pt-3 text-xs">
-              <p className="font-bold text-slate-700">Print on Sticker</p>
-              <label className="flex cursor-pointer items-center gap-2 font-semibold">
-                <input type="checkbox" checked={showShopName} onChange={(e) => setShowShopName(e.target.checked)} className="h-4 w-4 accent-[#134E35]" />
-                Shop name
-              </label>
-              {showShopName && (
-                <input
-                  value={labelShopName}
-                  onChange={(e) => setLabelShopName(e.target.value)}
-                  placeholder="M K COMMUNICATION"
-                  className="w-full rounded-xl border px-3 py-1.5 text-xs font-bold uppercase"
-                />
-              )}
-              <label className="flex cursor-pointer items-center gap-2 font-semibold">
-                <input type="checkbox" checked={showModel} onChange={(e) => setShowModel(e.target.checked)} className="h-4 w-4 accent-[#134E35]" />
-                Model
-              </label>
-              <label className="flex cursor-pointer items-center gap-2 font-semibold">
-                <input type="checkbox" checked={showGrade} onChange={(e) => setShowGrade(e.target.checked)} className="h-4 w-4 accent-[#134E35]" />
-                Grade
-              </label>
-              <label className="flex cursor-pointer items-center gap-2 font-semibold">
-                <input type="checkbox" checked={showPrice} onChange={(e) => setShowPrice(e.target.checked)} className="h-4 w-4 accent-[#134E35]" />
-                Selling Price
-              </label>
-              <label className="flex cursor-pointer items-center gap-2 font-semibold">
-                <input type="checkbox" checked={showBarcode} onChange={(e) => setShowBarcode(e.target.checked)} className="h-4 w-4 accent-[#134E35]" />
-                Barcode
-              </label>
-              <label className="flex cursor-pointer items-center gap-2 font-semibold">
-                <input type="checkbox" checked={showBattery} onChange={(e) => setShowBattery(e.target.checked)} className="h-4 w-4 accent-[#134E35]" />
-                Battery %
-              </label>
-            </div>
+          const handleLabelScan = (rawCode: string) => {
+            const code = rawCode.replace(/\D/g, '').trim();
+            if (!code) return;
+            const match = allDbDevices.find((d) => {
+              const i1 = String(d.imei || d.IMEI1 || '').replace(/\D/g, '');
+              const i2 = String(d.imei2 || d.IMEI2 || '').replace(/\D/g, '');
+              return i1 === code || i2 === code || (code.length >= 5 && (i1.endsWith(code) || i2.endsWith(code)));
+            });
+            if (match) {
+              setLabelSelectedIds((prev) => ({ ...prev, [match.id]: true }));
+              showToast(`Added ${formatBrandModelLabel(match.brand || match.Brand, match.model || match.Model)} to print list`);
+              setLabelSearch('');
+            } else {
+              setLabelSearch(code);
+              showToast(`No device found matching IMEI "${code}"`);
+            }
+          };
 
-            <button
-              type="button"
-              onClick={() => {
-                if (selectedLabelDevices.length === 0) {
-                  showToast('Select at least 1 device to print labels.');
-                  return;
-                }
-                printThermalStickerLabels(selectedLabelDevices, {
-                  size: labelSize,
-                  shopName: labelShopName,
-                  showShopName,
-                  showModel,
-                  showGrade,
-                  showPrice,
-                  showBarcode,
-                  showBattery
-                });
-              }}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#134E35] py-3 text-xs font-extrabold text-white hover:bg-[#0e3c29]"
-            >
-              <Printer className="h-4 w-4" /> Print {selectedLabelDevices.length} Label(s) ({labelSize === '38x25' ? '38×25 mm' : '50×25 mm'})
-            </button>
+          const renderStickerCard = (
+            d: {
+              key: string;
+              brand?: string;
+              model?: string;
+              ram?: string;
+              storage?: string;
+              color?: string;
+              grade?: string;
+              batteryHealthPercent?: number | null;
+              companyWarranty?: string;
+              targetSellPrice?: number;
+              imei?: string;
+            },
+            isSample = false
+          ) => {
+            const fullImei = String(d.imei || '').replace(/\s+/g, '');
+            const baseTitle = formatBrandModelLabel(d.brand, d.model);
+            const specParts: string[] = [];
+            if (showRamStorage) {
+              const mem = [formatMemorySize(d.ram), formatMemorySize(d.storage)].filter(Boolean).join('/');
+              if (mem) specParts.push(mem);
+            }
+            if (showColor && d.color) specParts.push(d.color.trim());
+            const modelLine = [baseTitle, ...specParts].filter(Boolean).join(' · ');
 
-            {/* Device Picker */}
-            <div className="space-y-2 border-t pt-3">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-bold text-slate-700">Select Devices</span>
-                <div className="flex gap-2 font-bold">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setLabelSelectedIds(Object.fromEntries(labelCandidateDevices.map((d) => [d.id, true])))
-                    }
-                    className="text-[#134E35] hover:underline"
-                  >
-                    All
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setLabelSelectedIds({})}
-                    className="text-slate-500 hover:underline"
-                  >
-                    Clear
-                  </button>
-                </div>
-              </div>
-              <input
-                value={labelSearch}
-                onChange={(e) => setLabelSearch(e.target.value)}
-                placeholder="Search model or IMEI..."
-                className="w-full rounded-xl border px-3 py-1.5 text-xs"
-              />
-              <div className="max-h-72 space-y-1.5 overflow-y-auto pr-1">
-                {labelCandidateDevices.map((d) => (
-                  <label
-                    key={d.id}
-                    className={`flex cursor-pointer items-center gap-2 rounded-xl border p-2 text-xs ${
-                      labelSelectedIds[d.id] ? 'border-[#134E35] bg-emerald-50/60' : 'border-slate-200 hover:bg-slate-50'
-                    }`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={Boolean(labelSelectedIds[d.id])}
-                      onChange={(e) => setLabelSelectedIds((prev) => ({ ...prev, [d.id]: e.target.checked }))}
-                      className="h-4 w-4 accent-[#134E35]"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate font-bold text-slate-900">
-                        {normalizeBrandCase(d.brand || d.Brand)} {formatCleanModelName(d.brand || d.Brand, d.model || d.Model)}
-                      </p>
-                      <p className="font-mono text-[10px] text-slate-500">{d.imei}</p>
-                    </div>
-                    <span className="shrink-0 font-bold text-[#134E35]">{formatCurrency(d.targetSellPrice)}</span>
-                  </label>
-                ))}
-              </div>
-            </div>
-          </div>
+            const metaParts = [
+              showGrade && d.grade ? d.grade : '',
+              showBattery && d.batteryHealthPercent != null ? `Bat ${d.batteryHealthPercent}%` : '',
+              showWarranty && d.companyWarranty ? d.companyWarranty.trim() : ''
+            ].filter(Boolean);
 
-          {/* Live Thermal Sticker Preview */}
-          <div className="space-y-4 rounded-2xl bg-white p-5 shadow-sm lg:col-span-2">
-            <div className="flex items-center justify-between border-b pb-2.5">
-              <h2 className="text-sm font-extrabold text-slate-900">
-                Live Sticker Preview ({labelSize === '38x25' ? '38 × 25 mm' : '50 × 25 mm'})
-              </h2>
-              <span className="text-xs font-semibold text-slate-500">
-                {selectedLabelDevices.length} selected
-              </span>
-            </div>
-
-            {selectedLabelDevices.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 p-10 text-center text-xs text-slate-500">
-                Select one or more devices on the left (or click the label icon on any row in Stock Overview) to preview thermal stickers.
-              </div>
-            ) : (
-              <div className="flex flex-wrap gap-4">
-                {selectedLabelDevices.map((d) => (
-                  <div
-                    key={d.id}
-                    style={{ width: labelPreviewWidthPx, height: labelPreviewHeightPx }}
-                    className="flex flex-col justify-between overflow-hidden rounded-lg border-2 border-slate-800 bg-white px-2.5 py-2 shadow-sm"
-                  >
-                    {showShopName && (
-                      <p className="truncate text-center text-[10px] font-black uppercase tracking-wider text-slate-900">
-                        {labelShopName || 'M K COMMUNICATION'}
-                      </p>
-                    )}
-                    {showModel && (
-                      <p className="truncate text-center text-[11px] font-bold text-slate-900">
-                        {normalizeBrandCase(d.brand || d.Brand)} {formatCleanModelName(d.brand || d.Brand, d.model || d.Model)}{d.storage ? ` ${d.storage}` : ''}
-                      </p>
-                    )}
-                    {(showGrade || showBattery || showPrice) && (
-                      <div className="flex items-center justify-between gap-1 text-[10px]">
-                        <span className="truncate font-bold text-slate-700">
-                          {[
-                            showGrade && d.grade ? d.grade : '',
-                            showBattery && d.batteryHealthPercent != null ? `Bat ${d.batteryHealthPercent}%` : ''
-                          ]
-                            .filter(Boolean)
-                            .join(' • ')}
-                        </span>
-                        {showPrice && (
-                          <span className="shrink-0 text-[12px] font-black text-slate-950">
-                            {formatCurrency(d.targetSellPrice)}
-                          </span>
-                        )}
-                      </div>
-                    )}
-                    {showBarcode && d.imei && (
-                      <div className="flex justify-center overflow-hidden">
-                        <BarcodeSvg
-                          value={d.imei}
-                          width={labelSize === '38x25' ? 1.05 : 1.3}
-                          height={labelSize === '38x25' ? 30 : 34}
-                          fontSize={labelSize === '38x25' ? 8 : 9}
-                        />
-                      </div>
+            return (
+              <div
+                key={d.key}
+                style={{ width: labelPreviewWidthPx, height: labelPreviewHeightPx }}
+                className={`flex flex-col justify-between overflow-hidden rounded-lg border-2 bg-white px-2.5 py-2 shadow-sm ${
+                  isSample ? 'border-dashed border-slate-400' : 'border-slate-800'
+                }`}
+              >
+                {showShopName && (
+                  <p className="truncate text-center text-[10px] font-black uppercase tracking-wider text-slate-900">
+                    {labelShopName || 'M K COMMUNICATION'}
+                  </p>
+                )}
+                {showModel && (
+                  <p className="truncate text-center text-[11px] font-bold text-slate-900">
+                    {modelLine}
+                  </p>
+                )}
+                {(metaParts.length > 0 || showPrice) && (
+                  <div className="flex items-center justify-between gap-1.5 text-[10px]">
+                    <span className="truncate font-bold text-slate-700">
+                      {metaParts.join(' • ')}
+                    </span>
+                    {showPrice && (
+                      <span className="shrink-0 text-[12px] font-black text-slate-950">
+                        {formatCurrency(d.targetSellPrice || 0)}
+                      </span>
                     )}
                   </div>
-                ))}
+                )}
+                {showBarcode && fullImei && (
+                  <div className="flex flex-col items-center overflow-hidden pt-0.5">
+                    <BarcodeSvg
+                      value={fullImei}
+                      width={labelSize === '38x25' ? 1.05 : 1.3}
+                      height={labelSize === '38x25' ? 24 : 28}
+                      displayValue={false}
+                    />
+                    <p className="mt-0.5 font-mono text-[9.5px] leading-none tracking-[0.06em] text-slate-700">
+                      {imeiDisplayMode === 'last5' ? (
+                        <>
+                          <span className="text-slate-400">••••• </span>
+                          <span className="font-black text-slate-950">{fullImei.slice(-5)}</span>
+                        </>
+                      ) : (
+                        <>
+                          <span className="font-medium text-slate-600">{fullImei.slice(0, -5)}</span>
+                          <span className="font-black text-slate-950">{fullImei.slice(-5)}</span>
+                        </>
+                      )}
+                    </p>
+                  </div>
+                )}
               </div>
-            )}
-          </div>
-        </div>
+            );
+          };
+
+          return (
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+              {labelScannerOpen && (
+                <BarcodeScannerModal
+                  title="Scan IMEI to Add to Label List"
+                  onDetected={(code) => handleLabelScan(code)}
+                  onClose={() => setLabelScannerOpen(false)}
+                />
+              )}
+
+              {/* Controls & Device Picker */}
+              <div className="space-y-4 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm lg:col-span-1">
+                <h2 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
+                  <Tag className="h-4 w-4 text-[#134E35]" /> Label Designer
+                </h2>
+
+                {/* Sticker Size Selector */}
+                <div className="space-y-1.5">
+                  <p className="text-xs font-bold text-slate-700">Label Size</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    {(
+                      [
+                        { key: '50x25', label: '50 × 25 mm', desc: 'Standard thermal' },
+                        { key: '38x25', label: '38 × 25 mm', desc: 'Compact sticker' }
+                      ] as const
+                    ).map((s) => (
+                      <button
+                        key={s.key}
+                        type="button"
+                        onClick={() => setLabelSize(s.key)}
+                        className={`min-h-0 rounded-xl border px-3 py-2 text-left text-xs transition ${
+                          labelSize === s.key
+                            ? 'border-[#134E35] bg-emerald-50 text-[#134E35]'
+                            : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        <p className="font-extrabold">{s.label}</p>
+                        <p className="text-[10px] opacity-75">{s.desc}</p>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Shop Name Input (persisted in localStorage) */}
+                <div className="space-y-2 border-t border-slate-100 pt-3 text-xs">
+                  <p className="font-bold text-slate-700">Print on Sticker</p>
+                  <label className="flex cursor-pointer items-center gap-2 font-semibold text-slate-800">
+                    <input
+                      type="checkbox"
+                      checked={showShopName}
+                      onChange={(e) => setShowShopName(e.target.checked)}
+                      className="h-4 w-4 accent-[#134E35]"
+                    />
+                    Shop name
+                  </label>
+                  {showShopName && (
+                    <input
+                      type="text"
+                      value={labelShopName}
+                      onChange={(e) => setLabelShopName(e.target.value)}
+                      placeholder="M K COMMUNICATION"
+                      className="w-full rounded-xl border border-slate-300 bg-slate-50/70 px-3 py-2 text-xs font-bold uppercase tracking-wide text-slate-900 placeholder:text-slate-400 focus:border-[#134E35] focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+                    />
+                  )}
+
+                  <div className="grid grid-cols-2 gap-x-3 gap-y-2 pt-1">
+                    <label className="flex cursor-pointer items-center gap-2 font-medium text-slate-700">
+                      <input type="checkbox" checked={showModel} onChange={(e) => setShowModel(e.target.checked)} className="h-4 w-4 accent-[#134E35]" />
+                      Model
+                    </label>
+                    <label className="flex cursor-pointer items-center gap-2 font-medium text-slate-700">
+                      <input type="checkbox" checked={showRamStorage} onChange={(e) => setShowRamStorage(e.target.checked)} className="h-4 w-4 accent-[#134E35]" />
+                      RAM / Storage
+                    </label>
+                    <label className="flex cursor-pointer items-center gap-2 font-medium text-slate-700">
+                      <input type="checkbox" checked={showColor} onChange={(e) => setShowColor(e.target.checked)} className="h-4 w-4 accent-[#134E35]" />
+                      Color
+                    </label>
+                    <label className="flex cursor-pointer items-center gap-2 font-medium text-slate-700">
+                      <input type="checkbox" checked={showGrade} onChange={(e) => setShowGrade(e.target.checked)} className="h-4 w-4 accent-[#134E35]" />
+                      Grade
+                    </label>
+                    <label className="flex cursor-pointer items-center gap-2 font-medium text-slate-700">
+                      <input type="checkbox" checked={showPrice} onChange={(e) => setShowPrice(e.target.checked)} className="h-4 w-4 accent-[#134E35]" />
+                      Selling Price
+                    </label>
+                    <label className="flex cursor-pointer items-center gap-2 font-medium text-slate-700">
+                      <input type="checkbox" checked={showBattery} onChange={(e) => setShowBattery(e.target.checked)} className="h-4 w-4 accent-[#134E35]" />
+                      Battery %
+                    </label>
+                    <label className="flex cursor-pointer items-center gap-2 font-medium text-slate-700">
+                      <input type="checkbox" checked={showWarranty} onChange={(e) => setShowWarranty(e.target.checked)} className="h-4 w-4 accent-[#134E35]" />
+                      Warranty
+                    </label>
+                    <label className="flex cursor-pointer items-center gap-2 font-medium text-slate-700">
+                      <input type="checkbox" checked={showBarcode} onChange={(e) => setShowBarcode(e.target.checked)} className="h-4 w-4 accent-[#134E35]" />
+                      Barcode
+                    </label>
+                  </div>
+
+                  {showBarcode && (
+                    <div className="pt-1.5">
+                      <p className="mb-1.5 text-[11px] font-semibold text-slate-500">IMEI Format Below Barcode</p>
+                      <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1">
+                        <button
+                          type="button"
+                          onClick={() => setImeiDisplayMode('full')}
+                          className={`min-h-0 rounded-lg py-1.5 text-[11px] font-semibold transition ${
+                            imeiDisplayMode === 'full' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'
+                          }`}
+                        >
+                          IMEI (full)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setImeiDisplayMode('last5')}
+                          className={`min-h-0 rounded-lg py-1.5 text-[11px] font-semibold transition ${
+                            imeiDisplayMode === 'last5' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'
+                          }`}
+                        >
+                          IMEI (last 5)
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Copies per Device Selector */}
+                <div className="space-y-2 border-t border-slate-100 pt-3">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-bold text-slate-700">Copies per device</p>
+                    <span className="text-[11px] text-slate-400">Box + device back</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <div className="grid flex-1 grid-cols-4 gap-1 rounded-xl bg-slate-100 p-1">
+                      {[1, 2, 3, 4].map((n) => (
+                        <button
+                          key={n}
+                          type="button"
+                          onClick={() => setLabelCopies(n)}
+                          className={`min-h-0 rounded-lg py-1.5 text-xs font-bold tabular-nums transition ${
+                            safeCopies === n
+                              ? 'bg-[#134E35] text-white shadow-sm'
+                              : 'text-slate-600 hover:bg-white/70 hover:text-slate-900'
+                          }`}
+                        >
+                          {n}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="inline-flex shrink-0 items-center overflow-hidden rounded-xl border border-slate-200 bg-white">
+                      <button
+                        type="button"
+                        aria-label="Decrease copies"
+                        onClick={() => setLabelCopies((c) => Math.max(1, c - 1))}
+                        className="flex h-8 w-7 min-h-0 items-center justify-center text-slate-600 hover:bg-slate-50"
+                      >
+                        <Minus className="h-3 w-3" />
+                      </button>
+                      <input
+                        type="number"
+                        min={1}
+                        max={50}
+                        aria-label="Custom copies per device"
+                        value={safeCopies}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          if (!Number.isNaN(v)) setLabelCopies(Math.max(1, Math.min(50, Math.round(v))));
+                        }}
+                        className="h-8 w-9 border-x border-slate-200 bg-white text-center text-xs font-bold text-slate-900 tabular-nums focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        aria-label="Increase copies"
+                        onClick={() => setLabelCopies((c) => Math.min(50, c + 1))}
+                        className="flex h-8 w-7 min-h-0 items-center justify-center text-slate-600 hover:bg-slate-50"
+                      >
+                        <Plus className="h-3 w-3" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Primary Print Button */}
+                <button
+                  type="button"
+                  disabled={selectedLabelDevices.length === 0}
+                  onClick={triggerPrintLabels}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#134E35] py-3 text-xs font-extrabold text-white transition hover:bg-[#0e3c29] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 disabled:hover:bg-slate-200"
+                >
+                  <Printer className="h-4 w-4" />
+                  {printButtonText}
+                </button>
+
+                {/* Device Picker */}
+                <div className="space-y-2 border-t border-slate-100 pt-3">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-slate-700">Select Devices</span>
+                    <div className="flex gap-2 font-bold">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setLabelSelectedIds(Object.fromEntries(labelCandidateDevices.map((d) => [d.id, true])))
+                        }
+                        className="min-h-0 text-[#134E35] hover:underline"
+                      >
+                        All
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setLabelSelectedIds({})}
+                        className="min-h-0 text-slate-500 hover:underline"
+                      >
+                        Clear
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Search + Barcode Scan button */}
+                  <div className="flex items-stretch overflow-hidden rounded-xl border border-slate-200 bg-white focus-within:border-[#134E35] focus-within:ring-1 focus-within:ring-[#134E35]">
+                    <input
+                      value={labelSearch}
+                      onChange={(e) => setLabelSearch(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && labelSearch.trim()) {
+                          e.preventDefault();
+                          handleLabelScan(labelSearch);
+                        }
+                      }}
+                      placeholder="Search model or IMEI..."
+                      className="min-w-0 flex-1 bg-transparent px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setLabelScannerOpen(true)}
+                      title="Scan IMEI barcode"
+                      aria-label="Scan IMEI barcode"
+                      className="flex min-h-0 shrink-0 items-center gap-1 border-l border-slate-200 px-2.5 text-xs font-semibold text-[#134E35] hover:bg-emerald-50"
+                    >
+                      <QrCode className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+
+                  <div className="max-h-72 space-y-1.5 overflow-y-auto pr-1">
+                    {labelCandidateDevices.map((d) => (
+                      <label
+                        key={d.id}
+                        className={`flex cursor-pointer items-center gap-2 rounded-xl border p-2 text-xs transition ${
+                          labelSelectedIds[d.id] ? 'border-[#134E35] bg-emerald-50/60' : 'border-slate-200 hover:bg-slate-50'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={Boolean(labelSelectedIds[d.id])}
+                          onChange={(e) => setLabelSelectedIds((prev) => ({ ...prev, [d.id]: e.target.checked }))}
+                          className="h-4 w-4 accent-[#134E35]"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate font-bold text-slate-900">
+                            {formatBrandModelLabel(d.brand || d.Brand, d.model || d.Model)}
+                          </p>
+                          <p className="font-mono text-[10px] text-slate-500">{d.imei || d.IMEI1}</p>
+                        </div>
+                        <span className="shrink-0 font-bold text-[#134E35]">{formatCurrency(d.targetSellPrice)}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Live Thermal Sticker Preview */}
+              <div className="space-y-4 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm lg:col-span-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                  <h2 className="text-sm font-extrabold text-slate-900">
+                    Live Sticker Preview ({labelSize === '38x25' ? '38 × 25 mm' : '50 × 25 mm'})
+                  </h2>
+                  <div className="flex items-center gap-2">
+                    {safeCopies > 1 && (
+                      <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-[#134E35] ring-1 ring-inset ring-emerald-200/80 tabular-nums">
+                        ×{safeCopies} copies
+                      </span>
+                    )}
+                    <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600 tabular-nums">
+                      {selectedLabelDevices.length} selected
+                    </span>
+                    <button
+                      type="button"
+                      disabled={selectedLabelDevices.length === 0}
+                      onClick={triggerPrintLabels}
+                      className="inline-flex min-h-0 items-center gap-1.5 rounded-lg bg-[#134E35] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#0e3c29] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 disabled:hover:bg-slate-200"
+                    >
+                      <Printer className="h-3.5 w-3.5" /> Print Selected
+                    </button>
+                  </div>
+                </div>
+
+                {selectedLabelDevices.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 p-10">
+                    <span className="rounded-full bg-white px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-500 ring-1 ring-slate-200">
+                      Sample Preview
+                    </span>
+                    {renderStickerCard(
+                      {
+                        key: 'sample-preview-sticker',
+                        brand: 'Apple',
+                        model: 'iPhone 15',
+                        ram: '8 GB',
+                        storage: '128 GB',
+                        color: 'Black',
+                        grade: 'Grade A',
+                        batteryHealthPercent: 94,
+                        companyWarranty: '6M Warranty',
+                        targetSellPrice: 48500,
+                        imei: '356789110001234'
+                      },
+                      true
+                    )}
+                    <p className="max-w-sm text-center text-xs text-slate-500">
+                      Toggle options on the left to test your layout, then select or scan devices to print.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap gap-4">
+                    {selectedLabelDevices.map((d) =>
+                      renderStickerCard({
+                        key: d.id,
+                        brand: d.brand || d.Brand,
+                        model: d.model || d.Model,
+                        ram: d.ram || d.RAM,
+                        storage: d.storage || d.Storage,
+                        color: d.color || d.Color,
+                        grade: d.grade || d.Grade,
+                        batteryHealthPercent: d.batteryHealthPercent,
+                        companyWarranty: d.companyWarranty || d.CompanyWarranty,
+                        targetSellPrice: d.targetSellPrice,
+                        imei: d.imei || d.IMEI1
+                      })
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })()
       )}
 
       {/* Centered Smooth Device Details Modal */}

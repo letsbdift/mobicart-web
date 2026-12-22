@@ -12,8 +12,10 @@ import {
 } from '../types/models';
 import { formatCurrency, formatDateTime } from '../services/gstAndMath';
 import { formatStockStatusLabel, parseStockStatusInput } from '../data/standardStockSchema';
+import { formatBrandModelLabel, formatMemorySize } from '../utils/stockDisplay';
 
 export type LabelSizeKey = '50x25' | '38x25';
+export type ImeiDisplayMode = 'full' | 'last5';
 
 export interface LabelStickerConfig {
   size: LabelSizeKey;
@@ -24,11 +26,18 @@ export interface LabelStickerConfig {
   showPrice: boolean;
   showBarcode: boolean;
   showBattery: boolean;
+  showColor?: boolean;
+  showRamStorage?: boolean;
+  showWarranty?: boolean;
+  imeiDisplayMode?: ImeiDisplayMode;
+  copiesPerDevice?: number;
 }
 
 export function printThermalStickerLabels(devices: PhoneDevice[], config: LabelStickerConfig) {
   const [wMm, hMm] = config.size === '38x25' ? [38, 25] : [50, 25];
   const isSmall = config.size === '38x25';
+  const copies = Math.max(1, Math.min(50, Math.round(config.copiesPerDevice || 1)));
+  const imeiMode: ImeiDisplayMode = config.imeiDisplayMode === 'last5' ? 'last5' : 'full';
   const esc = (s: unknown) =>
     String(s ?? '')
       .replace(/&/g, '&amp;')
@@ -37,33 +46,54 @@ export function printThermalStickerLabels(devices: PhoneDevice[], config: LabelS
       .replace(/"/g, '&quot;');
 
   const stickersHtml = devices
-    .map((d) => {
+    .flatMap((d) => {
+      const fullImei = String(d.imei || d.IMEI1 || '').replace(/\s+/g, '');
       let barcodeSvg = '';
-      if (config.showBarcode && d.imei) {
+      if (config.showBarcode && fullImei) {
         try {
           const svgEl = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-          JsBarcode(svgEl, d.imei, {
+          JsBarcode(svgEl, fullImei, {
             format: 'CODE128',
             width: isSmall ? 1 : 1.25,
-            height: isSmall ? 24 : 28,
-            displayValue: true,
-            fontSize: isSmall ? 7 : 8.5,
+            height: isSmall ? 20 : 23,
+            displayValue: false,
             margin: 0
           });
           barcodeSvg = svgEl.outerHTML;
         } catch {
-          barcodeSvg = `<div style="font-family:monospace;font-size:7pt;text-align:center;">${esc(d.imei)}</div>`;
+          barcodeSvg = '';
         }
       }
 
-      const modelText = `${d.brand} ${d.model}${d.storage ? ` ${d.storage}` : ''}`.trim();
+      const imeiHtml = fullImei
+        ? imeiMode === 'last5'
+          ? `<span class="imei-lead">•••••</span><span class="imei-tail">${esc(fullImei.slice(-5))}</span>`
+          : `<span class="imei-lead">${esc(fullImei.slice(0, -5))}</span><span class="imei-tail">${esc(fullImei.slice(-5))}</span>`
+        : '';
+
+      const baseTitle = formatBrandModelLabel(d.brand || d.Brand, d.model || d.Model);
+      const specParts: string[] = [];
+      if (config.showRamStorage) {
+        const mem = [formatMemorySize(d.ram || d.RAM), formatMemorySize(d.storage || d.Storage)]
+          .filter(Boolean)
+          .join('/');
+        if (mem) specParts.push(mem);
+      }
+      if (config.showColor && (d.color || d.Color)) {
+        specParts.push(String(d.color || d.Color).trim());
+      }
+      const modelText = [baseTitle, ...specParts].filter(Boolean).join(' · ');
+
       const metaParts: string[] = [];
-      if (config.showGrade && d.grade) metaParts.push(esc(d.grade));
+      if (config.showGrade && (d.grade || d.Grade)) metaParts.push(esc(d.grade || d.Grade));
       if (config.showBattery && d.batteryHealthPercent != null) {
         metaParts.push(`Bat ${esc(d.batteryHealthPercent)}%`);
       }
+      if (config.showWarranty && (d.companyWarranty || d.CompanyWarranty)) {
+        metaParts.push(esc(String(d.companyWarranty || d.CompanyWarranty).trim()));
+      }
 
-      return `<div class="sticker">
+      const singleHtml = `<div class="sticker">
         ${config.showShopName ? `<div class="shop">${esc(config.shopName || 'M K COMMUNICATION')}</div>` : ''}
         ${config.showModel ? `<div class="model">${esc(modelText)}</div>` : ''}
         ${metaParts.length > 0 || config.showPrice ? `<div class="row">
@@ -71,7 +101,10 @@ export function printThermalStickerLabels(devices: PhoneDevice[], config: LabelS
           ${config.showPrice ? `<span class="price">${esc(formatCurrency(d.targetSellPrice || 0))}</span>` : ''}
         </div>` : ''}
         ${barcodeSvg ? `<div class="barcode">${barcodeSvg}</div>` : ''}
+        ${config.showBarcode && imeiHtml ? `<div class="imei">${imeiHtml}</div>` : ''}
       </div>`;
+
+      return Array.from({ length: copies }, () => singleHtml);
     })
     .join('\n');
 
@@ -87,7 +120,7 @@ export function printThermalStickerLabels(devices: PhoneDevice[], config: LabelS
     .sticker {
       width: ${wMm}mm;
       height: ${hMm}mm;
-      padding: ${isSmall ? '1.2mm 1.5mm' : '1.4mm 2mm'};
+      padding: ${isSmall ? '1.1mm 1.4mm' : '1.3mm 2mm'};
       display: flex;
       flex-direction: column;
       justify-content: space-between;
@@ -96,13 +129,16 @@ export function printThermalStickerLabels(devices: PhoneDevice[], config: LabelS
       break-after: page;
     }
     .sticker:last-child { page-break-after: auto; break-after: auto; }
-    .shop { font-size: ${isSmall ? '5.5pt' : '6.5pt'}; font-weight: 800; text-align: center; letter-spacing: 0.3px; text-transform: uppercase; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .model { font-size: ${isSmall ? '6pt' : '7pt'}; font-weight: 700; text-align: center; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .shop { font-size: ${isSmall ? '5pt' : '6pt'}; font-weight: 800; text-align: center; letter-spacing: 0.35px; text-transform: uppercase; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .model { font-size: ${isSmall ? '5.5pt' : '6.5pt'}; font-weight: 700; text-align: center; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .row { display: flex; justify-content: space-between; align-items: center; gap: 2px; line-height: 1.1; }
-    .meta { font-size: ${isSmall ? '5pt' : '6pt'}; font-weight: 700; white-space: nowrap; }
-    .price { font-size: ${isSmall ? '6.5pt' : '7.5pt'}; font-weight: 900; white-space: nowrap; }
+    .meta { font-size: ${isSmall ? '4.8pt' : '5.5pt'}; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .price { font-size: ${isSmall ? '6.2pt' : '7.2pt'}; font-weight: 900; white-space: nowrap; }
     .barcode { display: flex; justify-content: center; align-items: center; width: 100%; overflow: hidden; }
     .barcode svg { max-width: 100%; height: auto; display: block; }
+    .imei { font-family: "Courier New", Courier, monospace; font-size: ${isSmall ? '5.4pt' : '6.4pt'}; text-align: center; letter-spacing: 0.35px; line-height: 1.1; margin-top: 0.3mm; }
+    .imei-lead { font-weight: 500; }
+    .imei-tail { font-weight: 900; letter-spacing: 0.5px; }
   </style>
 </head>
 <body>
