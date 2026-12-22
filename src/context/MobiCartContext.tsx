@@ -946,6 +946,7 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         tx.set(seqRef, { count: nextNum, updatedAt: Date.now() }, { merge: true });
         tx.update(dRef, {
           status: DeviceStatus.SOLD,
+          Status: 'Sold',
           readyToSell: false,
           soldPrice: sellingPrice,
           discount,
@@ -1164,6 +1165,7 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           const tags = Array.from(new Set([...(item.device.inventoryTags || []), 'Dealer Liquidation']));
           tx.update(dRef, {
             status: DeviceStatus.SOLD,
+            Status: 'Sold',
             readyToSell: false,
             soldPrice: item.sellingPrice,
             discount: unitDiscount,

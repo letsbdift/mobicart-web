@@ -551,8 +551,11 @@ export function exportGenericCsv(filename: string, headers: string[], rows: (str
   a.click();
 }
 
-export function shareWhatsAppText(text: string) {
-  const url = `https://wa.me/?text=${encodeURIComponent(text)}`;
+export function shareWhatsAppText(text: string, phone?: string) {
+  const digits = (phone || '').replace(/\D/g, '');
+  const waNumber = digits.length === 10 ? `91${digits}` : digits.length > 10 ? digits : '';
+  const base = waNumber ? `https://wa.me/${waNumber}` : 'https://wa.me/';
+  const url = `${base}?text=${encodeURIComponent(text)}`;
   window.open(url, '_blank', 'noopener,noreferrer');
 }
 

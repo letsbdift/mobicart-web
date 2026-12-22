@@ -55,11 +55,12 @@ export const DeviceGrade = {
 
 export const PaymentMode = {
   CASH: 'Cash',
-  CARD: 'Card',
   UPI: 'UPI',
+  CARD: 'Card',
   SPLIT: 'Split (Cash+UPI)',
-  BANK: 'Bank',
-  DUE: 'Due / Credit'
+  DUE: 'Due / Credit',
+  FINANCE: 'Finance',
+  BANK: 'Bank'
 } as const;
 
 export const PaymentStatus = {

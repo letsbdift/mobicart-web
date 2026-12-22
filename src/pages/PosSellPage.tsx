@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   AlertTriangle,
@@ -10,6 +10,9 @@ import {
   Share2,
   ShieldAlert,
   ShoppingBag,
+  ShoppingCart,
+  Trash2,
+  UserCheck,
   X
 } from 'lucide-react';
 import { useMobiCart } from '../context/MobiCartContext';
@@ -17,6 +20,22 @@ import { DeviceStatus, PaymentMode, PhoneDevice, Transaction } from '../types/mo
 import { computeGstBreakdown, formatCurrency, formatDate } from '../services/gstAndMath';
 import { exportSaleInvoicePdf, printSaleInvoiceDirectly, shareWhatsAppText } from '../services/exporters';
 import { BarcodeScannerModal } from '../components/BarcodeWidgets';
+
+const PAYMENT_TABS: { mode: string; label: string; emoji: string }[] = [
+  { mode: PaymentMode.CASH, label: 'Cash', emoji: '💵' },
+  { mode: PaymentMode.UPI, label: 'UPI', emoji: '📱' },
+  { mode: PaymentMode.CARD, label: 'Card', emoji: '💳' },
+  { mode: PaymentMode.SPLIT, label: 'Split', emoji: '➗' },
+  { mode: PaymentMode.DUE, label: 'Credit', emoji: '📒' },
+  { mode: PaymentMode.FINANCE, label: 'Finance', emoji: '🏦' }
+];
+
+type GstChoice = 'none' | 'normal' | 'margin_scheme';
+
+function normalizePhoneDigits(phone: string): string {
+  const digits = (phone || '').replace(/\D/g, '');
+  return digits.length > 10 ? digits.slice(-10) : digits;
+}
 
 export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' }> = ({
   initialSaleChannel = 'Customer'
@@ -27,18 +46,23 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
     dealers,
     overrideRequests,
     shopConfig,
+    branches,
+    selectedBranchId,
     isSeller,
     isAdmin,
     branchName,
     sellPhonePos,
     sellDealerLotPos,
+    saveDealer,
     requestPriceOverride,
     reviewOverrideRequest,
     showToast
   } = useMobiCart();
 
   const [saleChannel, setSaleChannel] = useState<'Customer' | 'Dealer'>(initialSaleChannel);
-  const isDealerLot = saleChannel === 'Dealer';
+  const isBulkSale = saleChannel === 'Dealer';
+
+  const imeiInputRef = useRef<HTMLInputElement | null>(null);
 
   const sellable = useMemo(
     () => devices.filter((d) => d.status === DeviceStatus.IN_STOCK || d.status === DeviceStatus.RESERVED),
@@ -49,16 +73,10 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
     [rawDevicesForAdmin, devices]
   );
 
-  // Start clean with NO pre-selected mobile
-  const [selectedId, setSelectedId] = useState('');
-  const selectedDevice = useMemo(
-    () => (selectedId ? sellable.find((d) => d.id === selectedId) : undefined),
-    [sellable, selectedId]
-  );
-  const [lotIds, setLotIds] = useState<string[]>([]);
-  const [lotUnitPrices, setLotUnitPrices] = useState<Record<string, string>>({});
-  const [lotSearch, setLotSearch] = useState('');
-
+  // Unified multi-item cart for BOTH Customer and Bulk Sale
+  const [cartIds, setCartIds] = useState<string[]>([]);
+  const [unitPrices, setUnitPrices] = useState<Record<string, string>>({});
+  const [stockSearch, setStockSearch] = useState('');
   const [imeiInput, setImeiInput] = useState('');
   const [soldImeiAlert, setSoldImeiAlert] = useState<{
     imei: string;
@@ -67,29 +85,42 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
     isSold: boolean;
   } | null>(null);
 
-  const selectedLotDevices = useMemo(
-    () => sellable.filter((d) => lotIds.includes(d.id)),
-    [sellable, lotIds]
+  const cartDevices = useMemo(
+    () => cartIds.map((id) => sellable.find((d) => d.id === id)).filter((d): d is PhoneDevice => Boolean(d)),
+    [sellable, cartIds]
   );
-  const defaultLotPrice = (d: PhoneDevice) =>
-    d.wholesalePrice && d.wholesalePrice > 0 ? d.wholesalePrice : d.targetSellPrice || d.minSellingPrice || 0;
-  const lotPriceOf = (d: PhoneDevice) =>
-    lotUnitPrices[d.id] !== undefined ? Number(lotUnitPrices[d.id]) || 0 : defaultLotPrice(d);
 
-  const [customerName, setCustomerName] = useState('');
-  const [customerPhone, setCustomerPhone] = useState('');
-  const [customerGstin, setCustomerGstin] = useState('');
-  const [wholesaleDealerId, setWholesaleDealerId] = useState('');
-  const [sellingPrice, setSellingPrice] = useState('');
+  const defaultPriceFor = (d: PhoneDevice) =>
+    isBulkSale
+      ? d.wholesalePrice && d.wholesalePrice > 0
+        ? d.wholesalePrice
+        : d.targetSellPrice || d.minSellingPrice || 0
+      : d.targetSellPrice && d.targetSellPrice > 0
+        ? d.targetSellPrice
+        : d.minSellingPrice || 0;
+
+  const priceOf = (d: PhoneDevice) =>
+    unitPrices[d.id] !== undefined ? Number(unitPrices[d.id]) || 0 : defaultPriceFor(d);
+
+  // Step 2: Customer / Dealer Details
+  const [partyName, setPartyName] = useState('');
+  const [partyPhone, setPartyPhone] = useState('');
+  const [partyAddress, setPartyAddress] = useState('');
+  const [selectedDealerId, setSelectedDealerId] = useState('');
+  const [recalledDealerName, setRecalledDealerName] = useState('');
+  const [includeGst, setIncludeGst] = useState(false);
+  const [gstin, setGstin] = useState('');
+
+  // Step 3: Checkout / Pricing / GST / Payment
   const [discount, setDiscount] = useState('0');
   const [warrantyDays, setWarrantyDays] = useState(String(shopConfig.defaultWarrantyDays || 7));
-  const [paymentMode, setPaymentMode] = useState<string>(PaymentMode.UPI);
+  const [paymentMode, setPaymentMode] = useState<string>(PaymentMode.CASH);
   const [cashAmt, setCashAmt] = useState('');
   const [upiAmt, setUpiAmt] = useState('');
   const [cardAmt, setCardAmt] = useState('');
   const [advancePaid, setAdvancePaid] = useState('');
   const [advanceMode, setAdvanceMode] = useState<'Cash' | 'UPI' | 'Card'>('Cash');
-  const [gstTreatment, setGstTreatment] = useState<'normal' | 'margin_scheme'>('margin_scheme');
+  const [gstChoice, setGstChoice] = useState<GstChoice>('margin_scheme');
   const [sellingDate, setSellingDate] = useState(new Date().toISOString().slice(0, 10));
 
   const [overrideReason, setOverrideReason] = useState('');
@@ -100,19 +131,57 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
   const [completedDevice, setCompletedDevice] = useState<PhoneDevice | undefined>(undefined);
   const [saleConfirmPopupOpen, setSaleConfirmPopupOpen] = useState(false);
 
-  const handleImeiLookup = (rawCode: string) => {
-    const code = rawCode.replace(/\s+/g, '').trim();
-    if (!code) return;
+  const focusImeiInput = () => {
+    window.setTimeout(() => imeiInputRef.current?.focus(), 0);
+  };
 
-    // First check across ALL devices (including Sold / In Repair / other statuses)
-    const anyMatches = allLookupPool.filter((d) => d.imei === code || (code.length >= 6 && d.imei.endsWith(code)));
+  const addDeviceToCart = (device: PhoneDevice) => {
+    setSoldImeiAlert(null);
+    if (cartIds.includes(device.id)) {
+      showToast(`${device.brand} ${device.model} (${device.imei}) is already in cart.`);
+      setImeiInput('');
+      focusImeiInput();
+      return;
+    }
+    setCartIds((prev) => [...prev, device.id]);
+    setUnitPrices((prev) => ({
+      ...prev,
+      [device.id]: String(defaultPriceFor(device))
+    }));
+    showToast(`Added ${device.brand} ${device.model} to cart`);
+    setImeiInput('');
+    focusImeiInput();
+  };
+
+  const removeFromCart = (deviceId: string) => {
+    setCartIds((prev) => prev.filter((id) => id !== deviceId));
+  };
+
+  const handleImeiAdd = (rawCode: string) => {
+    const code = rawCode.replace(/\s+/g, '').trim();
+    if (!code) {
+      focusImeiInput();
+      return;
+    }
+
+    const anyMatches = allLookupPool.filter(
+      (d) =>
+        d.imei === code ||
+        d.imei2 === code ||
+        (code.length >= 6 && (d.imei.endsWith(code) || (d.imei2 && d.imei2.endsWith(code))))
+    );
     const soldMatch = anyMatches.find((d) => d.status === DeviceStatus.SOLD);
-    const sellableMatch = sellable.find((d) => d.imei === code || (code.length >= 6 && d.imei.endsWith(code)));
+    const sellableMatch = sellable.find(
+      (d) =>
+        d.imei === code ||
+        d.imei2 === code ||
+        (code.length >= 6 && (d.imei.endsWith(code) || (d.imei2 && d.imei2.endsWith(code))))
+    );
 
     if (!sellableMatch && soldMatch) {
       const msg = `IMEI ${soldMatch.imei} (${soldMatch.brand} ${soldMatch.model}) is ALREADY SOLD${
         soldMatch.soldAt ? ` on ${formatDate(soldMatch.soldAt)}` : ''
-      } and cannot be added to cart or sold again.`;
+      } and cannot be added to cart.`;
       setSoldImeiAlert({
         imei: soldMatch.imei,
         title: 'Mobile Already Sold',
@@ -120,6 +189,8 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
         isSold: true
       });
       showToast(msg);
+      setImeiInput('');
+      focusImeiInput();
       return;
     }
 
@@ -133,6 +204,8 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
         isSold: false
       });
       showToast(msg);
+      setImeiInput('');
+      focusImeiInput();
       return;
     }
 
@@ -145,113 +218,194 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
         isSold: false
       });
       showToast(msg);
+      setImeiInput('');
+      focusImeiInput();
       return;
     }
 
-    setSoldImeiAlert(null);
-    setSelectedId(sellableMatch.id);
-    setGstTreatment(sellableMatch.gstTreatment || 'margin_scheme');
-    if (isDealerLot) {
-      const already = lotIds.includes(sellableMatch.id);
-      if (!already) {
-        setLotIds((prev) => [...prev, sellableMatch.id]);
-        if (lotUnitPrices[sellableMatch.id] === undefined) {
-          setLotUnitPrices((prev) => ({ ...prev, [sellableMatch.id]: String(defaultLotPrice(sellableMatch)) }));
-        }
-      }
-      showToast(
-        already
-          ? `${sellableMatch.brand} ${sellableMatch.model} is already in B2B cart`
-          : `Added ${sellableMatch.brand} ${sellableMatch.model} to B2B cart`
-      );
-    } else {
-      setSellingPrice(String(sellableMatch.targetSellPrice || ''));
-      showToast(`Loaded ${sellableMatch.brand} ${sellableMatch.model} into cart`);
-    }
-    setImeiInput('');
+    addDeviceToCart(sellableMatch);
   };
 
-  const sp = isDealerLot
-    ? selectedLotDevices.reduce((sum, d) => sum + lotPriceOf(d), 0)
-    : Number(sellingPrice) || 0;
+  // Recall saved dealer details immediately when phone number matches in Bulk Sale
+  const handlePartyPhoneChange = (rawPhone: string) => {
+    setPartyPhone(rawPhone);
+    if (!isBulkSale) return;
+    const norm = normalizePhoneDigits(rawPhone);
+    if (norm.length < 10) {
+      if (selectedDealerId) setSelectedDealerId('');
+      if (recalledDealerName) setRecalledDealerName('');
+      return;
+    }
+    const matched = dealers.find((d) => normalizePhoneDigits(d.phone) === norm);
+    if (matched) {
+      setSelectedDealerId(matched.id);
+      setPartyName(matched.shopName || matched.contactPerson || '');
+      setPartyAddress(matched.address || '');
+      setGstin(matched.gstin || '');
+      if (matched.gstin) {
+        setIncludeGst(true);
+        if (gstChoice === 'none') setGstChoice('normal');
+      }
+      setRecalledDealerName(matched.shopName || matched.contactPerson || matched.phone);
+      showToast(`Recalled dealer: ${matched.shopName}`);
+    } else {
+      setSelectedDealerId('');
+      setRecalledDealerName('');
+    }
+  };
+
+  const handleSelectSavedDealer = (dealerId: string) => {
+    setSelectedDealerId(dealerId);
+    const d = dealers.find((x) => x.id === dealerId);
+    if (!d) {
+      setRecalledDealerName('');
+      return;
+    }
+    setPartyName(d.shopName || d.contactPerson || '');
+    setPartyPhone(d.phone || '');
+    setPartyAddress(d.address || '');
+    setGstin(d.gstin || '');
+    if (d.gstin) {
+      setIncludeGst(true);
+      if (gstChoice === 'none') setGstChoice('normal');
+    } else {
+      setIncludeGst(false);
+    }
+    setRecalledDealerName(d.shopName || d.contactPerson || d.phone);
+  };
+
+  const handleChannelSwitch = (next: 'Customer' | 'Dealer') => {
+    setSaleChannel(next);
+    setRecalledDealerName('');
+    setSelectedDealerId('');
+    if (next === 'Dealer') {
+      // Update cart default prices to wholesale price when switching to Bulk Sale
+      setUnitPrices((prev) => {
+        const updated = { ...prev };
+        cartDevices.forEach((d) => {
+          if (d.wholesalePrice && d.wholesalePrice > 0) updated[d.id] = String(d.wholesalePrice);
+        });
+        return updated;
+      });
+    } else {
+      setIncludeGst(false);
+    }
+    focusImeiInput();
+  };
+
+  const cartSubtotal = cartDevices.reduce((sum, d) => sum + priceOf(d), 0);
   const disc = Number(discount) || 0;
-  const netPayable = Math.max(0, sp - disc);
-  const mrpSavings = isDealerLot
-    ? selectedLotDevices.reduce((sum, d) => sum + (d.mrp && d.mrp > lotPriceOf(d) ? d.mrp - lotPriceOf(d) : 0), 0)
-    : selectedDevice?.mrp && selectedDevice.mrp > netPayable
-      ? selectedDevice.mrp - netPayable
-      : 0;
-
-  const activeOverride = overrideRequests.find(
-    (o) =>
-      o.deviceId === selectedDevice?.id &&
-      (o.status === 'approved' || o.status === 'counter_offer' || o.status === 'pending' || o.status === 'declined')
+  const netPayable = Math.max(0, cartSubtotal - disc);
+  const mrpSavings = cartDevices.reduce(
+    (sum, d) => sum + (d.mrp && d.mrp > priceOf(d) ? d.mrp - priceOf(d) : 0),
+    0
   );
+  const totalCostBasis = cartDevices.reduce((sum, d) => sum + (d.buyPrice || 0) + (d.repairCost || 0), 0);
 
-  const effectiveFloor =
+  const effectiveGstActive = isBulkSale ? includeGst && gstChoice !== 'none' : gstChoice !== 'none';
+  const effectiveGstTreatment: 'normal' | 'margin_scheme' =
+    gstChoice === 'normal' ? 'normal' : 'margin_scheme';
+
+  const gstPreview = useMemo(() => {
+    if (!effectiveGstActive) {
+      return { taxableValue: netPayable, cgst: 0, sgst: 0, igst: 0, totalGst: 0, treatment: effectiveGstTreatment };
+    }
+    return computeGstBreakdown({
+      sellingAmount: netPayable,
+      costBasis: totalCostBasis,
+      treatment: effectiveGstTreatment
+    });
+  }, [effectiveGstActive, effectiveGstTreatment, netPayable, totalCostBasis]);
+
+  const singleCartDevice = cartDevices.length === 1 ? cartDevices[0] : undefined;
+  const activeOverride = singleCartDevice
+    ? overrideRequests.find(
+        (o) =>
+          o.deviceId === singleCartDevice.id &&
+          (o.status === 'approved' || o.status === 'counter_offer' || o.status === 'pending' || o.status === 'declined')
+      )
+    : undefined;
+
+  const effectiveSingleFloor =
     activeOverride?.status === 'approved'
       ? activeOverride.requestedPrice
       : activeOverride?.status === 'counter_offer'
-        ? activeOverride.counterOfferPrice || selectedDevice?.minSellingPrice || 0
-        : selectedDevice?.minSellingPrice || 0;
+        ? activeOverride.counterOfferPrice || singleCartDevice?.minSellingPrice || 0
+        : singleCartDevice?.minSellingPrice || 0;
 
-  const lotBelowMinDevices = useMemo(() => {
-    if (!isDealerLot || !isSeller || selectedLotDevices.length === 0 || sp <= 0) return [];
-    return selectedLotDevices.filter((d) => {
-      const uPrice = lotPriceOf(d);
-      const uNet = Math.max(0, uPrice - disc * (uPrice / sp));
+  const belowMinDevices = useMemo(() => {
+    if (!isSeller || cartDevices.length === 0 || cartSubtotal <= 0) return [];
+    if (cartDevices.length === 1 && !isBulkSale) {
+      const d = cartDevices[0];
+      if (d.minSellingPrice > 0 && netPayable < effectiveSingleFloor) return [d];
+      return [];
+    }
+    return cartDevices.filter((d) => {
+      const uPrice = priceOf(d);
+      const uNet = Math.max(0, uPrice - disc * (uPrice / cartSubtotal));
       return d.minSellingPrice > 0 && uNet < d.minSellingPrice;
     });
-  }, [isDealerLot, isSeller, selectedLotDevices, sp, disc, lotUnitPrices]);
+  }, [isSeller, isBulkSale, cartDevices, cartSubtotal, disc, netPayable, effectiveSingleFloor, unitPrices]);
 
-  const belowMin = isDealerLot
-    ? lotBelowMinDevices.length > 0
-    : Boolean(selectedDevice && isSeller && selectedDevice.minSellingPrice > 0 && netPayable < effectiveFloor);
+  const belowMin = belowMinDevices.length > 0;
   const pendingAdminOverrides = overrideRequests.filter((o) => o.status === 'pending');
 
-  const lotCostBasis = isDealerLot
-    ? selectedLotDevices.reduce((sum, d) => sum + (d.buyPrice || 0) + (d.repairCost || 0), 0)
-    : (selectedDevice?.buyPrice || 0) + (selectedDevice?.repairCost || 0);
+  const filteredStock = useMemo(() => {
+    const q = stockSearch.trim().toLowerCase();
+    return sellable.filter((d) => {
+      if (!q) return true;
+      return (
+        `${d.brand} ${d.model} ${d.storage} ${d.ram}`.toLowerCase().includes(q) ||
+        d.imei.toLowerCase().includes(q) ||
+        (d.imei2 || '').toLowerCase().includes(q)
+      );
+    });
+  }, [sellable, stockSearch]);
 
-  const gstPreview = computeGstBreakdown({
-    sellingAmount: netPayable,
-    costBasis: lotCostBasis,
-    treatment: gstTreatment
-  });
+  const buildWhatsAppMessage = (txn: Transaction) => {
+    const taxLines = effectiveGstActive
+      ? `\nCGST (9%): ${formatCurrency(txn.cgstAmount || 0)}\nSGST (9%): ${formatCurrency(txn.sgstAmount || 0)}`
+      : '';
+    return (
+      `Invoice ${txn.invoiceNumber}\n` +
+      `${shopConfig.shopName || 'MobiCart'}\n` +
+      `Items: ${txn.itemTitle}\n` +
+      `IMEI(s): ${txn.imei}\n` +
+      `Buyer: ${txn.partyName}${txn.partyPhone ? ` (${txn.partyPhone})` : ''}` +
+      `${txn.partyGstin ? `\nGSTIN: ${txn.partyGstin}` : ''}` +
+      taxLines +
+      `\nNet Payable: ${formatCurrency(txn.amount)}\n` +
+      `Paid: ${formatCurrency(txn.paidAmount)} (${txn.paymentMode})` +
+      `${txn.dueAmount > 0 ? `\nDue: ${formatCurrency(txn.dueAmount)}` : ''}\n` +
+      `Warranty: ${txn.warrantyDays} days`
+    );
+  };
 
-  const handleCheckout = async () => {
+  const handleCheckout = async (postAction: 'print' | 'whatsapp') => {
     if (soldImeiAlert?.isSold) {
       showToast('Clear sold-IMEI alert before proceeding.');
       return;
     }
-
-    if (isDealerLot) {
-      if (selectedLotDevices.length === 0 || !customerName.trim() || netPayable <= 0) {
-        showToast('Add at least one unsold phone to cart, enter dealer name, and set valid unit prices.');
-        return;
-      }
-      if (selectedLotDevices.some((d) => d.status === DeviceStatus.SOLD)) {
-        showToast('One or more selected devices are already sold and cannot proceed.');
-        return;
-      }
-      if (belowMin) {
-        const bad = lotBelowMinDevices[0];
-        showToast(`${bad.brand} ${bad.model} is below Admin Minimum (${formatCurrency(bad.minSellingPrice)}).`);
-        return;
-      }
-    } else {
-      if (!selectedDevice || selectedDevice.status === DeviceStatus.SOLD) {
-        showToast('Scan or select an unsold mobile first.');
-        return;
-      }
-      if (!customerName.trim() || netPayable <= 0) {
-        showToast('Enter customer name and selling price.');
-        return;
-      }
-      if (belowMin && !overrideCodeInput) {
-        showToast('Price below Admin Minimum! Request approval or enter OVR code.');
-        return;
-      }
+    if (cartDevices.length === 0) {
+      showToast('Add at least one mobile to cart first.');
+      focusImeiInput();
+      return;
+    }
+    if (cartDevices.some((d) => d.status === DeviceStatus.SOLD)) {
+      showToast('One or more mobiles in cart are already sold.');
+      return;
+    }
+    if (!partyName.trim()) {
+      showToast(isBulkSale ? 'Enter Dealer Name.' : 'Enter Customer Name.');
+      return;
+    }
+    if (netPayable <= 0) {
+      showToast('Enter valid selling price(s) greater than 0.');
+      return;
+    }
+    if (belowMin && (cartDevices.length > 1 || isBulkSale || !overrideCodeInput)) {
+      showToast('One or more items are below Admin Minimum Price.');
+      return;
     }
 
     const adv = paymentMode === PaymentMode.DUE ? Math.max(0, Number(advancePaid) || 0) : 0;
@@ -288,14 +442,51 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
 
     setIsCompleting(true);
     try {
-      const targetDeviceForInvoice = isDealerLot ? selectedLotDevices[0] : selectedDevice;
-      const txn = isDealerLot
+      let resolvedDealerId = selectedDealerId;
+
+      // In Bulk Sale mode, permanently save/update the dealer record so future entries auto-recall everything
+      if (isBulkSale) {
+        const normPhone = normalizePhoneDigits(partyPhone);
+        const existingDealer =
+          dealers.find((d) => d.id === selectedDealerId) ||
+          (normPhone.length >= 10 ? dealers.find((d) => normalizePhoneDigits(d.phone) === normPhone) : undefined);
+
+        resolvedDealerId = existingDealer?.id || `dealer-${Date.now()}`;
+        const activeBranch =
+          selectedBranchId && selectedBranchId !== 'ALL'
+            ? selectedBranchId
+            : cartDevices[0]?.branchId || branches[0]?.id || 'branch-main';
+
+        await saveDealer({
+          id: resolvedDealerId,
+          branchId: existingDealer?.branchId || activeBranch,
+          shopName: partyName.trim(),
+          contactPerson: existingDealer?.contactPerson || partyName.trim(),
+          phone: partyPhone.trim(),
+          address: partyAddress.trim(),
+          gstin: includeGst ? gstin.trim().toUpperCase() : existingDealer?.gstin || '',
+          isVerifiedDealer: existingDealer?.isVerifiedDealer ?? false,
+          creditLimit: existingDealer?.creditLimit ?? 0,
+          paymentTermDays: existingDealer?.paymentTermDays ?? 7,
+          totalPurchased: (existingDealer?.totalPurchased || 0) + netPayable,
+          totalPaid: (existingDealer?.totalPaid || 0) + paid,
+          currentBalance: (existingDealer?.currentBalance || 0) + Math.max(0, netPayable - paid),
+          notes: existingDealer?.notes || '',
+          createdAt: existingDealer?.createdAt || Date.now()
+        });
+      }
+
+      const targetDeviceForInvoice = cartDevices[0];
+      const useLotSale = isBulkSale || cartDevices.length > 1;
+      const partyGstinValue = isBulkSale ? (includeGst ? gstin.trim().toUpperCase() : '') : gstin.trim().toUpperCase();
+
+      const txn = useLotSale
         ? await sellDealerLotPos({
-            items: selectedLotDevices.map((d) => ({ device: d, sellingPrice: lotPriceOf(d) })),
-            customerName: customerName.trim(),
-            customerPhone: customerPhone.trim(),
-            customerGstin: customerGstin.trim(),
-            dealerId: wholesaleDealerId || undefined,
+            items: cartDevices.map((d) => ({ device: d, sellingPrice: priceOf(d) })),
+            customerName: partyName.trim(),
+            customerPhone: partyPhone.trim(),
+            customerGstin: partyGstinValue,
+            dealerId: resolvedDealerId || undefined,
             discount: disc,
             paidAmount: paid,
             cashAmount: c,
@@ -303,16 +494,16 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
             cardAmount: cd,
             paymentMode,
             warrantyDays: Number(warrantyDays) || 7,
-            gstTreatment,
+            gstTreatment: effectiveGstTreatment,
             sellingDate: new Date(sellingDate).getTime()
           })
         : await sellPhonePos({
-            device: selectedDevice!,
-            customerName: customerName.trim(),
-            customerPhone: customerPhone.trim(),
-            customerGstin: customerGstin.trim(),
-            dealerId: wholesaleDealerId || undefined,
-            sellingPrice: sp,
+            device: cartDevices[0],
+            customerName: partyName.trim(),
+            customerPhone: partyPhone.trim(),
+            customerGstin: partyGstinValue,
+            dealerId: resolvedDealerId || undefined,
+            sellingPrice: cartSubtotal,
             discount: disc,
             paidAmount: paid,
             cashAmount: c,
@@ -320,30 +511,41 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
             cardAmount: cd,
             paymentMode,
             warrantyDays: Number(warrantyDays) || 7,
-            gstTreatment,
+            gstTreatment: effectiveGstTreatment,
             overrideCodeUsed: overrideCodeInput || activeOverride?.overrideCode || '',
             overrideRequestId: activeOverride?.id,
             sellingDate: new Date(sellingDate).getTime()
           });
+
       setCompletedTxn(txn);
       setCompletedDevice(targetDeviceForInvoice);
       setSaleConfirmPopupOpen(true);
-      setSelectedId('');
-      setSellingPrice('');
-      if (isDealerLot) {
-        setLotIds([]);
-        setLotUnitPrices({});
+
+      // Perform chosen immediate action
+      if (postAction === 'print') {
+        printSaleInvoiceDirectly(txn, targetDeviceForInvoice, shopConfig, false);
+      } else {
+        shareWhatsAppText(buildWhatsAppMessage(txn), partyPhone.trim());
       }
+
+      // Reset cart and form cleanly for next sale
+      setCartIds([]);
+      setUnitPrices({});
       setDiscount('0');
       setCashAmt('');
       setUpiAmt('');
       setCardAmt('');
       setAdvancePaid('');
-      setCustomerName('');
-      setCustomerPhone('');
-      setCustomerGstin('');
+      setPartyName('');
+      setPartyPhone('');
+      setPartyAddress('');
+      setGstin('');
+      setSelectedDealerId('');
+      setRecalledDealerName('');
+      setIncludeGst(false);
       setOverrideCodeInput('');
       showToast(`Sold! Invoice ${txn.invoiceNumber} generated`);
+      focusImeiInput();
     } catch (err) {
       showToast((err as Error).message);
     } finally {
@@ -355,8 +557,12 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
     <div className="mx-auto max-w-6xl space-y-5">
       {scannerOpen && (
         <BarcodeScannerModal
-          onDetected={(code) => handleImeiLookup(code)}
-          onClose={() => setScannerOpen(false)}
+          title="Scan IMEI for Cart"
+          onDetected={(code) => handleImeiAdd(code)}
+          onClose={() => {
+            setScannerOpen(false);
+            focusImeiInput();
+          }}
         />
       )}
 
@@ -379,7 +585,10 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
             <div className="flex justify-end">
               <button
                 type="button"
-                onClick={() => setSoldImeiAlert(null)}
+                onClick={() => {
+                  setSoldImeiAlert(null);
+                  focusImeiInput();
+                }}
                 className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white"
               >
                 OK, Scan Unsold Mobile
@@ -389,7 +598,7 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
         </div>
       )}
 
-      {/* Immediate Sale Confirmation Popup Dialog */}
+      {/* Sale Confirmation Popup */}
       {saleConfirmPopupOpen && completedTxn && (
         <div className="fixed inset-0 z-[65] flex items-center justify-center bg-black/60 p-4">
           <div className="w-full max-w-lg space-y-4 rounded-2xl bg-white p-6 shadow-2xl">
@@ -418,7 +627,7 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
             <div className="space-y-1.5 rounded-xl border border-emerald-200 bg-emerald-50/60 p-3.5 text-xs">
               <p><strong>Item(s):</strong> {completedTxn.itemTitle}</p>
               <p><strong>IMEI(s):</strong> <span className="font-mono">{completedTxn.imei}</span></p>
-              <p><strong>Customer / Dealer:</strong> {completedTxn.partyName} {completedTxn.partyPhone ? `(${completedTxn.partyPhone})` : ''}</p>
+              <p><strong>{isBulkSale ? 'Dealer' : 'Customer'}:</strong> {completedTxn.partyName} {completedTxn.partyPhone ? `(${completedTxn.partyPhone})` : ''}</p>
               <p className="text-sm font-extrabold text-[#134E35]">
                 Total: {formatCurrency(completedTxn.amount)} • Paid: {formatCurrency(completedTxn.paidAmount)} ({completedTxn.paymentMode})
                 {completedTxn.dueAmount > 0 ? ` • Due: ${formatCurrency(completedTxn.dueAmount)}` : ''}
@@ -449,11 +658,7 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
               </button>
               <button
                 type="button"
-                onClick={() =>
-                  shareWhatsAppText(
-                    `Invoice ${completedTxn.invoiceNumber}\n${shopConfig.shopName}\nItem: ${completedTxn.itemTitle}\nIMEI(s): ${completedTxn.imei}\nTotal: ${formatCurrency(completedTxn.amount)}\nWarranty: ${completedTxn.warrantyDays} days`
-                  )
-                }
+                onClick={() => shareWhatsAppText(buildWhatsAppMessage(completedTxn), completedTxn.partyPhone)}
                 className="flex items-center gap-1 rounded-xl bg-emerald-100 px-3 py-2 text-xs font-bold text-emerald-900"
               >
                 <Share2 className="h-3.5 w-3.5" /> WhatsApp
@@ -467,7 +672,7 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
       {isAdmin && pendingAdminOverrides.length > 0 && (
         <div className="space-y-2 rounded-2xl border border-rose-200 bg-rose-50 p-4">
           <h2 className="flex items-center gap-2 text-sm font-extrabold text-rose-900">
-            <AlertTriangle className="h-4 w-4" /> Real-Time POS Price Override Requests ({pendingAdminOverrides.length})
+            <AlertTriangle className="h-4 w-4" /> Real-Time Price Override Requests ({pendingAdminOverrides.length})
           </h2>
           {pendingAdminOverrides.map((req) => {
             const propMargin = req.requestedPrice - req.costPrice;
@@ -477,7 +682,7 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
                 <div>
                   <p className="font-extrabold">{req.requestNumber} • {req.deviceTitle} ({req.sellerName})</p>
                   <p className={belowCost ? 'font-bold text-rose-600' : 'text-slate-600'}>
-                    Cost: {formatCurrency(req.costPrice)} | Min: {formatCurrency(req.minSellingPrice)} | Requested: {formatCurrency(req.requestedPrice)} (Proposed Margin: {formatCurrency(propMargin)})
+                    Cost: {formatCurrency(req.costPrice)} | Min: {formatCurrency(req.minSellingPrice)} | Requested: {formatCurrency(req.requestedPrice)} (Margin: {formatCurrency(propMargin)})
                   </p>
                 </div>
                 <div className="flex gap-1.5">
@@ -496,400 +701,550 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
         </div>
       )}
 
+      {/* Header + Customer / Bulk Sale Switch */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-3">
           <h1 className="flex items-center gap-2 text-xl font-extrabold text-slate-900">
-            <ShoppingBag className="h-5 w-5 text-[#134E35]" /> {isDealerLot ? 'Sell to Dealer (B2B Lot)' : 'Sell to Customer (POS)'}
+            <ShoppingBag className="h-5 w-5 text-[#134E35]" /> {isBulkSale ? 'Bulk Sale' : 'Sell Mobile'}
           </h1>
           <div className="flex rounded-xl bg-white p-1 text-xs font-bold shadow-sm">
-            <button onClick={() => setSaleChannel('Customer')} className={`rounded-lg px-2.5 py-1 ${!isDealerLot ? 'bg-indigo-600 text-white' : 'text-slate-600'}`}>Customer</button>
             <button
-              onClick={() => setSaleChannel('Dealer')}
-              className={`rounded-lg px-2.5 py-1 ${isDealerLot ? 'bg-slate-900 text-white' : 'text-slate-600'}`}
+              type="button"
+              onClick={() => handleChannelSwitch('Customer')}
+              className={`rounded-lg px-3 py-1.5 ${!isBulkSale ? 'bg-[#134E35] text-white' : 'text-slate-600'}`}
             >
-              Dealer B2B
+              Customer
+            </button>
+            <button
+              type="button"
+              onClick={() => handleChannelSwitch('Dealer')}
+              className={`rounded-lg px-3 py-1.5 ${isBulkSale ? 'bg-[#134E35] text-white' : 'text-slate-600'}`}
+            >
+              Bulk Sale
             </button>
           </div>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
-        {/* Left 2 Columns: Customer/Dealer & Pricing */}
-        <div className="space-y-4 lg:col-span-2">
-          <div className="space-y-3 rounded-2xl bg-white p-5 shadow-sm">
-            {isDealerLot ? (
-              <div className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label className="text-xs font-extrabold text-slate-700">
-                    B2B Lot Selection ({selectedLotDevices.length} in cart • Scan IMEI on right or pick unsold below)
-                  </label>
-                  <div className="flex flex-wrap gap-1.5 text-xs font-bold">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const ready = sellable.filter((d) => d.readyToSell || d.diagnosticPassed);
-                        setLotIds(ready.map((d) => d.id));
-                        setLotUnitPrices((prev) => {
-                          const next = { ...prev };
-                          ready.forEach((d) => {
-                            if (next[d.id] === undefined) next[d.id] = String(defaultLotPrice(d));
-                          });
-                          return next;
-                        });
-                      }}
-                      className="rounded-lg bg-emerald-50 px-2.5 py-1 text-emerald-700 hover:bg-emerald-100"
-                    >
-                      Ready Only
-                    </button>
-                    {lotIds.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setLotIds([])}
-                        className="rounded-lg bg-rose-50 px-2.5 py-1 text-rose-700 hover:bg-rose-100"
-                      >
-                        Clear Cart
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                <div className="relative">
-                  <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-                  <input
-                    value={lotSearch}
-                    onChange={(e) => setLotSearch(e.target.value)}
-                    placeholder="Filter unsold phones by brand, model, or IMEI..."
-                    className="w-full rounded-xl border py-2 pl-9 pr-3 text-sm"
-                  />
-                </div>
-
-                <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
-                  {sellable
-                    .filter((d) => {
-                      const q = lotSearch.trim().toLowerCase();
-                      if (!q) return true;
-                      return (
-                        `${d.brand} ${d.model} ${d.storage}`.toLowerCase().includes(q) ||
-                        d.imei.toLowerCase().includes(q) ||
-                        (d.grade || '').toLowerCase().includes(q)
-                      );
-                    })
-                    .map((d) => {
-                      const checked = lotIds.includes(d.id);
-                      const unitVal = lotUnitPrices[d.id] ?? String(defaultLotPrice(d));
-                      const unitBelowMin =
-                        checked && isSeller && d.minSellingPrice > 0 && (Number(unitVal) || 0) < d.minSellingPrice;
-                      return (
-                        <div
-                          key={d.id}
-                          className={`rounded-xl border p-3 transition ${
-                            checked ? 'border-emerald-500 bg-emerald-50/60' : 'border-slate-200 bg-white hover:bg-slate-50'
-                          }`}
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <label className="flex flex-1 cursor-pointer items-start gap-2.5">
-                              <input
-                                type="checkbox"
-                                checked={checked}
-                                onChange={(e) => {
-                                  const next = e.target.checked;
-                                  setLotIds((prev) => (next ? [...prev, d.id] : prev.filter((id) => id !== d.id)));
-                                  if (next && lotUnitPrices[d.id] === undefined) {
-                                    setLotUnitPrices((prev) => ({ ...prev, [d.id]: String(defaultLotPrice(d)) }));
-                                  }
-                                }}
-                                className="mt-1 h-4 w-4 rounded accent-[#134E35]"
-                              />
-                              <div className="text-xs">
-                                <p className="font-extrabold text-slate-900">
-                                  {d.brand} {d.model} ({d.ram}/{d.storage}) •{' '}
-                                  <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">{d.grade}</span>
-                                </p>
-                                <p className="text-slate-500">
-                                  IMEI: {d.imei} • {branchName(d.branchId)}
-                                  {d.minSellingPrice > 0 ? ` • Min ${formatCurrency(d.minSellingPrice)}` : ''}
-                                </p>
-                              </div>
-                            </label>
-                            {checked && (
-                              <div className="flex items-center gap-1.5">
-                                <span className="text-[11px] font-bold text-slate-500">B2B ₹</span>
-                                <input
-                                  type="number"
-                                  value={unitVal}
-                                  onChange={(e) =>
-                                    setLotUnitPrices((prev) => ({ ...prev, [d.id]: e.target.value }))
-                                  }
-                                  className={`w-28 rounded-lg border px-2 py-1 text-xs font-bold ${
-                                    unitBelowMin ? 'border-rose-500 bg-rose-50' : 'border-slate-300 bg-white'
-                                  }`}
-                                />
-                              </div>
-                            )}
-                          </div>
-                          {unitBelowMin && (
-                            <p className="mt-1 pl-6 text-[11px] font-bold text-rose-600">
-                              Below Admin minimum ({formatCurrency(d.minSellingPrice)})
-                            </p>
-                          )}
-                        </div>
-                      );
-                    })}
-                  {sellable.length === 0 && (
-                    <p className="rounded-xl bg-slate-50 p-4 text-center text-xs text-slate-500">
-                      No in-stock devices available in this branch.
-                    </p>
-                  )}
-                </div>
-              </div>
-            ) : (
-              <>
-                <label className="text-xs font-bold text-slate-500">Select Available Unsold Phone (or Scan IMEI next to Cart)</label>
-                <select
-                  value={selectedId}
-                  onChange={(e) => {
-                    const nextId = e.target.value;
-                    setSoldImeiAlert(null);
-                    setSelectedId(nextId);
-                    const d = sellable.find((x) => x.id === nextId);
-                    setSellingPrice(d ? String(d.targetSellPrice) : '');
-                    if (d) setGstTreatment(d.gstTreatment || 'margin_scheme');
+      {/* 3-Step Grid */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-5">
+        {/* STEP 1: Add Mobiles To Cart (Left 3 cols) */}
+        <div className="space-y-4 lg:col-span-3">
+          <div className="space-y-4 rounded-2xl bg-white p-5 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
+                <ShoppingCart className="h-4 w-4 text-[#134E35]" /> 1. Add Mobiles To Cart ({cartDevices.length})
+              </h2>
+              {cartDevices.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCartIds([]);
+                    focusImeiInput();
                   }}
-                  className="w-full rounded-xl border px-3 py-2.5 text-sm font-semibold"
+                  className="rounded-lg bg-rose-50 px-2.5 py-1 text-xs font-bold text-rose-700 hover:bg-rose-100"
                 >
-                  <option value="">-- Select or Scan In-Stock Mobile --</option>
-                  {sellable.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.brand} {d.model} ({d.ram}/{d.storage}) • IMEI {d.imei.slice(-6)} • {formatCurrency(d.targetSellPrice)}
-                    </option>
-                  ))}
-                </select>
+                  Clear Cart
+                </button>
+              )}
+            </div>
 
-                {selectedDevice ? (
-                  <div className="flex flex-wrap items-center justify-between rounded-xl bg-emerald-50/70 px-3 py-2 text-xs">
-                    <span>Selected: <strong>{selectedDevice.brand} {selectedDevice.model}</strong> • IMEI: <strong>{selectedDevice.imei}</strong> • Grade: <strong>{selectedDevice.grade}</strong></span>
-                    {selectedDevice.minSellingPrice > 0 && <span className="font-bold text-amber-700">Min Price Guardrail: {formatCurrency(selectedDevice.minSellingPrice)}</span>}
-                  </div>
-                ) : (
-                  <p className="rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-500">
-                    No mobile pre-selected. Scan or enter an unsold IMEI in the cart scanner box on the right, or choose from dropdown above.
-                  </p>
-                )}
-              </>
+            {/* Unified IMEI Enter / Scan bar + Add button */}
+            <div className="flex gap-2">
+              <div className="flex flex-1 items-stretch overflow-hidden rounded-xl border border-emerald-300 bg-white focus-within:border-[#134E35] focus-within:ring-1 focus-within:ring-[#134E35]">
+                <input
+                  ref={imeiInputRef}
+                  autoFocus
+                  value={imeiInput}
+                  onChange={(e) => setImeiInput(e.target.value.replace(/\D/g, '').slice(0, 15))}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && imeiInput.trim()) {
+                      e.preventDefault();
+                      handleImeiAdd(imeiInput);
+                    }
+                  }}
+                  inputMode="numeric"
+                  placeholder="Enter or scan 15-digit IMEI to add..."
+                  className="min-w-0 flex-1 bg-transparent px-3 py-2.5 text-sm font-semibold tabular-nums focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setScannerOpen(true)}
+                  className="flex shrink-0 items-center gap-1 border-l border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-[#134E35] hover:bg-emerald-100"
+                >
+                  <QrCode className="h-4 w-4" /> Scan
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleImeiAdd(imeiInput)}
+                className="shrink-0 rounded-xl bg-[#134E35] px-5 py-2.5 text-sm font-extrabold text-white hover:bg-[#0e3c29]"
+              >
+                Add
+              </button>
+            </div>
+
+            {soldImeiAlert && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700">
+                {soldImeiAlert.message}
+              </div>
             )}
 
-            {isDealerLot && dealers.length > 0 && (
+            {/* Cart Items List */}
+            {cartDevices.length > 0 ? (
+              <div className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50/40 p-3">
+                <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wide text-[#134E35]">
+                  <span>Mobiles in Cart ({cartDevices.length})</span>
+                  <span>Total: {formatCurrency(cartSubtotal)}</span>
+                </div>
+                {cartDevices.map((d) => {
+                  const unitVal = unitPrices[d.id] ?? String(defaultPriceFor(d));
+                  const itemBelowMin =
+                    isSeller && d.minSellingPrice > 0 && (Number(unitVal) || 0) < d.minSellingPrice;
+                  return (
+                    <div
+                      key={d.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-white p-3"
+                    >
+                      <div className="min-w-0 flex-1 text-xs">
+                        <p className="font-extrabold text-slate-900">
+                          {d.brand} {d.model} ({d.ram}/{d.storage}){d.color ? ` • ${d.color}` : ''}
+                        </p>
+                        <p className="font-mono text-[11px] text-slate-500">
+                          IMEI: {d.imei} • {branchName(d.branchId)} • {d.grade}
+                        </p>
+                        {itemBelowMin && (
+                          <p className="mt-0.5 text-[11px] font-bold text-rose-600">
+                            Below Admin min ({formatCurrency(d.minSellingPrice)})
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-1 rounded-lg border bg-slate-50 px-2 py-1">
+                          <span className="text-xs font-bold text-slate-500">₹</span>
+                          <input
+                            type="number"
+                            value={unitVal}
+                            onChange={(e) =>
+                              setUnitPrices((prev) => ({ ...prev, [d.id]: e.target.value }))
+                            }
+                            aria-label={`Price for ${d.brand} ${d.model}`}
+                            className="w-24 bg-transparent text-right text-sm font-extrabold text-slate-900 focus:outline-none"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => removeFromCart(d.id)}
+                          aria-label={`Remove ${d.brand} ${d.model}`}
+                          className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-50"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-4 text-center text-xs text-slate-500">
+                Cart is empty — enter/scan an IMEI above or pick an available mobile below.
+              </div>
+            )}
+
+            {/* Admin Minimum Override for single Customer sale */}
+            {belowMin && !isBulkSale && cartDevices.length === 1 && (
+              <div className="space-y-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs">
+                <p className="font-bold text-rose-700">Price below Admin minimum ({formatCurrency(effectiveSingleFloor)}).</p>
+                <div className="flex flex-wrap gap-2">
+                  <input
+                    value={overrideReason}
+                    onChange={(e) => setOverrideReason(e.target.value)}
+                    placeholder="Reason for discount override"
+                    className="flex-1 rounded-lg border px-2 py-1.5"
+                  />
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!singleCartDevice) return;
+                      await requestPriceOverride(singleCartDevice, netPayable, overrideReason || 'Customer negotiation');
+                      showToast('Override request sent live to Admin!');
+                    }}
+                    className="rounded-lg bg-rose-600 px-3 py-1.5 font-bold text-white"
+                  >
+                    Request Admin Override
+                  </button>
+                </div>
+                {activeOverride?.overrideCode && (
+                  <p className="font-bold text-emerald-700">
+                    Admin Issued Code: {activeOverride.overrideCode} ({activeOverride.status})
+                  </p>
+                )}
+                <input
+                  value={overrideCodeInput}
+                  onChange={(e) => setOverrideCodeInput(e.target.value)}
+                  placeholder="Enter OVR-XXXXXX code"
+                  className="w-48 rounded-lg border px-2 py-1.5"
+                />
+              </div>
+            )}
+
+            {/* Quick browse available unsold stock */}
+            <div className="space-y-2 border-t pt-3">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                <input
+                  value={stockSearch}
+                  onChange={(e) => setStockSearch(e.target.value)}
+                  placeholder="Or search in-stock mobiles by brand, model, or IMEI..."
+                  className="w-full rounded-xl border py-2 pl-9 pr-3 text-xs font-semibold"
+                />
+              </div>
+              <div className="max-h-60 space-y-1.5 overflow-y-auto pr-1">
+                {filteredStock.map((d) => {
+                  const inCart = cartIds.includes(d.id);
+                  return (
+                    <div
+                      key={d.id}
+                      className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs ${
+                        inCart ? 'border-emerald-300 bg-emerald-50/60' : 'border-slate-200 bg-white hover:bg-slate-50'
+                      }`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="font-bold text-slate-900">
+                          {d.brand} {d.model} ({d.ram}/{d.storage})
+                        </p>
+                        <p className="font-mono text-[11px] text-slate-500">
+                          {d.imei} • {branchName(d.branchId)} • {formatCurrency(defaultPriceFor(d))}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={inCart}
+                        onClick={() => addDeviceToCart(d)}
+                        className="shrink-0 rounded-lg bg-emerald-50 px-3 py-1.5 text-[11px] font-extrabold text-[#134E35] ring-1 ring-emerald-200 hover:bg-emerald-100 disabled:bg-slate-100 disabled:text-slate-400 disabled:ring-slate-200"
+                      >
+                        {inCart ? 'Added' : '+ Add'}
+                      </button>
+                    </div>
+                  );
+                })}
+                {filteredStock.length === 0 && (
+                  <p className="rounded-xl bg-slate-50 p-3 text-center text-xs text-slate-500">
+                    No matching in-stock mobiles found.
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* RIGHT SIDE (2 cols): Step 2 (Customer/Dealer Details) + Step 3 (Cart Summary & Checkout) */}
+        <div className="space-y-4 lg:col-span-2">
+          {/* STEP 2: Customer Details OR Dealer Details */}
+          <div className="space-y-3 rounded-2xl bg-white p-5 shadow-sm">
+            <h2 className="text-sm font-extrabold text-slate-900">
+              {isBulkSale ? '2. Dealer Details' : '2. Customer Details'}
+            </h2>
+
+            {isBulkSale && dealers.length > 0 && (
               <select
-                value={wholesaleDealerId}
-                onChange={(e) => {
-                  setWholesaleDealerId(e.target.value);
-                  const d = dealers.find((x) => x.id === e.target.value);
-                  if (d) {
-                    setCustomerName(d.shopName);
-                    setCustomerPhone(d.phone);
-                    if (d.gstin) setCustomerGstin(d.gstin);
-                  }
-                }}
-                className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm font-semibold"
+                value={selectedDealerId}
+                onChange={(e) => handleSelectSavedDealer(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold"
               >
-                <option value="">Select B2B Dealer...</option>
+                <option value="">Recall Saved Dealer...</option>
                 {dealers.map((d) => (
                   <option key={d.id} value={d.id}>
-                    {d.shopName} {d.isVerifiedDealer ? '✓ Verified' : ''} (Limit {formatCurrency(d.creditLimit || 0)})
+                    {d.shopName} • {d.phone}{d.gstin ? ` • GST: ${d.gstin}` : ''}
                   </option>
                 ))}
               </select>
             )}
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <input value={customerName} onChange={(e) => setCustomerName(e.target.value)} placeholder={isDealerLot ? 'Dealer / Business Name *' : 'Customer Name *'} className="rounded-xl border px-3 py-2 text-sm" />
-              <input value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} placeholder="Mobile Number *" className="rounded-xl border px-3 py-2 text-sm" />
-              <input value={customerGstin} onChange={(e) => setCustomerGstin(e.target.value)} placeholder="Customer GSTIN (Opt)" className="rounded-xl border px-3 py-2 text-sm" />
-            </div>
-
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              {isDealerLot ? (
-                <input
-                  value={sp}
-                  readOnly
-                  title="Auto-summed from selected phones"
-                  placeholder="Lot Total (₹)"
-                  className="rounded-xl border bg-slate-50 px-3 py-2 text-sm font-bold text-[#134E35]"
-                />
-              ) : (
-                <input value={sellingPrice} onChange={(e) => setSellingPrice(e.target.value)} type="number" placeholder="Selling Price (₹) *" className="rounded-xl border px-3 py-2 text-sm" />
-              )}
-              <input value={discount} onChange={(e) => setDiscount(e.target.value)} type="number" placeholder={isDealerLot ? 'Lot Discount (₹)' : 'Discount (₹)'} className="rounded-xl border px-3 py-2 text-sm" />
-              <input value={warrantyDays} onChange={(e) => setWarrantyDays(e.target.value)} type="number" placeholder="Warranty Days" className="rounded-xl border px-3 py-2 text-sm" />
-              <input type="date" value={sellingDate} onChange={(e) => setSellingDate(e.target.value)} className="rounded-xl border px-3 py-2 text-sm" />
-            </div>
-
-            {belowMin && (
-              isDealerLot ? (
-                <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-bold text-rose-700">
-                  {lotBelowMinDevices.length} selected mobile(s) fall below Admin Minimum Price (
-                  {lotBelowMinDevices.map((d) => `${d.brand} ${d.model}: ${formatCurrency(d.minSellingPrice)}`).join(', ')}
-                  ). Adjust unit prices or lot discount.
-                </div>
-              ) : (
-                <div className="space-y-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs">
-                  <p className="font-bold text-rose-700">Price below Admin minimum ({formatCurrency(effectiveFloor)}).</p>
-                  <div className="flex flex-wrap gap-2">
-                    <input value={overrideReason} onChange={(e) => setOverrideReason(e.target.value)} placeholder="Reason for discount override" className="flex-1 rounded-lg border px-2 py-1.5" />
-                    <button
-                      onClick={async () => {
-                        if (!selectedDevice) return;
-                        await requestPriceOverride(selectedDevice, netPayable, overrideReason || 'Customer negotiation');
-                        showToast('Override request sent live to Admin!');
-                      }}
-                      className="rounded-lg bg-rose-600 px-3 py-1.5 font-bold text-white"
-                    >
-                      Request Admin Override
-                    </button>
-                  </div>
-                  {activeOverride?.overrideCode && (
-                    <p className="font-bold text-emerald-700">Admin Issued Code: {activeOverride.overrideCode} ({activeOverride.status})</p>
+            <div className="space-y-2.5">
+              {isBulkSale ? (
+                <>
+                  <input
+                    value={partyPhone}
+                    onChange={(e) => handlePartyPhoneChange(e.target.value)}
+                    inputMode="tel"
+                    placeholder="Dealer Mobile Number * (Auto-recalls details)"
+                    className="w-full rounded-xl border px-3 py-2 text-sm"
+                  />
+                  {recalledDealerName && (
+                    <p className="flex items-center gap-1.5 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-[11px] font-bold text-[#134E35]">
+                      <UserCheck className="h-3.5 w-3.5" /> Recalled saved dealer: {recalledDealerName}
+                    </p>
                   )}
-                  <input value={overrideCodeInput} onChange={(e) => setOverrideCodeInput(e.target.value)} placeholder="Enter OVR-XXXXXX code" className="w-48 rounded-lg border px-2 py-1.5" />
-                </div>
-              )
-            )}
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <select value={paymentMode} onChange={(e) => setPaymentMode(e.target.value)} className="rounded-xl border px-3 py-2 text-sm">
-                {Object.values(PaymentMode).map((m) => <option key={m}>{m}</option>)}
-              </select>
-              <select value={gstTreatment} onChange={(e) => setGstTreatment(e.target.value as 'normal' | 'margin_scheme')} className="rounded-xl border px-3 py-2 text-sm">
-                <option value="margin_scheme">Section 32(5) Margin Scheme GST</option>
-                <option value="normal">Standard 18% GST (CGST+SGST)</option>
-              </select>
-            </div>
-
-            {paymentMode === PaymentMode.SPLIT && (
-              <div className="grid grid-cols-3 gap-2">
-                <input value={cashAmt} onChange={(e) => setCashAmt(e.target.value)} type="number" placeholder="Cash (₹)" className="rounded-xl border px-3 py-2 text-xs" />
-                <input value={upiAmt} onChange={(e) => setUpiAmt(e.target.value)} type="number" placeholder="UPI (₹)" className="rounded-xl border px-3 py-2 text-xs" />
-                <input value={cardAmt} onChange={(e) => setCardAmt(e.target.value)} type="number" placeholder="Card (₹)" className="rounded-xl border px-3 py-2 text-xs" />
-              </div>
-            )}
-
-            {paymentMode === PaymentMode.DUE && (
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                <input value={advancePaid} onChange={(e) => setAdvancePaid(e.target.value)} type="number" placeholder="Advance Paid (₹)" className="rounded-xl border px-3 py-2 text-xs" />
-                <select value={advanceMode} onChange={(e) => setAdvanceMode(e.target.value as 'Cash' | 'UPI' | 'Card')} className="rounded-xl border px-3 py-2 text-xs">
-                  <option value="Cash">Advance via Cash</option>
-                  <option value="UPI">Advance via UPI</option>
-                  <option value="Card">Advance via Card</option>
-                </select>
-                <select value={wholesaleDealerId} onChange={(e) => setWholesaleDealerId(e.target.value)} className="rounded-xl border px-3 py-2 text-xs">
-                  <option value="">Retail Customer Due</option>
-                  {dealers.map((d) => <option key={d.id} value={d.id}>{d.shopName} (Limit {formatCurrency(d.creditLimit || 0)})</option>)}
-                </select>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Right Column: IMEI Scanner & Input Closer to Cart + Checkout Summary */}
-        <div className="space-y-4">
-          <div className="space-y-2.5 rounded-2xl border border-emerald-200 bg-white p-4 shadow-sm">
-            <div className="flex items-center justify-between">
-              <p className="flex items-center gap-1.5 text-xs font-extrabold text-[#134E35]">
-                <QrCode className="h-4 w-4" /> Scan or Enter IMEI for Cart
-              </p>
-              <button
-                type="button"
-                onClick={() => setScannerOpen(true)}
-                className="flex items-center gap-1 rounded-lg bg-[#134E35] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#0e3c29]"
-              >
-                <QrCode className="h-3.5 w-3.5" /> Camera Scan
-              </button>
-            </div>
-            <div className="flex gap-2">
-              <input
-                value={imeiInput}
-                onChange={(e) => setImeiInput(e.target.value.replace(/\D/g, '').slice(0, 15))}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && imeiInput.trim()) {
-                    e.preventDefault();
-                    handleImeiLookup(imeiInput);
-                  }
-                }}
-                placeholder="Type or barcode-scan IMEI..."
-                className="flex-1 rounded-xl border px-3 py-2 text-xs font-semibold tabular-nums"
-              />
-              <button
-                type="button"
-                onClick={() => handleImeiLookup(imeiInput)}
-                className="rounded-xl bg-emerald-50 px-3 py-2 text-xs font-extrabold text-[#134E35] ring-1 ring-emerald-200 hover:bg-emerald-100"
-              >
-                Add
-              </button>
-            </div>
-            {soldImeiAlert && (
-              <div className="rounded-xl border border-rose-200 bg-rose-50 p-2.5 text-[11px] font-bold text-rose-700">
-                {soldImeiAlert.message}
-              </div>
-            )}
-          </div>
-
-          {/* Cart & Checkout Summary */}
-          <div className="space-y-4 rounded-2xl bg-white p-5 shadow-sm">
-            <h2 className="text-sm font-extrabold text-slate-900">Cart &amp; Checkout Summary</h2>
-            <div className="space-y-1.5 text-xs">
-              {isDealerLot ? (
-                <div className="flex justify-between font-bold text-slate-700">
-                  <span>Selected B2B Units</span>
-                  <span>{selectedLotDevices.length} phone(s)</span>
-                </div>
-              ) : selectedDevice ? (
-                <div className="flex justify-between font-bold text-slate-700">
-                  <span className="truncate pr-2">{selectedDevice.brand} {selectedDevice.model}</span>
-                  <span className="shrink-0">{formatCurrency(sp)}</span>
-                </div>
+                  <input
+                    value={partyName}
+                    onChange={(e) => setPartyName(e.target.value)}
+                    placeholder="Dealer Name *"
+                    className="w-full rounded-xl border px-3 py-2 text-sm"
+                  />
+                  <textarea
+                    value={partyAddress}
+                    onChange={(e) => setPartyAddress(e.target.value)}
+                    placeholder="Dealer Address"
+                    rows={2}
+                    className="w-full rounded-xl border px-3 py-2 text-sm"
+                  />
+                  <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/50 px-3 py-2 text-xs font-bold text-[#134E35]">
+                    <input
+                      type="checkbox"
+                      checked={includeGst}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setIncludeGst(checked);
+                        if (checked && gstChoice === 'none') setGstChoice('normal');
+                      }}
+                      className="h-4 w-4 accent-[#134E35]"
+                    />
+                    Add GST (Apply GST &amp; save GSTIN on dealer record)
+                  </label>
+                  {includeGst && (
+                    <input
+                      value={gstin}
+                      onChange={(e) => setGstin(e.target.value.toUpperCase())}
+                      placeholder="Dealer GSTIN Number"
+                      className="w-full rounded-xl border border-emerald-300 px-3 py-2 text-sm font-semibold uppercase"
+                    />
+                  )}
+                </>
               ) : (
-                <p className="text-[11px] text-slate-400">Cart is empty — scan or select an unsold mobile.</p>
+                <>
+                  <input
+                    value={partyName}
+                    onChange={(e) => setPartyName(e.target.value)}
+                    placeholder="Customer Name *"
+                    className="w-full rounded-xl border px-3 py-2 text-sm"
+                  />
+                  <input
+                    value={partyPhone}
+                    onChange={(e) => setPartyPhone(e.target.value)}
+                    inputMode="tel"
+                    placeholder="Customer Mobile Number *"
+                    className="w-full rounded-xl border px-3 py-2 text-sm"
+                  />
+                  <textarea
+                    value={partyAddress}
+                    onChange={(e) => setPartyAddress(e.target.value)}
+                    placeholder="Customer Address"
+                    rows={2}
+                    className="w-full rounded-xl border px-3 py-2 text-sm"
+                  />
+                </>
+              )}
+            </div>
+          </div>
+
+          {/* STEP 3: Cart Summary & Checkout */}
+          <div className="space-y-4 rounded-2xl bg-white p-5 shadow-sm">
+            <h2 className="text-sm font-extrabold text-slate-900">3. Cart Summary &amp; Checkout</h2>
+
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="mb-1 block text-[10px] font-bold text-slate-500">Discount (₹)</label>
+                <input
+                  value={discount}
+                  onChange={(e) => setDiscount(e.target.value)}
+                  type="number"
+                  min="0"
+                  className="w-full rounded-lg border px-2.5 py-1.5 text-xs font-semibold"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[10px] font-bold text-slate-500">Warranty (Days)</label>
+                <input
+                  value={warrantyDays}
+                  onChange={(e) => setWarrantyDays(e.target.value)}
+                  type="number"
+                  min="0"
+                  className="w-full rounded-lg border px-2.5 py-1.5 text-xs font-semibold"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[10px] font-bold text-slate-500">Date</label>
+                <input
+                  type="date"
+                  value={sellingDate}
+                  onChange={(e) => setSellingDate(e.target.value)}
+                  className="w-full rounded-lg border px-2 py-1.5 text-xs font-semibold"
+                />
+              </div>
+            </div>
+
+            {/* GST Type Selection */}
+            {(!isBulkSale || includeGst) && (
+              <div className="space-y-1.5">
+                <p className="text-[11px] font-bold text-slate-700">Select GST Type</p>
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={() => setGstChoice('normal')}
+                    className={`rounded-xl border px-3 py-2 text-left text-xs font-bold transition ${
+                      gstChoice === 'normal'
+                        ? 'border-[#134E35] bg-emerald-50 text-[#134E35]'
+                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    9% CGST + 9% SGST
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setGstChoice('margin_scheme')}
+                    className={`rounded-xl border px-3 py-2 text-left text-xs font-bold transition ${
+                      gstChoice === 'margin_scheme'
+                        ? 'border-[#134E35] bg-emerald-50 text-[#134E35]'
+                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    Margin Scheme GST
+                  </button>
+                </div>
+                {!isBulkSale && (
+                  <button
+                    type="button"
+                    onClick={() => setGstChoice('none')}
+                    className={`w-full rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${
+                      gstChoice === 'none'
+                        ? 'border-slate-700 bg-slate-800 text-white'
+                        : 'border-slate-200 text-slate-500 hover:bg-slate-50'
+                    }`}
+                  >
+                    No GST Required
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Payment Tabs */}
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-bold text-slate-700">Payment</p>
+              <div className="grid grid-cols-3 gap-1.5">
+                {PAYMENT_TABS.map((pt) => {
+                  const active = paymentMode === pt.mode;
+                  return (
+                    <button
+                      key={pt.mode}
+                      type="button"
+                      onClick={() => setPaymentMode(pt.mode)}
+                      className={`flex items-center justify-center gap-1 rounded-xl border px-2 py-2 text-xs font-bold transition ${
+                        active
+                          ? 'border-[#134E35] bg-[#134E35] text-white'
+                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <span>{pt.emoji}</span>
+                      <span>{pt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {paymentMode === PaymentMode.SPLIT && (
+                <div className="grid grid-cols-3 gap-2 pt-1">
+                  <input value={cashAmt} onChange={(e) => setCashAmt(e.target.value)} type="number" placeholder="Cash (₹)" className="rounded-xl border px-2.5 py-1.5 text-xs" />
+                  <input value={upiAmt} onChange={(e) => setUpiAmt(e.target.value)} type="number" placeholder="UPI (₹)" className="rounded-xl border px-2.5 py-1.5 text-xs" />
+                  <input value={cardAmt} onChange={(e) => setCardAmt(e.target.value)} type="number" placeholder="Card (₹)" className="rounded-xl border px-2.5 py-1.5 text-xs" />
+                </div>
+              )}
+
+              {paymentMode === PaymentMode.DUE && (
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <input value={advancePaid} onChange={(e) => setAdvancePaid(e.target.value)} type="number" placeholder="Advance Paid (₹)" className="rounded-xl border px-2.5 py-1.5 text-xs" />
+                  <select value={advanceMode} onChange={(e) => setAdvanceMode(e.target.value as 'Cash' | 'UPI' | 'Card')} className="rounded-xl border px-2.5 py-1.5 text-xs">
+                    <option value="Cash">Advance via Cash</option>
+                    <option value="UPI">Advance via UPI</option>
+                    <option value="Card">Advance via Card</option>
+                  </select>
+                </div>
+              )}
+            </div>
+
+            {/* Summary Breakdown */}
+            <div className="space-y-1.5 border-t pt-3 text-xs">
+              <div className="flex justify-between font-semibold text-slate-700">
+                <span>Cart Total ({cartDevices.length} mobile{cartDevices.length === 1 ? '' : 's'})</span>
+                <span>{formatCurrency(cartSubtotal)}</span>
+              </div>
+              {disc > 0 && (
+                <div className="flex justify-between text-rose-600">
+                  <span>Discount</span>
+                  <span>- {formatCurrency(disc)}</span>
+                </div>
               )}
               {mrpSavings > 0 && (
-                <div className="flex justify-between font-bold text-emerald-700"><span>Customer MRP Savings</span><span>{formatCurrency(mrpSavings)}</span></div>
+                <div className="flex justify-between font-bold text-emerald-700">
+                  <span>MRP Savings</span>
+                  <span>{formatCurrency(mrpSavings)}</span>
+                </div>
               )}
-              <div className="flex justify-between"><span>GST Treatment</span><span>{gstTreatment === 'margin_scheme' ? 'Margin Sec 32(5)' : '18% GST'}</span></div>
-              <div className="flex justify-between"><span>Computed Tax (incl.)</span><span>{formatCurrency(gstPreview.totalGst)}</span></div>
+              {effectiveGstActive ? (
+                <>
+                  <div className="flex justify-between text-slate-600">
+                    <span>CGST (9%{effectiveGstTreatment === 'margin_scheme' ? ' on margin' : ''})</span>
+                    <span>{formatCurrency(gstPreview.cgst)}</span>
+                  </div>
+                  <div className="flex justify-between text-slate-600">
+                    <span>SGST (9%{effectiveGstTreatment === 'margin_scheme' ? ' on margin' : ''})</span>
+                    <span>{formatCurrency(gstPreview.sgst)}</span>
+                  </div>
+                  <div className="flex justify-between font-semibold text-slate-700">
+                    <span>Total GST (incl.)</span>
+                    <span>{formatCurrency(gstPreview.totalGst)}</span>
+                  </div>
+                </>
+              ) : (
+                <div className="flex justify-between text-slate-500">
+                  <span>GST</span>
+                  <span>Not Applied</span>
+                </div>
+              )}
               <div className="flex justify-between border-t pt-2 text-base font-extrabold text-[#134E35]">
-                <span>Net Payable</span><span>{formatCurrency(netPayable)}</span>
+                <span>Net Payable</span>
+                <span>{formatCurrency(netPayable)}</span>
               </div>
             </div>
 
             {paymentMode === PaymentMode.UPI && netPayable > 0 && (
               <div className="flex flex-col items-center rounded-xl border border-emerald-100 bg-emerald-50/50 p-3">
-                <QRCodeSVG value={`upi://pay?pa=mkcommunication@upi&pn=${encodeURIComponent(shopConfig.shopName)}&am=${netPayable}&cu=INR`} size={120} />
-                <p className="mt-2 text-[11px] font-bold text-[#134E35]">Dynamic UPI QR • {formatCurrency(netPayable)}</p>
+                <QRCodeSVG
+                  value={`upi://pay?pa=mkcommunication@upi&pn=${encodeURIComponent(shopConfig.shopName)}&am=${netPayable}&cu=INR`}
+                  size={112}
+                />
+                <p className="mt-1.5 text-[11px] font-bold text-[#134E35]">
+                  Dynamic UPI QR • {formatCurrency(netPayable)}
+                </p>
               </div>
             )}
 
-            <button
-              type="button"
-              onClick={handleCheckout}
-              disabled={
-                isCompleting ||
-                Boolean(soldImeiAlert?.isSold) ||
-                (!isDealerLot && !selectedDevice) ||
-                (isDealerLot && selectedLotDevices.length === 0) ||
-                belowMin
-              }
-              className="w-full rounded-xl bg-[#134E35] py-3 text-sm font-bold text-white hover:bg-[#0e3c29] disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {isCompleting
-                ? 'Generating Invoice...'
-                : isDealerLot
-                  ? `Complete B2B Lot (${selectedLotDevices.length}) & Generate Invoice`
-                  : 'Complete Sale & Generate Invoice'}
-            </button>
+            {/* Two Save Action Buttons */}
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={() => handleCheckout('print')}
+                disabled={isCompleting || Boolean(soldImeiAlert?.isSold) || cartDevices.length === 0 || belowMin}
+                className="flex items-center justify-center gap-1.5 rounded-xl bg-[#134E35] px-3 py-3 text-xs font-extrabold text-white hover:bg-[#0e3c29] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Printer className="h-4 w-4" />
+                {isCompleting ? 'Saving...' : 'Save & Print Invoice'}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleCheckout('whatsapp')}
+                disabled={isCompleting || Boolean(soldImeiAlert?.isSold) || cartDevices.length === 0 || belowMin}
+                className="flex items-center justify-center gap-1.5 rounded-xl border border-[#134E35] bg-emerald-50 px-3 py-3 text-xs font-extrabold text-[#134E35] hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Share2 className="h-4 w-4" />
+                {isCompleting ? 'Saving...' : 'Save & WhatsApp'}
+              </button>
+            </div>
           </div>
         </div>
       </div>
 
-      {/* Sold Status & Generated Invoice Display at the BOTTOM of Screen */}
+      {/* Bottom Completed Sale Banner */}
       {completedTxn && (
         <div className="rounded-2xl border-2 border-emerald-400 bg-emerald-50 p-4 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -897,49 +1252,25 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
               <div className="flex items-center gap-2">
                 <CheckCircle2 className="h-5 w-5 text-[#134E35]" />
                 <p className="text-sm font-extrabold text-[#134E35]">
-                  {completedTxn.itemCount > 1 ? 'B2B Lot Sale Complete' : 'Sale Complete'} • {completedTxn.invoiceNumber}
+                  {completedTxn.itemCount > 1 ? 'Bulk Sale Complete' : 'Sale Complete'} • {completedTxn.invoiceNumber}
                 </p>
-                <span className="rounded-full bg-[#134E35] px-2.5 py-0.5 text-[10px] font-extrabold text-white">
-                  SOLD
-                </span>
               </div>
-              <p className="mt-0.5 text-xs font-medium text-slate-700">
-                {completedTxn.itemTitle} • {formatCurrency(completedTxn.amount)} • {completedTxn.paymentMode} • Party: {completedTxn.partyName}
+              <p className="text-xs font-semibold text-slate-700">
+                {completedTxn.itemTitle} • {completedTxn.partyName} • {formatCurrency(completedTxn.amount)}
               </p>
-              {completedTxn.itemCount > 1 && completedTxn.imei && (
-                <p className="mt-0.5 text-[11px] text-slate-500">IMEIs: {completedTxn.imei.split(',').join(', ')}</p>
-              )}
             </div>
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
                 onClick={() => printSaleInvoiceDirectly(completedTxn, completedDevice, shopConfig, false)}
-                className="flex items-center gap-1.5 rounded-xl bg-[#134E35] px-3.5 py-2 text-xs font-extrabold text-white hover:bg-[#0e3c29]"
+                className="flex items-center gap-1 rounded-xl bg-[#134E35] px-3 py-1.5 text-xs font-bold text-white"
               >
-                <Printer className="h-4 w-4" /> Print Invoice
+                <Printer className="h-3.5 w-3.5" /> Print Invoice
               </button>
               <button
                 type="button"
-                onClick={() => printSaleInvoiceDirectly(completedTxn, completedDevice, shopConfig, true)}
-                className="flex items-center gap-1 rounded-xl border border-[#134E35] bg-white px-3 py-2 text-xs font-bold text-[#134E35]"
-              >
-                <Printer className="h-3.5 w-3.5" /> 80mm Print
-              </button>
-              <button
-                type="button"
-                onClick={() => exportSaleInvoicePdf(completedTxn, completedDevice, shopConfig, false)}
-                className="flex items-center gap-1 rounded-xl border border-emerald-700 bg-white px-3 py-2 text-xs font-bold text-[#134E35]"
-              >
-                <FileText className="h-3.5 w-3.5" /> Download PDF
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  shareWhatsAppText(
-                    `Invoice ${completedTxn.invoiceNumber}\n${shopConfig.shopName}\nItem: ${completedTxn.itemTitle}\nIMEI(s): ${completedTxn.imei}\nTotal: ${formatCurrency(completedTxn.amount)}\nWarranty: ${completedTxn.warrantyDays} days`
-                  )
-                }
-                className="flex items-center gap-1 rounded-xl bg-emerald-200 px-3 py-2 text-xs font-bold text-emerald-950"
+                onClick={() => shareWhatsAppText(buildWhatsAppMessage(completedTxn), completedTxn.partyPhone)}
+                className="flex items-center gap-1 rounded-xl border border-[#134E35] bg-white px-3 py-1.5 text-xs font-bold text-[#134E35]"
               >
                 <Share2 className="h-3.5 w-3.5" /> WhatsApp
               </button>
