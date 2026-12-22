@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowRightLeft,
   Check,
   Copy,
@@ -8,15 +9,18 @@ import {
   Eye,
   FileSpreadsheet,
   History,
+  IndianRupee,
   MapPin,
-  Package,
   Printer,
   QrCode,
   Search,
   Share2,
   SlidersHorizontal,
   Tag,
+  TrendingUp,
   Truck,
+  Wallet,
+  Boxes,
   X
 } from 'lucide-react';
 import { useMobiCart } from '../context/MobiCartContext';
@@ -25,6 +29,15 @@ import { DeviceGrade, DeviceStatus, PhoneDevice } from '../types/models';
 import { formatCurrency, formatDate } from '../services/gstAndMath';
 import { exportReadyStockXlsx, exportStockStandardCsv, maskImei } from '../services/exporters';
 import { formatStockStatusLabel } from '../data/standardStockSchema';
+import {
+  computeDevicePnl,
+  formatCleanModelName,
+  formatConfiguration,
+  formatReadableLocation,
+  formatSignedCurrency,
+  normalizeBrandCase,
+  splitMaskedImei
+} from '../utils/stockDisplay';
 import { BarcodeScannerModal, BarcodeSvg } from '../components/BarcodeWidgets';
 import { DeviceDataTable, TableColumn } from '../components/DeviceDataTable';
 import { LightboxState, PhotoGallerySection, PhotoLightboxModal } from '../components/PhotoGalleryLightbox';
@@ -37,7 +50,9 @@ import {
 } from '../components/StockManagementModals';
 
 type MainTab = 'overview' | 'labels';
-type QuickFilterKey = 'all' | 'ready' | 'share' | 'dealer';
+type PrimaryStatusTab = 'all' | 'ready' | 'sold';
+type ChannelFilterKey = 'none' | 'share' | 'dealer';
+type BulkStatusOption = 'Ready to Sell' | 'Under Repair' | 'Reserved' | 'Sold';
 
 function isReadyToSellDevice(d: PhoneDevice): boolean {
   return d.status === DeviceStatus.IN_STOCK && (d.readyToSell || Boolean(d.diagnosticPassed));
@@ -53,23 +68,70 @@ function isDealerRelatedDevice(d: PhoneDevice): boolean {
   );
 }
 
-function getDisplayStatus(d: PhoneDevice): { label: string; badgeClass: string } {
+function getDisplayStatus(d: PhoneDevice): { label: string; badgeClass: string; dotClass: string } {
   if (d.status === DeviceStatus.SOLD) {
-    return { label: 'Sold', badgeClass: 'bg-slate-100 text-slate-600' };
+    return {
+      label: 'Sold',
+      badgeClass: 'bg-sky-50 text-sky-700 ring-1 ring-inset ring-sky-200/80',
+      dotClass: 'bg-sky-500'
+    };
   }
   if (d.status === DeviceStatus.IN_REPAIR) {
-    return { label: 'Under Repair', badgeClass: 'bg-amber-50 text-amber-700' };
+    return {
+      label: 'Under Repair',
+      badgeClass: 'bg-orange-50 text-orange-700 ring-1 ring-inset ring-orange-200/80',
+      dotClass: 'bg-orange-500'
+    };
   }
   if (d.status === DeviceStatus.RESERVED) {
-    return { label: 'Reserved', badgeClass: 'bg-slate-100 text-slate-700' };
+    return {
+      label: 'Reserved',
+      badgeClass: 'bg-slate-100 text-slate-700 ring-1 ring-inset ring-slate-200',
+      dotClass: 'bg-slate-400'
+    };
   }
   if (d.status === DeviceStatus.IN_TRANSIT) {
-    return { label: 'In Transit', badgeClass: 'bg-slate-100 text-slate-700' };
+    return {
+      label: 'In Transit',
+      badgeClass: 'bg-indigo-50 text-indigo-700 ring-1 ring-inset ring-indigo-200/80',
+      dotClass: 'bg-indigo-500'
+    };
   }
   if (isDealerRelatedDevice(d) && !isReadyToSellDevice(d)) {
-    return { label: 'Dealer', badgeClass: 'bg-slate-100 text-slate-800' };
+    return {
+      label: 'Dealer',
+      badgeClass: 'bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-200/80',
+      dotClass: 'bg-amber-500'
+    };
   }
-  return { label: 'Ready to Sell', badgeClass: 'bg-emerald-50 text-[#134E35]' };
+  return {
+    label: 'Ready to Sell',
+    badgeClass: 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200/80',
+    dotClass: 'bg-emerald-500'
+  };
+}
+
+function getReadyPriceWarning(d: PhoneDevice): {
+  missingBuy: boolean;
+  missingSell: boolean;
+  tooltip: string | null;
+} {
+  const isReady = getDisplayStatus(d).label === 'Ready to Sell';
+  if (!isReady) return { missingBuy: false, missingSell: false, tooltip: null };
+  const buy = Number(d.buyPrice ?? d.BuyingPrice ?? 0) || 0;
+  const sell = Number(d.targetSellPrice ?? d.SellingPrice ?? 0) || 0;
+  const missingBuy = buy <= 0;
+  const missingSell = sell <= 0;
+  if (missingBuy && missingSell) {
+    return { missingBuy: true, missingSell: true, tooltip: 'Ready to Sell — missing Buy Price and Sell Price' };
+  }
+  if (missingBuy) {
+    return { missingBuy: true, missingSell: false, tooltip: 'Ready to Sell — missing Buy Price' };
+  }
+  if (missingSell) {
+    return { missingBuy: false, missingSell: true, tooltip: 'Ready to Sell — missing Sell Price' };
+  }
+  return { missingBuy: false, missingSell: false, tooltip: null };
 }
 
 export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab = 'ready' }) => {
@@ -106,9 +168,14 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
   const [searchQuery, setSearchQuery] = useState('');
   const [scannerOpen, setScannerOpen] = useState(false);
 
-  // Quick-filter tabs
-  const [quickFilter, setQuickFilter] = useState<QuickFilterKey>('all');
+  // Separated Primary Status Tabs & Overlapping Channel/Tag Filters
+  const [statusTab, setStatusTab] = useState<PrimaryStatusTab>('all');
+  const [channelFilter, setChannelFilter] = useState<ChannelFilterKey>('none');
   const [locationFilter, setLocationFilter] = useState<string>('ALL');
+
+  // Bulk status update controls
+  const [bulkStatusValue, setBulkStatusValue] = useState<BulkStatusOption>('Ready to Sell');
+  const [bulkUpdating, setBulkUpdating] = useState(false);
 
   // Collapsible Advanced Filters
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -162,11 +229,8 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
     return () => window.removeEventListener('keydown', onKey);
   }, [detailDev, lightbox]);
 
-  const resolveLocation = (d: PhoneDevice) => {
-    const resolved = branchName(d.branchId);
-    if (resolved && resolved !== d.branchId) return resolved;
-    return d.DefaultLocation || resolved || '—';
-  };
+  const resolveLocation = (d: PhoneDevice) =>
+    formatReadableLocation(d.branchId, branchName(d.branchId), d.DefaultLocation);
 
   const handleCopyImei = async (key: string, fullImei: string) => {
     if (!fullImei) return;
@@ -180,14 +244,14 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
     }
   };
 
-  // Dynamic filter dropdown options from real DB records
+  // Dynamic filter dropdown options from real DB records (normalized brand casing)
   const filterOptions = useMemo(() => {
     const uniq = (vals: (string | undefined)[]) =>
       Array.from(new Set(vals.map((v) => (v || '').trim()).filter(Boolean))).sort((a, b) =>
         a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
       );
     return {
-      brands: uniq(allDbDevices.map((d) => d.brand || d.Brand)),
+      brands: uniq(allDbDevices.map((d) => normalizeBrandCase(d.brand || d.Brand))),
       rams: uniq(allDbDevices.map((d) => d.ram || d.RAM)),
       storages: uniq(allDbDevices.map((d) => d.storage || d.Storage)),
       colors: uniq(allDbDevices.map((d) => d.color || d.Color)),
@@ -197,13 +261,14 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
     };
   }, [allDbDevices]);
 
-  // Live counts for quick tabs
+  // Live counts scoped to selected location (status tabs vs overlapping channel filters)
   const counts = useMemo(() => {
     const base =
       locationFilter === 'ALL' ? allDbDevices : allDbDevices.filter((d) => d.branchId === locationFilter);
     return {
       all: base.length,
       ready: base.filter(isReadyToSellDevice).length,
+      sold: base.filter((d) => d.status === DeviceStatus.SOLD).length,
       share: base.filter((d) => d.status === DeviceStatus.IN_STOCK).length,
       dealer: base.filter(isDealerRelatedDevice).length
     };
@@ -224,7 +289,8 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
 
   const clearAllFilters = () => {
     setSearchQuery('');
-    setQuickFilter('all');
+    setStatusTab('all');
+    setChannelFilter('none');
     setLocationFilter('ALL');
     setBrandFilter('All');
     setRamFilter('All');
@@ -245,15 +311,16 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
 
     return allDbDevices.filter((d) => {
       if (locationFilter !== 'ALL' && d.branchId !== locationFilter) return false;
-      if (quickFilter === 'ready' && !isReadyToSellDevice(d)) return false;
-      if (quickFilter === 'share' && d.status !== DeviceStatus.IN_STOCK) return false;
-      if (quickFilter === 'dealer' && !isDealerRelatedDevice(d)) return false;
+      if (statusTab === 'ready' && !isReadyToSellDevice(d)) return false;
+      if (statusTab === 'sold' && d.status !== DeviceStatus.SOLD) return false;
+      if (channelFilter === 'share' && d.status !== DeviceStatus.IN_STOCK) return false;
+      if (channelFilter === 'dealer' && !isDealerRelatedDevice(d)) return false;
 
       if (q) {
         const i1 = String(d.imei || d.IMEI1 || '').replace(/\s+/g, '').toLowerCase();
         const i2 = String(d.imei2 || d.IMEI2 || '').replace(/\s+/g, '').toLowerCase();
         const text = [
-          d.brand || d.Brand,
+          normalizeBrandCase(d.brand || d.Brand),
           d.model || d.Model,
           d.ram || d.RAM,
           d.storage || d.Storage,
@@ -270,7 +337,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
         if (!i1.includes(qNoSpace) && !i2.includes(qNoSpace) && !text.includes(q)) return false;
       }
 
-      if (brandFilter !== 'All' && (d.brand || d.Brand || '') !== brandFilter) return false;
+      if (brandFilter !== 'All' && normalizeBrandCase(d.brand || d.Brand) !== brandFilter) return false;
       if (ramFilter !== 'All' && (d.ram || d.RAM || '') !== ramFilter) return false;
       if (storageFilter !== 'All' && (d.storage || d.Storage || '') !== storageFilter) return false;
       if (colorFilter !== 'All' && (d.color || d.Color || '') !== colorFilter) return false;
@@ -290,7 +357,8 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
   }, [
     allDbDevices,
     locationFilter,
-    quickFilter,
+    statusTab,
+    channelFilter,
     searchQuery,
     brandFilter,
     ramFilter,
@@ -302,6 +370,62 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
     maxPrice,
     branchName
   ]);
+
+  // Financial KPIs computed strictly from the current filtered rows
+  const kpiSummary = useMemo(() => {
+    let totalInvested = 0;
+    let investedCount = 0;
+    let expectedRevenue = 0;
+    let pricedRevenueCount = 0;
+    let realizedProfit = 0;
+    let realizedCount = 0;
+    let missingPriceWarnings = 0;
+
+    for (const d of filteredDevices) {
+      const buy = Number(d.buyPrice ?? d.BuyingPrice ?? 0) || 0;
+      const repair = Number(d.repairCost ?? 0) || 0;
+      if (buy > 0 || repair > 0) {
+        totalInvested += buy + repair;
+        investedCount++;
+      }
+
+      if (d.status === DeviceStatus.SOLD) {
+        const sold = Number(d.soldPrice ?? 0) || 0;
+        const disc = Number(d.discount ?? 0) || 0;
+        if (sold > 0) {
+          expectedRevenue += Math.max(0, sold - disc);
+          pricedRevenueCount++;
+        }
+      } else {
+        const target = Number(d.targetSellPrice ?? d.SellingPrice ?? 0) || 0;
+        if (target > 0) {
+          expectedRevenue += target;
+          pricedRevenueCount++;
+        }
+      }
+
+      const pnl = computeDevicePnl(d);
+      if (pnl.isRealized && pnl.value !== null) {
+        realizedProfit += pnl.value;
+        realizedCount++;
+      }
+
+      if (getReadyPriceWarning(d).tooltip) {
+        missingPriceWarnings++;
+      }
+    }
+
+    return {
+      totalStock: filteredDevices.length,
+      totalInvested,
+      investedCount,
+      expectedRevenue,
+      pricedRevenueCount,
+      realizedProfit,
+      realizedCount,
+      missingPriceWarnings
+    };
+  }, [filteredDevices]);
 
   const selectedDevices = useMemo(
     () => allDbDevices.filter((d) => Boolean(selectedRowIds[d.id])),
@@ -338,6 +462,31 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
     setMainTab('labels');
   };
 
+  const handleBulkStatusUpdate = async () => {
+    if (selectedDevices.length === 0 || bulkUpdating) return;
+    setBulkUpdating(true);
+    try {
+      const targetPatch =
+        bulkStatusValue === 'Ready to Sell'
+          ? { status: DeviceStatus.IN_STOCK, readyToSell: true }
+          : bulkStatusValue === 'Under Repair'
+            ? { status: DeviceStatus.IN_REPAIR, readyToSell: false }
+            : bulkStatusValue === 'Reserved'
+              ? { status: DeviceStatus.RESERVED, readyToSell: false }
+              : { status: DeviceStatus.SOLD, readyToSell: false };
+
+      for (const dev of selectedDevices) {
+        await updateDeviceRecord({ ...dev, ...targetPatch });
+      }
+      showToast(`Updated ${selectedDevices.length} device(s) to ${bulkStatusValue}`);
+      setSelectedRowIds({});
+    } catch {
+      showToast('Failed to update status for selected devices');
+    } finally {
+      setBulkUpdating(false);
+    }
+  };
+
   // Label Studio helpers
   const labelCandidateDevices = useMemo(() => {
     const q = labelSearch.trim().toLowerCase();
@@ -352,7 +501,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
     [allDbDevices, labelSelectedIds]
   );
 
-  // Checkbox + 9 essential columns (minimal, readable, zero clutter)
+  // Checkbox + clean normalized columns with financial visibility
   const tableColumns = useMemo<TableColumn<PhoneDevice>[]>(() => {
     const cols: TableColumn<PhoneDevice>[] = [
       {
@@ -386,7 +535,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                 e.stopPropagation();
                 setSelectedRowIds((prev) => ({ ...prev, [d.id]: e.target.checked }));
               }}
-              aria-label={`Select ${d.brand} ${d.model}`}
+              aria-label={`Select ${normalizeBrandCase(d.brand || d.Brand)} ${formatCleanModelName(d.brand || d.Brand, d.model || d.Model)}`}
               className="h-4 w-4 cursor-pointer rounded accent-[#134E35]"
             />
           </div>
@@ -395,22 +544,31 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
       {
         id: 'device',
         label: 'Device',
-        sortValue: (d) => `${d.brand || d.Brand || ''} ${d.model || d.Model || ''}`.trim(),
-        render: (d) => (
-          <div className="max-w-[200px]">
-            <p className="truncate font-semibold text-slate-900">{d.model || d.Model || '—'}</p>
-            <p className="truncate text-[11px] text-slate-500">{d.brand || d.Brand || '—'}</p>
-          </div>
-        )
+        sortValue: (d) => {
+          const b = normalizeBrandCase(d.brand || d.Brand);
+          const m = formatCleanModelName(b, d.model || d.Model);
+          return `${b} ${m}`.trim();
+        },
+        render: (d) => {
+          const cleanBrand = normalizeBrandCase(d.brand || d.Brand);
+          const cleanModel = formatCleanModelName(cleanBrand, d.model || d.Model);
+          return (
+            <div className="max-w-[200px]">
+              <p className="truncate font-semibold text-slate-900">{cleanModel}</p>
+              <p className="truncate text-[11px] font-medium text-slate-500">{cleanBrand || '—'}</p>
+            </div>
+          );
+        }
       },
       {
         id: 'configuration',
         label: 'Configuration',
-        sortValue: (d) => `${d.ram || ''} ${d.storage || ''}`,
-        render: (d) => {
-          const specs = [d.ram || d.RAM, d.storage || d.Storage, d.color || d.Color].filter(Boolean);
-          return <span className="text-[12px] text-slate-600">{specs.length ? specs.join(' · ') : '—'}</span>;
-        }
+        sortValue: (d) => formatConfiguration(d.ram || d.RAM, d.storage || d.Storage, d.color || d.Color),
+        render: (d) => (
+          <span className="text-[12px] text-slate-600">
+            {formatConfiguration(d.ram || d.RAM, d.storage || d.Storage, d.color || d.Color)}
+          </span>
+        )
       },
       {
         id: 'imei',
@@ -418,11 +576,20 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
         sortValue: (d) => d.imei || d.IMEI1 || '',
         render: (d) => {
           const fullImei = d.imei || d.IMEI1 || '';
+          const parts = splitMaskedImei(fullImei);
           const isCopied = copiedId === d.id;
           return (
             <div className="inline-flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-              <span className="font-mono text-[12px] tracking-tight text-slate-700">
-                {fullImei ? maskImei(fullImei) : '—'}
+              <span className="font-mono text-[12px] tracking-tight text-slate-500">
+                {parts ? (
+                  <>
+                    <span>{parts.prefix}</span>
+                    <span className="text-slate-400">{parts.mask}</span>
+                    <span className="font-bold text-slate-900">{parts.tail}</span>
+                  </>
+                ) : (
+                  '—'
+                )}
               </span>
               {fullImei && (
                 <button
@@ -455,32 +622,104 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
         sortValue: (d) => Number(d.buyPrice ?? d.BuyingPrice ?? 0) || 0,
         render: (d) => {
           const v = Number(d.buyPrice ?? d.BuyingPrice ?? 0) || 0;
-          return <span className="text-[12px] font-medium text-slate-600">{v > 0 ? formatCurrency(v) : '—'}</span>;
+          const warn = getReadyPriceWarning(d);
+          if (v <= 0) {
+            return (
+              <span className="inline-flex items-center justify-end gap-1 text-[12px] font-medium text-slate-400">
+                {warn.missingBuy && (
+                  <span title="Ready to Sell — missing Buy Price" className="text-amber-500">
+                    <AlertTriangle className="h-3.5 w-3.5" />
+                  </span>
+                )}
+                —
+              </span>
+            );
+          }
+          return <span className="text-[12px] font-medium text-slate-700">{formatCurrency(v)}</span>;
+        }
+      });
+    }
+
+    cols.push({
+      id: 'sellPrice',
+      label: 'Sell Price',
+      align: 'right',
+      sortValue: (d) => Number(d.targetSellPrice ?? d.SellingPrice ?? 0) || 0,
+      render: (d) => {
+        const v = Number(d.targetSellPrice ?? d.SellingPrice ?? 0) || 0;
+        const warn = getReadyPriceWarning(d);
+        if (v <= 0) {
+          return (
+            <span className="inline-flex items-center justify-end gap-1 text-[12px] font-medium text-slate-400">
+              {warn.missingSell && (
+                <span title="Ready to Sell — missing Sell Price" className="text-amber-500">
+                  <AlertTriangle className="h-3.5 w-3.5" />
+                </span>
+              )}
+              —
+            </span>
+          );
+        }
+        return <span className="text-[13px] font-semibold text-slate-900">{formatCurrency(v)}</span>;
+      }
+    });
+
+    if (!isSeller) {
+      cols.push({
+        id: 'pnl',
+        label: 'P&L',
+        align: 'right',
+        sortValue: (d) => {
+          const p = computeDevicePnl(d);
+          return p.value === null ? Number.NEGATIVE_INFINITY : p.value;
+        },
+        render: (d) => {
+          const pnl = computeDevicePnl(d);
+          if (pnl.value === null) {
+            return <span className="text-[12px] text-slate-400">—</span>;
+          }
+          const colorCls =
+            pnl.value > 0
+              ? 'text-emerald-700'
+              : pnl.value < 0
+                ? 'text-rose-600'
+                : 'text-slate-600';
+          return (
+            <span
+              title={pnl.isRealized ? 'Realized Profit & Loss (Sold)' : 'Projected Profit & Loss (Sell − Buy − Repair)'}
+              className={`text-[12px] font-semibold ${colorCls}`}
+            >
+              {formatSignedCurrency(pnl.value)}
+            </span>
+          );
         }
       });
     }
 
     cols.push(
       {
-        id: 'sellPrice',
-        label: 'Sell Price',
-        align: 'right',
-        sortValue: (d) => Number(d.targetSellPrice ?? d.SellingPrice ?? 0) || 0,
-        render: (d) => {
-          const v = Number(d.targetSellPrice ?? d.SellingPrice ?? 0) || 0;
-          return <span className="text-[13px] font-semibold text-slate-900">{v > 0 ? formatCurrency(v) : '—'}</span>;
-        }
-      },
-      {
         id: 'status',
         label: 'Status',
         sortValue: (d) => getDisplayStatus(d).label,
         render: (d) => {
           const st = getDisplayStatus(d);
+          const warn = getReadyPriceWarning(d);
           return (
-            <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-medium ${st.badgeClass}`}>
-              {st.label}
-            </span>
+            <div className="inline-flex items-center gap-1.5">
+              <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${st.badgeClass}`}>
+                <span className={`h-1.5 w-1.5 rounded-full ${st.dotClass}`} />
+                {st.label}
+              </span>
+              {warn.tooltip && (
+                <span
+                  title={warn.tooltip}
+                  aria-label={warn.tooltip}
+                  className="inline-flex text-amber-500"
+                >
+                  <AlertTriangle className="h-3.5 w-3.5" />
+                </span>
+              )}
+            </div>
           );
         }
       },
@@ -501,7 +740,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
               onClick={() => setDetailDev(dev)}
               title="View Details"
               aria-label="View Details"
-              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-900"
+              className="min-h-0 rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-900"
             >
               <Eye className="h-4 w-4" />
             </button>
@@ -510,7 +749,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
               onClick={() => setEditDev(dev)}
               title="Edit"
               aria-label="Edit"
-              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-900"
+              className="min-h-0 rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-900"
             >
               <Edit3 className="h-4 w-4" />
             </button>
@@ -519,7 +758,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
               onClick={() => openLabelsFor([dev])}
               title="Generate Label"
               aria-label="Generate Label"
-              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-emerald-50 hover:text-[#134E35]"
+              className="min-h-0 rounded-lg p-1.5 text-slate-400 transition hover:bg-emerald-50 hover:text-[#134E35]"
             >
               <Tag className="h-4 w-4" />
             </button>
@@ -528,7 +767,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
               onClick={() => setSingleShareDevice(dev)}
               title="Share"
               aria-label="Share"
-              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-emerald-50 hover:text-[#134E35]"
+              className="min-h-0 rounded-lg p-1.5 text-slate-400 transition hover:bg-emerald-50 hover:text-[#134E35]"
             >
               <Share2 className="h-4 w-4" />
             </button>
@@ -537,7 +776,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
               onClick={() => setHistoryDev(dev)}
               title="History"
               aria-label="History"
-              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-900"
+              className="min-h-0 rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-900"
             >
               <History className="h-4 w-4" />
             </button>
@@ -616,6 +855,81 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
 
       {mainTab === 'overview' ? (
         <div className="space-y-3.5">
+          {/* Compact KPI Summary Bar (calculated from current filtered rows) */}
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <div className="rounded-2xl border border-slate-200/90 bg-white px-4 py-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                <span>Total Stock</span>
+                <Boxes className="h-3.5 w-3.5 text-slate-400" />
+              </div>
+              <p className="mt-1.5 text-xl font-bold tracking-tight text-slate-900 tabular-nums">
+                {kpiSummary.totalStock}
+              </p>
+              <p className="mt-0.5 text-[11px] text-slate-500">
+                {kpiSummary.missingPriceWarnings > 0 ? (
+                  <span className="inline-flex items-center gap-1 font-medium text-amber-600">
+                    <AlertTriangle className="h-3 w-3" /> {kpiSummary.missingPriceWarnings} missing price
+                  </span>
+                ) : (
+                  'Current filtered view'
+                )}
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-slate-200/90 bg-white px-4 py-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                <span>Total Invested</span>
+                <Wallet className="h-3.5 w-3.5 text-slate-400" />
+              </div>
+              <p className="mt-1.5 text-xl font-bold tracking-tight text-slate-900 tabular-nums">
+                {isSeller ? '—' : formatCurrency(kpiSummary.totalInvested)}
+              </p>
+              <p className="mt-0.5 text-[11px] text-slate-500">
+                {isSeller ? 'Restricted for role' : `${kpiSummary.investedCount} priced unit${kpiSummary.investedCount === 1 ? '' : 's'}`}
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-slate-200/90 bg-white px-4 py-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                <span>Expected Revenue</span>
+                <IndianRupee className="h-3.5 w-3.5 text-slate-400" />
+              </div>
+              <p className="mt-1.5 text-xl font-bold tracking-tight text-slate-900 tabular-nums">
+                {formatCurrency(kpiSummary.expectedRevenue)}
+              </p>
+              <p className="mt-0.5 text-[11px] text-slate-500">
+                {kpiSummary.pricedRevenueCount} priced unit{kpiSummary.pricedRevenueCount === 1 ? '' : 's'}
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-slate-200/90 bg-white px-4 py-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                <span>Realized Profit</span>
+                <TrendingUp className="h-3.5 w-3.5 text-slate-400" />
+              </div>
+              <p
+                className={`mt-1.5 text-xl font-bold tracking-tight tabular-nums ${
+                  isSeller || kpiSummary.realizedCount === 0
+                    ? 'text-slate-900'
+                    : kpiSummary.realizedProfit > 0
+                      ? 'text-emerald-700'
+                      : kpiSummary.realizedProfit < 0
+                        ? 'text-rose-600'
+                        : 'text-slate-900'
+                }`}
+              >
+                {isSeller || kpiSummary.realizedCount === 0 ? '—' : formatSignedCurrency(kpiSummary.realizedProfit)}
+              </p>
+              <p className="mt-0.5 text-[11px] text-slate-500">
+                {isSeller
+                  ? 'Restricted for role'
+                  : kpiSummary.realizedCount === 0
+                    ? 'No sold items in view'
+                    : `From ${kpiSummary.realizedCount} sold unit${kpiSummary.realizedCount === 1 ? '' : 's'}`}
+              </p>
+            </div>
+          </div>
+
           {/* Prominent IMEI Search Field with Barcode Scanner */}
           <div className="flex items-stretch overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] focus-within:border-[#134E35] focus-within:ring-1 focus-within:ring-[#134E35]">
             <span className="flex items-center pl-4 text-slate-400">
@@ -636,7 +950,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                   searchInputRef.current?.focus();
                 }}
                 aria-label="Clear search"
-                className="px-2.5 text-slate-400 hover:text-slate-700"
+                className="min-h-0 px-2.5 text-slate-400 hover:text-slate-700"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -651,20 +965,71 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
             </button>
           </div>
 
-          {/* Simple Filter Tabs + Collapsible Advanced Filters Toggle */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setQuickFilter('all')}
-                className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition ${
-                  quickFilter === 'all'
-                    ? 'bg-slate-900 text-white'
-                    : 'border border-slate-200 bg-white text-slate-600 hover:text-slate-900'
-                }`}
+          {/* Separated Primary Status Tabs + Overlapping Channel Filters */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Primary Status Tabs (mutually exclusive) */}
+              <div
+                role="tablist"
+                aria-label="Primary stock status"
+                className="inline-flex items-center gap-0.5 rounded-full border border-slate-200/80 bg-slate-100/90 p-1"
               >
-                All Stock <span className="ml-1 opacity-70 tabular-nums">{counts.all}</span>
-              </button>
+                {(
+                  [
+                    { key: 'all', label: 'All Stock', count: counts.all },
+                    { key: 'ready', label: 'Ready to Sell', count: counts.ready },
+                    { key: 'sold', label: 'Sold', count: counts.sold }
+                  ] as const
+                ).map((t) => (
+                  <button
+                    key={t.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={statusTab === t.key}
+                    onClick={() => setStatusTab(t.key)}
+                    className={`min-h-0 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                      statusTab === t.key
+                        ? t.key === 'ready'
+                          ? 'bg-[#134E35] text-white shadow-sm'
+                          : t.key === 'sold'
+                            ? 'bg-sky-700 text-white shadow-sm'
+                            : 'bg-white text-slate-900 shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {t.label} <span className="ml-1 opacity-75 tabular-nums">{t.count}</span>
+                  </button>
+                ))}
+              </div>
+
+              <span className="hidden h-5 w-px bg-slate-200 sm:inline-block" aria-hidden="true" />
+
+              {/* Overlapping Tag / Channel Filters */}
+              <div className="inline-flex items-center gap-1.5" title="Channel filters can overlap with status tabs">
+                <span className="text-[11px] font-medium uppercase tracking-wide text-slate-400">Tags:</span>
+                {(
+                  [
+                    { key: 'share', label: 'Share', count: counts.share, activeCls: 'border-emerald-300 bg-emerald-50 text-emerald-800' },
+                    { key: 'dealer', label: 'Dealer', count: counts.dealer, activeCls: 'border-amber-300 bg-amber-50 text-amber-800' }
+                  ] as const
+                ).map((f) => {
+                  const active = channelFilter === f.key;
+                  return (
+                    <button
+                      key={f.key}
+                      type="button"
+                      onClick={() => setChannelFilter(active ? 'none' : f.key)}
+                      className={`min-h-0 rounded-full border border-dashed px-3 py-1 text-xs font-medium transition ${
+                        active
+                          ? `${f.activeCls} border-solid font-semibold`
+                          : 'border-slate-300 bg-white text-slate-600 hover:border-slate-400 hover:text-slate-900'
+                      }`}
+                    >
+                      {f.label} <span className="ml-1 opacity-70 tabular-nums">{f.count}</span>
+                    </button>
+                  );
+                })}
+              </div>
 
               <div className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700">
                 <MapPin className="h-3.5 w-3.5 text-slate-400" />
@@ -677,39 +1042,18 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                   <option value="ALL">All Locations</option>
                   {branches.map((b) => (
                     <option key={b.id} value={b.id}>
-                      {b.name}
+                      {formatReadableLocation(b.id, b.name)}
                     </option>
                   ))}
                 </select>
               </div>
-
-              {(
-                [
-                  { key: 'ready', label: 'Ready to Sell', count: counts.ready },
-                  { key: 'share', label: 'Share', count: counts.share },
-                  { key: 'dealer', label: 'Dealer', count: counts.dealer }
-                ] as const
-              ).map((t) => (
-                <button
-                  key={t.key}
-                  type="button"
-                  onClick={() => setQuickFilter(t.key)}
-                  className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition ${
-                    quickFilter === t.key
-                      ? 'bg-[#134E35] text-white'
-                      : 'border border-slate-200 bg-white text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {t.label} <span className="ml-1 opacity-70 tabular-nums">{t.count}</span>
-                </button>
-              ))}
             </div>
 
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => setFiltersOpen((v) => !v)}
-                className={`flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium transition ${
+                className={`min-h-0 flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium transition ${
                   filtersOpen || activeAdvancedCount > 0
                     ? 'border-[#134E35] bg-emerald-50 text-[#134E35]'
                     : 'border-slate-200 bg-white text-slate-600 hover:text-slate-900'
@@ -718,11 +1062,11 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                 <SlidersHorizontal className="h-3.5 w-3.5" />
                 Filters{activeAdvancedCount > 0 ? ` (${activeAdvancedCount})` : ''}
               </button>
-              {(activeAdvancedCount > 0 || locationFilter !== 'ALL' || quickFilter !== 'all' || searchQuery) && (
+              {(activeAdvancedCount > 0 || locationFilter !== 'ALL' || statusTab !== 'all' || channelFilter !== 'none' || searchQuery) && (
                 <button
                   type="button"
                   onClick={clearAllFilters}
-                  className="text-xs font-medium text-slate-500 hover:text-slate-900"
+                  className="min-h-0 text-xs font-medium text-slate-500 hover:text-slate-900"
                 >
                   Clear
                 </button>
@@ -780,39 +1124,103 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
             </div>
           )}
 
-          {/* Minimal 9-Column Inventory Table */}
+          {/* Inventory Table */}
           <DeviceDataTable
             items={filteredDevices}
             rowKey={(d) => d.id}
             defaultSortId="device"
+            isRowSelected={(d) => Boolean(selectedRowIds[d.id])}
             onRowClick={(dev) => setDetailDev(dev)}
             columns={tableColumns}
             emptyMessage="No devices match your search or filters."
           />
 
-          {/* Subtle bulk bar if any selected externally */}
+          {/* Contextual Bulk Actions Bar */}
           {selectedDevices.length > 0 && (
-            <div className="sticky bottom-16 z-20 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-slate-900 px-5 py-3 text-white shadow-xl lg:bottom-4">
-              <span className="text-xs font-semibold">{selectedDevices.length} selected</span>
+            <div className="sticky bottom-16 z-30 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-700/80 bg-slate-900 px-4 py-3 text-white shadow-[0_14px_36px_-10px_rgba(15,23,42,0.5)] lg:bottom-4">
+              <div className="flex items-center gap-2.5">
+                <span className="inline-flex h-6 min-w-[24px] items-center justify-center rounded-full bg-emerald-500 px-2 text-[11px] font-bold text-white tabular-nums">
+                  {selectedDevices.length}
+                </span>
+                <span className="text-xs font-semibold">selected</span>
+              </div>
+
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => openLabelsFor(selectedDevices)}
-                  className="rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-slate-900"
+                  className="inline-flex min-h-0 items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-slate-900 transition hover:bg-slate-100"
                 >
-                  Labels
+                  <Printer className="h-3.5 w-3.5" /> Print Labels
                 </button>
+
+                <div className="inline-flex items-center overflow-hidden rounded-lg border border-slate-600 bg-slate-800">
+                  <select
+                    aria-label="Bulk update status"
+                    value={bulkStatusValue}
+                    onChange={(e) => setBulkStatusValue(e.target.value as BulkStatusOption)}
+                    className="bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-white focus:outline-none"
+                  >
+                    <option value="Ready to Sell">Ready to Sell</option>
+                    <option value="Under Repair">Under Repair</option>
+                    <option value="Reserved">Reserved</option>
+                    <option value="Sold">Sold</option>
+                  </select>
+                  <button
+                    type="button"
+                    disabled={bulkUpdating}
+                    onClick={handleBulkStatusUpdate}
+                    className="min-h-0 border-l border-slate-600 bg-[#134E35] px-2.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[#1a6344] disabled:opacity-60"
+                  >
+                    {bulkUpdating ? 'Saving...' : 'Update Status'}
+                  </button>
+                </div>
+
+                {!isSeller && branches.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTransferDestId(branches[0]?.id || '');
+                      setTransferNotes('');
+                      setBulkTransferOpen(true);
+                    }}
+                    className="inline-flex min-h-0 items-center gap-1.5 rounded-lg border border-slate-600 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-slate-700"
+                  >
+                    <ArrowRightLeft className="h-3.5 w-3.5" /> Move Branch
+                  </button>
+                )}
+
+                <div className="inline-flex items-center overflow-hidden rounded-lg border border-slate-600">
+                  <button
+                    type="button"
+                    onClick={() => exportStockStandardCsv(selectedDevices, undefined, branchName)}
+                    className="inline-flex min-h-0 items-center gap-1 bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-slate-700"
+                    title="Export selected as CSV"
+                  >
+                    <Download className="h-3.5 w-3.5" /> CSV
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => exportReadyStockXlsx(selectedDevices)}
+                    className="inline-flex min-h-0 items-center gap-1 border-l border-slate-600 bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-slate-700"
+                    title="Export selected as Excel"
+                  >
+                    <FileSpreadsheet className="h-3.5 w-3.5" /> Excel
+                  </button>
+                </div>
+
                 <button
                   type="button"
                   onClick={() => setBulkShareList(selectedDevices)}
-                  className="rounded-lg bg-[#134E35] px-3 py-1.5 text-xs font-semibold text-white"
+                  className="inline-flex min-h-0 items-center gap-1.5 rounded-lg bg-[#134E35] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#1a6344]"
                 >
-                  Share
+                  <Share2 className="h-3.5 w-3.5" /> Share
                 </button>
+
                 <button
                   type="button"
                   onClick={() => setSelectedRowIds({})}
-                  className="rounded-lg border border-slate-600 px-3 py-1.5 text-xs font-medium text-slate-200"
+                  className="min-h-0 rounded-lg border border-slate-600 px-2.5 py-1.5 text-xs font-medium text-slate-300 transition hover:bg-slate-800 hover:text-white"
                 >
                   Clear
                 </button>
@@ -960,7 +1368,9 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                       className="h-4 w-4 accent-[#134E35]"
                     />
                     <div className="min-w-0 flex-1">
-                      <p className="truncate font-bold text-slate-900">{d.brand} {d.model}</p>
+                      <p className="truncate font-bold text-slate-900">
+                        {normalizeBrandCase(d.brand || d.Brand)} {formatCleanModelName(d.brand || d.Brand, d.model || d.Model)}
+                      </p>
                       <p className="font-mono text-[10px] text-slate-500">{d.imei}</p>
                     </div>
                     <span className="shrink-0 font-bold text-[#134E35]">{formatCurrency(d.targetSellPrice)}</span>
@@ -1000,7 +1410,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                     )}
                     {showModel && (
                       <p className="truncate text-center text-[11px] font-bold text-slate-900">
-                        {d.brand} {d.model}{d.storage ? ` ${d.storage}` : ''}
+                        {normalizeBrandCase(d.brand || d.Brand)} {formatCleanModelName(d.brand || d.Brand, d.model || d.Model)}{d.storage ? ` ${d.storage}` : ''}
                       </p>
                     )}
                     {(showGrade || showBattery || showPrice) && (
@@ -1044,12 +1454,10 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
         const st = getDisplayStatus(liveDev);
         const fullImei1 = liveDev.imei || liveDev.IMEI1 || '';
         const fullImei2 = liveDev.imei2 || liveDev.IMEI2 || '';
-        const devBrand = (liveDev.brand || liveDev.Brand || '').trim();
-        const devModel = (liveDev.model || liveDev.Model || '').trim();
-        const devTitle =
-          devBrand && devModel.toLowerCase().startsWith(devBrand.toLowerCase())
-            ? devModel
-            : [devBrand, devModel].filter(Boolean).join(' ') || 'Device Details';
+        const devBrand = normalizeBrandCase(liveDev.brand || liveDev.Brand);
+        const cleanModel = formatCleanModelName(devBrand, liveDev.model || liveDev.Model);
+        const devTitle = [devBrand, cleanModel !== '—' ? cleanModel : ''].filter(Boolean).join(' ') || 'Device Details';
+        const devPnl = computeDevicePnl(liveDev);
         const batteryVal =
           liveDev.batteryHealthPercent ??
           (liveDev.BatteryHealthPercent !== '' && liveDev.BatteryHealthPercent != null
@@ -1087,7 +1495,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                     </span>
                   </div>
                   <p className="mt-0.5 text-xs text-slate-500">
-                    {[liveDev.ram, liveDev.storage, liveDev.color].filter(Boolean).join(' · ') || '—'}
+                    {formatConfiguration(liveDev.ram || liveDev.RAM, liveDev.storage || liveDev.Storage, liveDev.color || liveDev.Color)}
                   </p>
                 </div>
                 <button
@@ -1236,6 +1644,17 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                       {!isSeller && rowItem('Buy Price', formatCurrency(liveDev.buyPrice || 0))}
                       {!isSeller && rowItem('Repair Cost', formatCurrency(liveDev.repairCost || 0))}
                       {rowItem('Sell Price', <span className="font-semibold text-[#134E35]">{formatCurrency(liveDev.targetSellPrice || 0)}</span>)}
+                      {!isSeller &&
+                        rowItem(
+                          devPnl.isRealized ? 'Realized P&L' : 'Estimated P&L',
+                          devPnl.value === null ? (
+                            '—'
+                          ) : (
+                            <span className={`font-semibold ${devPnl.value > 0 ? 'text-emerald-700' : devPnl.value < 0 ? 'text-rose-600' : 'text-slate-700'}`}>
+                              {formatSignedCurrency(devPnl.value)}
+                            </span>
+                          )
+                        )}
                       {rowItem('Wholesale Price', liveDev.wholesalePrice ? formatCurrency(liveDev.wholesalePrice) : '—')}
                       {rowItem('Min Sell Price', liveDev.minSellingPrice ? formatCurrency(liveDev.minSellingPrice) : '—')}
                       {liveDev.mrp ? rowItem('MRP', formatCurrency(liveDev.mrp)) : null}
@@ -1416,7 +1835,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
               <button type="button" onClick={() => setBulkTransferOpen(false)} aria-label="Close"><X className="h-5 w-5" /></button>
             </div>
             <select value={transferDestId} onChange={(e) => setTransferDestId(e.target.value)} className="w-full rounded-xl border px-3 py-2 text-xs font-semibold">
-              {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              {branches.map((b) => <option key={b.id} value={b.id}>{formatReadableLocation(b.id, b.name)}</option>)}
             </select>
             <input value={transferNotes} onChange={(e) => setTransferNotes(e.target.value)} placeholder="Transfer notes (optional)" className="w-full rounded-xl border px-3 py-2 text-xs" />
             <div className="flex justify-end gap-2">

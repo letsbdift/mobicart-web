@@ -23,6 +23,7 @@ interface DeviceDataTableProps<T> {
   defaultSortDir?: 'asc' | 'desc';
   emptyMessage?: string;
   defaultPageSize?: number;
+  isRowSelected?: (row: T) => boolean;
 }
 
 export function DeviceDataTable<T>({
@@ -33,7 +34,8 @@ export function DeviceDataTable<T>({
   defaultSortId,
   defaultSortDir = 'desc',
   emptyMessage = 'No devices found.',
-  defaultPageSize = 15
+  defaultPageSize = 15,
+  isRowSelected
 }: DeviceDataTableProps<T>) {
   const [sortId, setSortId] = useState<string | undefined>(defaultSortId);
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>(defaultSortDir);
@@ -87,7 +89,7 @@ export function DeviceDataTable<T>({
   return (
     <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
       <div className="max-h-[68vh] overflow-auto">
-        <table className="w-full min-w-[820px] border-separate border-spacing-0 text-left text-[13px]">
+        <table className="w-full min-w-[920px] border-separate border-spacing-0 text-left text-[13px]">
           <thead>
             <tr>
               {columns.map((col) => {
@@ -107,7 +109,7 @@ export function DeviceDataTable<T>({
                     key={col.id}
                     style={style}
                     onClick={() => toggleSort(col)}
-                    className={`whitespace-nowrap border-b border-slate-200 bg-slate-50/95 px-4 py-3 text-[11px] font-semibold uppercase tracking-wide text-slate-500 backdrop-blur-sm ${alignCls} ${col.minWidthClass || ''} ${col.sortValue ? 'cursor-pointer select-none hover:text-slate-900' : ''} ${col.stickyDivider ? 'border-r border-slate-200/70' : ''}`}
+                    className={`whitespace-nowrap border-b border-slate-200 bg-slate-50/95 px-4 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 backdrop-blur-sm ${alignCls} ${col.minWidthClass || ''} ${col.sortValue ? 'cursor-pointer select-none hover:text-slate-900' : ''} ${col.stickyDivider ? 'border-r border-slate-200/80' : ''}`}
                   >
                     {col.headerRender ? (
                       col.headerRender()
@@ -129,32 +131,35 @@ export function DeviceDataTable<T>({
             </tr>
           </thead>
           <tbody>
-            {pageItems.map((row) => (
-              <tr
-                key={rowKey(row)}
-                onClick={onRowClick ? () => onRowClick(row) : undefined}
-                className={`group bg-white transition-colors ${onRowClick ? 'cursor-pointer hover:bg-slate-50/90' : 'hover:bg-slate-50/60'}`}
-              >
-                {columns.map((col) => {
-                  const isStickyLeft = col.stickyLeftPx !== undefined;
-                  const alignCls =
-                    col.align === 'right' ? 'text-right' : col.align === 'center' ? 'text-center' : 'text-left';
-                  const style: React.CSSProperties = {
-                    ...(col.widthPx ? { width: col.widthPx, minWidth: col.widthPx, maxWidth: col.widthPx } : {}),
-                    ...(isStickyLeft ? { position: 'sticky', left: col.stickyLeftPx, zIndex: 10 } : {})
-                  };
-                  return (
-                    <td
-                      key={col.id}
-                      style={style}
-                      className={`whitespace-nowrap border-b border-slate-100 px-4 py-3 text-slate-800 tabular-nums ${alignCls} ${isStickyLeft ? 'bg-white group-hover:bg-slate-50' : ''} ${col.stickyDivider ? 'border-r border-slate-100' : ''}`}
-                    >
-                      {col.render(row)}
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
+            {pageItems.map((row) => {
+              const selected = isRowSelected ? isRowSelected(row) : false;
+              return (
+                <tr
+                  key={rowKey(row)}
+                  onClick={onRowClick ? () => onRowClick(row) : undefined}
+                  className={`group transition-colors ${selected ? 'bg-emerald-50/55 hover:bg-emerald-50/80' : 'bg-white hover:bg-slate-50/90'} ${onRowClick ? 'cursor-pointer' : ''}`}
+                >
+                  {columns.map((col) => {
+                    const isStickyLeft = col.stickyLeftPx !== undefined;
+                    const alignCls =
+                      col.align === 'right' ? 'text-right' : col.align === 'center' ? 'text-center' : 'text-left';
+                    const style: React.CSSProperties = {
+                      ...(col.widthPx ? { width: col.widthPx, minWidth: col.widthPx, maxWidth: col.widthPx } : {}),
+                      ...(isStickyLeft ? { position: 'sticky', left: col.stickyLeftPx, zIndex: 10 } : {})
+                    };
+                    return (
+                      <td
+                        key={col.id}
+                        style={style}
+                        className={`whitespace-nowrap border-b border-slate-200/70 px-4 py-3.5 text-slate-800 tabular-nums ${alignCls} ${isStickyLeft ? (selected ? 'bg-emerald-50/95 group-hover:bg-emerald-50' : 'bg-white group-hover:bg-slate-50') : ''} ${col.stickyDivider ? 'border-r border-slate-200/70' : ''}`}
+                      >
+                        {col.render(row)}
+                      </td>
+                    );
+                  })}
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
