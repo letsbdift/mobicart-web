@@ -431,23 +431,30 @@ export const DigitalSignatureCanvas: React.FC<{
   );
 };
 
-export const BarcodeSvg: React.FC<{ value: string; format?: 'CODE128' | 'EAN13' }> = ({ value, format = 'CODE128' }) => {
+export const BarcodeSvg: React.FC<{
+  value: string;
+  format?: 'CODE128' | 'EAN13';
+  width?: number;
+  height?: number;
+  fontSize?: number;
+  displayValue?: boolean;
+}> = ({ value, format = 'CODE128', width = 1.5, height = 42, fontSize = 11, displayValue = true }) => {
   const svgRef = useRef<SVGSVGElement | null>(null);
   useEffect(() => {
     if (!svgRef.current || !value) return;
     try {
       JsBarcode(svgRef.current, value, {
         format: format === 'EAN13' && value.length === 13 ? 'EAN13' : 'CODE128',
-        width: 1.5,
-        height: 42,
-        displayValue: true,
-        fontSize: 11,
-        margin: 2
+        width,
+        height,
+        displayValue,
+        fontSize,
+        margin: 1
       });
     } catch {
       // ignore invalid EAN13 checksum
     }
-  }, [value, format]);
+  }, [value, format, width, height, fontSize, displayValue]);
 
   return <svg ref={svgRef} className="max-w-full" />;
 };
