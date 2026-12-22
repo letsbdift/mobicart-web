@@ -211,10 +211,162 @@ export const DigitalSignatureCanvas: React.FC<{
 }> = ({ value, onChange }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const drawing = useRef(false);
+  const centerTimerRef = useRef<number | null>(null);
+  const lastSizeRef = useRef<{ w: number; h: number }>({ w: 0, h: 0 });
+
+  const cancelCenterTimer = () => {
+    if (centerTimerRef.current !== null) {
+      window.clearTimeout(centerTimerRef.current);
+      centerTimerRef.current = null;
+    }
+  };
+
+  // Keep canvas bitmap matched to rendered CSS size * devicePixelRatio so cursor aligns 1:1
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const resizeCanvas = () => {
+      const rect = canvas.getBoundingClientRect();
+      const cssW = Math.max(1, Math.round(rect.width));
+      const cssH = Math.max(1, Math.round(rect.height));
+      const dpr = window.devicePixelRatio || 1;
+      const targetW = Math.round(cssW * dpr);
+      const targetH = Math.round(cssH * dpr);
+
+      if (lastSizeRef.current.w === targetW && lastSizeRef.current.h === targetH) return;
+
+      // Preserve existing drawing if resizing
+      let snapshot: HTMLCanvasElement | null = null;
+      if (canvas.width > 0 && canvas.height > 0 && lastSizeRef.current.w > 0) {
+        snapshot = document.createElement('canvas');
+        snapshot.width = canvas.width;
+        snapshot.height = canvas.height;
+        snapshot.getContext('2d')?.drawImage(canvas, 0, 0);
+      }
+
+      canvas.width = targetW;
+      canvas.height = targetH;
+      lastSizeRef.current = { w: targetW, h: targetH };
+
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        if (snapshot) {
+          ctx.drawImage(snapshot, 0, 0, targetW, targetH);
+        }
+        ctx.scale(dpr, dpr);
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = 2.4;
+        ctx.strokeStyle = '#0f172a';
+      }
+    };
+
+    resizeCanvas();
+    const ro = new ResizeObserver(resizeCanvas);
+    ro.observe(canvas);
+    return () => {
+      ro.disconnect();
+      cancelCenterTimer();
+    };
+  }, []);
+
+  // Clear canvas if parent resets value (e.g. after saving purchase)
+  useEffect(() => {
+    if (value) return;
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (canvas && ctx) {
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.restore();
+    }
+  }, [value]);
 
   const getPos = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    const canvas = e.currentTarget;
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: e.clientX - rect.left,
+      y: e.clientY - rect.top
+    };
+  };
+
+  const centerSignatureAndEmit = () => {
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx || canvas.width === 0 || canvas.height === 0) return;
+
+    const w = canvas.width;
+    const h = canvas.height;
+    const imgData = ctx.getImageData(0, 0, w, h);
+    const data = imgData.data;
+
+    let minX = w;
+    let minY = h;
+    let maxX = -1;
+    let maxY = -1;
+
+    for (let y = 0; y < h; y++) {
+      const rowOffset = y * w * 4;
+      for (let x = 0; x < w; x++) {
+        if (data[rowOffset + x * 4 + 3] > 10) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+
+    if (maxX < minX || maxY < minY) {
+      onChange('');
+      return;
+    }
+
+    const cropW = maxX - minX + 1;
+    const cropH = maxY - minY + 1;
+
+    const offscreen = document.createElement('canvas');
+    offscreen.width = cropW;
+    offscreen.height = cropH;
+    const offCtx = offscreen.getContext('2d');
+    if (!offCtx) return;
+    offCtx.drawImage(canvas, minX, minY, cropW, cropH, 0, 0, cropW, cropH);
+
+    // Clear full canvas and draw signature centered with comfortable padding
+    const dpr = window.devicePixelRatio || 1;
+    const padX = Math.round(16 * dpr);
+    const padY = Math.round(12 * dpr);
+    const maxDrawW = Math.max(1, w - padX * 2);
+    const maxDrawH = Math.max(1, h - padY * 2);
+    const scale = Math.min(1, maxDrawW / cropW, maxDrawH / cropH);
+    const drawW = Math.round(cropW * scale);
+    const drawH = Math.round(cropH * scale);
+    const destX = Math.round((w - drawW) / 2);
+    const destY = Math.round((h - drawH) / 2);
+
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    ctx.drawImage(offscreen, 0, 0, cropW, cropH, destX, destY, drawW, drawH);
+    ctx.restore();
+
+    onChange(canvas.toDataURL('image/png'));
+  };
+
+  const finishStroke = () => {
+    if (!drawing.current) return;
+    drawing.current = false;
+    if (canvasRef.current) {
+      onChange(canvasRef.current.toDataURL('image/png'));
+    }
+    cancelCenterTimer();
+    centerTimerRef.current = window.setTimeout(() => {
+      centerSignatureAndEmit();
+    }, 650);
   };
 
   return (
@@ -226,11 +378,16 @@ export const DigitalSignatureCanvas: React.FC<{
         <button
           type="button"
           onClick={() => {
-            const ctx = canvasRef.current?.getContext('2d');
-            if (ctx && canvasRef.current) {
-              ctx.clearRect(0, 0, canvasRef.current.width, canvasRef.current.height);
-              onChange('');
+            cancelCenterTimer();
+            const canvas = canvasRef.current;
+            const ctx = canvas?.getContext('2d');
+            if (ctx && canvas) {
+              ctx.save();
+              ctx.setTransform(1, 0, 0, 1, 0, 0);
+              ctx.clearRect(0, 0, canvas.width, canvas.height);
+              ctx.restore();
             }
+            onChange('');
           }}
           className="text-xs font-semibold text-rose-600 hover:underline"
         >
@@ -239,31 +396,36 @@ export const DigitalSignatureCanvas: React.FC<{
       </div>
       <canvas
         ref={canvasRef}
-        width={420}
-        height={110}
         onPointerDown={(e) => {
+          cancelCenterTimer();
+          e.currentTarget.setPointerCapture(e.pointerId);
           drawing.current = true;
           const ctx = canvasRef.current?.getContext('2d');
           const { x, y } = getPos(e);
           if (ctx) {
             ctx.beginPath();
             ctx.moveTo(x, y);
-            ctx.lineWidth = 2.2;
+            ctx.lineTo(x + 0.01, y + 0.01); // ensures single tap dots render cleanly
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.lineWidth = 2.4;
             ctx.strokeStyle = '#0f172a';
+            ctx.stroke();
           }
         }}
         onPointerMove={(e) => {
           if (!drawing.current) return;
           const ctx = canvasRef.current?.getContext('2d');
           const { x, y } = getPos(e);
-          ctx?.lineTo(x, y);
-          ctx?.stroke();
+          if (ctx) {
+            ctx.lineTo(x, y);
+            ctx.stroke();
+          }
         }}
-        onPointerUp={() => {
-          drawing.current = false;
-          if (canvasRef.current) onChange(canvasRef.current.toDataURL('image/png'));
-        }}
-        className="w-full touch-none rounded-xl border border-dashed border-slate-300 bg-slate-50"
+        onPointerUp={finishStroke}
+        onPointerCancel={finishStroke}
+        style={{ height: 140 }}
+        className="w-full cursor-crosshair touch-none rounded-xl border border-dashed border-slate-300 bg-slate-50"
       />
     </div>
   );

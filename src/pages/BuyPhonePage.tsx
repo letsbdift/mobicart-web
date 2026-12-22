@@ -975,13 +975,13 @@ export const BuyPhonePage: React.FC = () => {
             onClick={() => setTab('single')}
             className={`rounded-lg px-3 py-1.5 ${tab === 'single' ? 'bg-[#134E35] text-white' : 'text-slate-600'}`}
           >
-            1-Min Buyback
+            Quick Buy
           </button>
           <button
             onClick={() => setTab('bulk')}
             className={`rounded-lg px-3 py-1.5 ${tab === 'bulk' ? 'bg-[#134E35] text-white' : 'text-slate-600'}`}
           >
-            Bulk CSV/Excel
+            Bulk Import
           </button>
         </div>
       </div>
