@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
 import {
-  AlertCircle,
   Camera,
   CheckCircle2,
   Download,
@@ -10,15 +9,14 @@ import {
   MapPin,
   QrCode,
   ShieldAlert,
-  ShieldCheck,
   Upload,
   X
 } from 'lucide-react';
 import { useMobiCart } from '../context/MobiCartContext';
-import { BRANDS, COLOR_OPTIONS, RAM_OPTIONS, STORAGE_OPTIONS, isValidLuhnImei } from '../data/tacCatalog';
+import { BRANDS, RAM_OPTIONS, STORAGE_OPTIONS, isValidLuhnImei } from '../data/tacCatalog';
 import { BarcodeScannerModal, CameraCaptureModal, DigitalSignatureCanvas } from '../components/BarcodeWidgets';
 import { LightboxState, PhotoLightboxModal } from '../components/PhotoGalleryLightbox';
-import { DeviceGrade, DeviceStatus, INVENTORY_TAG_PRESETS, PaymentMode, PaymentStatus, PhoneDevice } from '../types/models';
+import { DeviceGrade, DeviceStatus, PaymentMode, PaymentStatus, PhoneDevice } from '../types/models';
 import { exportShapathPatraPdf, shareWhatsAppText } from '../services/exporters';
 import { formatCurrency } from '../services/gstAndMath';
 import { DeviceVariant, ImeiLookupResult, verifyAndLookupImei } from '../services/imeiLookupService';
@@ -156,7 +154,7 @@ export const BuyPhonePage: React.FC = () => {
   const [model, setModel] = useState(buybackHandoff?.spec.model || '');
   const [ram, setRam] = useState(buybackHandoff?.spec.ram || '8 GB');
   const [storage, setStorage] = useState(buybackHandoff?.spec.storage || '128 GB');
-  const [color, setColor] = useState(buybackHandoff?.spec.color || 'Black');
+  const [color, setColor] = useState(buybackHandoff?.spec.color || '');
   const [grade, setGrade] = useState<string>(buybackHandoff?.grade || DeviceGrade.A);
   const [stockStatus, setStockStatus] = useState<'ready' | 'repair'>('ready');
 
@@ -201,7 +199,6 @@ export const BuyPhonePage: React.FC = () => {
   const [partialOutflowMode, setPartialOutflowMode] = useState<'Cash' | 'UPI'>('Cash');
   const [purchaseDate, setPurchaseDate] = useState(new Date().toISOString().slice(0, 10));
   const [notes, setNotes] = useState('');
-  const [selectedTags, setSelectedTags] = useState<string[]>(['Walk-in KYC']);
 
   // Slotted Photos (device + KYC)
   const [slotPhotos, setSlotPhotos] = useState<Record<PhotoSlotKey, string[]>>(EMPTY_SLOT_PHOTOS);
@@ -573,7 +570,7 @@ export const BuyPhonePage: React.FC = () => {
       purchasedAt: purchasedMs,
       diagnosticPassed: readyNow,
       ...(buybackHandoff?.diagnosticReport ? { diagnosticReport: buybackHandoff.diagnosticReport } : {}),
-      inventoryTags: selectedTags,
+      inventoryTags: [],
       notes: notes.trim()
     };
 
@@ -597,6 +594,7 @@ export const BuyPhonePage: React.FC = () => {
       setImei('');
       setImei2('');
       setModel('');
+      setColor('');
       setBuyPrice('');
       setTargetSellPrice('');
       setWholesalePrice('');
@@ -1201,43 +1199,27 @@ export const BuyPhonePage: React.FC = () => {
               </div>
             </div>
 
-            {/* Universal IMEI Verification Status & Variant Selector */}
-            {(imeiLookup.state !== 'idle' || imei2Status === 'invalid' || imei2Status === 'valid' || imei2Duplicate) && (
+            {/* IMEI Verification Errors & Variant Selector */}
+            {(imeiLookup.state === 'invalid' ||
+              imeiLookup.state === 'loading' ||
+              imeiLookup.variants.length > 1 ||
+              imei2Status === 'invalid' ||
+              imei2Status === 'valid' ||
+              imei2Duplicate) && (
               <div className="space-y-2">
-                {imeiLookup.state !== 'idle' && (
-                  <div
-                    className={`flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold ${
-                      imeiLookup.state === 'invalid'
-                        ? 'border-rose-200 bg-rose-50 text-rose-800'
-                        : imeiLookup.state === 'verified'
-                          ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
-                          : imeiLookup.state === 'loading'
-                            ? 'border-sky-200 bg-sky-50 text-sky-900'
-                            : imeiLookup.state === 'not_found' || imeiLookup.state === 'error'
-                              ? 'border-amber-200 bg-amber-50 text-amber-900'
-                              : 'border-slate-200 bg-slate-50 text-slate-600'
-                    }`}
-                  >
-                    {imeiLookup.state === 'loading' && <Loader2 className="h-4 w-4 shrink-0 animate-spin text-sky-700" />}
-                    {imeiLookup.state === 'verified' && (
-                      <span className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2 py-0.5 text-[10px] font-extrabold tracking-wide text-white">
-                        <ShieldCheck className="h-3 w-3" /> VALID
-                      </span>
-                    )}
-                    {imeiLookup.state === 'invalid' && (
-                      <span className="inline-flex items-center gap-1 rounded-md bg-rose-600 px-2 py-0.5 text-[10px] font-extrabold tracking-wide text-white">
-                        <ShieldAlert className="h-3 w-3" /> INVALID
-                      </span>
-                    )}
-                    {(imeiLookup.state === 'not_found' || imeiLookup.state === 'error') && (
-                      <span className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2 py-0.5 text-[10px] font-extrabold tracking-wide text-white">
-                        <AlertCircle className="h-3 w-3" /> VALID
-                      </span>
-                    )}
+                {imeiLookup.state === 'loading' && (
+                  <div className="flex items-center gap-2 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-semibold text-sky-900">
+                    <Loader2 className="h-4 w-4 shrink-0 animate-spin text-sky-700" />
+                    <span>{imeiLookup.message}</span>
+                  </div>
+                )}
+
+                {imeiLookup.state === 'invalid' && (
+                  <div className="flex flex-wrap items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800">
+                    <span className="inline-flex items-center gap-1 rounded-md bg-rose-600 px-2 py-0.5 text-[10px] font-extrabold tracking-wide text-white">
+                      <ShieldAlert className="h-3 w-3" /> INVALID
+                    </span>
                     <span className="flex-1">{imeiLookup.message}</span>
-                    {imeiLookup.warning && (
-                      <span className="w-full text-[11px] font-medium text-amber-800">{imeiLookup.warning}</span>
-                    )}
                   </div>
                 )}
 
@@ -1309,10 +1291,12 @@ export const BuyPhonePage: React.FC = () => {
                 {storage && !STORAGE_OPTIONS.includes(storage) && <option value={storage}>{storage}</option>}
                 {STORAGE_OPTIONS.map((s) => <option key={s}>{s}</option>)}
               </select>
-              <select value={color} onChange={(e) => setColor(e.target.value)} className="rounded-xl border px-3 py-2 text-sm">
-                {color && !COLOR_OPTIONS.includes(color) && <option value={color}>{color}</option>}
-                {COLOR_OPTIONS.map((c) => <option key={c}>{c}</option>)}
-              </select>
+              <input
+                value={color}
+                onChange={(e) => setColor(e.target.value)}
+                placeholder="Colour"
+                className="rounded-xl border px-3 py-2 text-sm"
+              />
               <select
                 aria-label="Stock Status"
                 value={stockStatus}
@@ -1499,27 +1483,14 @@ export const BuyPhonePage: React.FC = () => {
             </div>
 
             <div className="space-y-1.5">
-              <p className="text-xs font-bold text-slate-700">MobiCart Inventory Tracking Tags</p>
-              <div className="flex flex-wrap gap-1.5">
-                {INVENTORY_TAG_PRESETS.map((tag) => {
-                  const active = selectedTags.includes(tag);
-                  return (
-                    <button
-                      key={tag}
-                      type="button"
-                      onClick={() => setSelectedTags(active ? selectedTags.filter((t) => t !== tag) : [...selectedTags, tag])}
-                      className={`rounded-full px-3 py-1 text-[11px] font-bold ${
-                        active ? 'bg-slate-900 text-white' : 'border border-slate-200 bg-white text-slate-600'
-                      }`}
-                    >
-                      {tag}
-                    </button>
-                  );
-                })}
-              </div>
+              <label className="block text-xs font-bold text-slate-700">Buying Note</label>
+              <textarea
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="Enter buying note..."
+                className="w-full rounded-xl border px-3 py-2 text-sm"
+              />
             </div>
-
-            <textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Intake / condition notes..." className="w-full rounded-xl border px-3 py-2 text-sm" />
 
             {/* Seller Digital Signature shifted to end of Section 3 */}
             <div className="border-t pt-3">
