@@ -41,7 +41,7 @@ const CONDITION_CHECK_ITEMS = [
 const GRADE_CHECKBOXES = [DeviceGrade.A, DeviceGrade.B, DeviceGrade.C, DeviceGrade.D] as const;
 
 type DevicePhotoSlot = 'front' | 'back' | 'cover_photo' | 'phone_bill';
-type KycPhotoSlot = 'id_photo' | 'customer_photo';
+type KycPhotoSlot = 'id_front' | 'id_back' | 'customer_photo';
 type PhotoSlotKey = DevicePhotoSlot | KycPhotoSlot;
 
 const DEVICE_PHOTO_SLOTS: { key: DevicePhotoSlot; label: string; hint: string }[] = [
@@ -52,7 +52,8 @@ const DEVICE_PHOTO_SLOTS: { key: DevicePhotoSlot; label: string; hint: string }[
 ];
 
 const KYC_PHOTO_SLOTS: { key: KycPhotoSlot; label: string; hint: string }[] = [
-  { key: 'id_photo', label: 'Photo of ID', hint: 'Aadhaar / PAN / DL / Voter ID' },
+  { key: 'id_front', label: 'Photo of ID — Front', hint: 'Front side of ID proof' },
+  { key: 'id_back', label: 'Photo of ID — Back', hint: 'Back side of ID proof' },
   { key: 'customer_photo', label: 'Photo of Customer', hint: 'Seller photo' }
 ];
 
@@ -63,7 +64,8 @@ const EMPTY_SLOT_PHOTOS: Record<PhotoSlotKey, string[]> = {
   back: [],
   cover_photo: [],
   phone_bill: [],
-  id_photo: [],
+  id_front: [],
+  id_back: [],
   customer_photo: []
 };
 
@@ -359,7 +361,7 @@ export const BuyPhonePage: React.FC = () => {
   };
 
   const isKycSlot = (slot: PhotoSlotKey): slot is KycPhotoSlot =>
-    slot === 'id_photo' || slot === 'customer_photo';
+    slot === 'id_front' || slot === 'id_back' || slot === 'customer_photo';
 
   const handleSlotUploadBlob = async (blob: Blob, slot: PhotoSlotKey) => {
     try {
@@ -500,7 +502,7 @@ export const BuyPhonePage: React.FC = () => {
       ...slotPhotos.cover_photo,
       ...slotPhotos.phone_bill
     ];
-    const kycPhotos = [...slotPhotos.id_photo, ...slotPhotos.customer_photo];
+    const kycPhotos = [...slotPhotos.id_front, ...slotPhotos.id_back, ...slotPhotos.customer_photo];
 
     const devPayload: Omit<PhoneDevice, 'id'> = {
       branchId: targetBranch,
@@ -520,7 +522,7 @@ export const BuyPhonePage: React.FC = () => {
       customerAddress: customerAddress.trim(),
       kycDocType,
       kycDocNumber: kycDocNumber.trim(),
-      kycComplete: slotPhotos.id_photo.length > 0 || Boolean(kycDocNumber.trim()),
+      kycComplete: slotPhotos.id_front.length > 0 || slotPhotos.id_back.length > 0 || Boolean(kycDocNumber.trim()),
       kycSubmittedAt: purchasedMs,
       kycImageUrls: kycPhotos,
       devicePhotoUrls: devicePhotos,
@@ -1484,7 +1486,7 @@ export const BuyPhonePage: React.FC = () => {
             </div>
 
             {/* KYC Photo Slots */}
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               {KYC_PHOTO_SLOTS.map(renderPhotoSlotCard)}
             </div>
 
