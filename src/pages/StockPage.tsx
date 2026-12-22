@@ -10,7 +10,9 @@ import {
   FileSpreadsheet,
   History,
   IndianRupee,
+  Lock,
   MapPin,
+  Plus,
   Printer,
   QrCode,
   Search,
@@ -48,14 +50,15 @@ import {
   LabelSizeKey,
   printThermalStickerLabels
 } from '../components/StockManagementModals';
+import { BranchTransfersTab, groupStockTransfersToBatches } from '../components/BranchTransfersTab';
 
-type MainTab = 'overview' | 'labels';
-type PrimaryStatusTab = 'all' | 'ready' | 'sold';
+type MainTab = 'overview' | 'transfers' | 'labels';
+type PrimaryStatusTab = 'all' | 'ready' | 'transit' | 'sold';
 type ChannelFilterKey = 'none' | 'share' | 'dealer';
 type BulkStatusOption = 'Ready to Sell' | 'Under Repair' | 'Reserved' | 'Sold';
 
 function isReadyToSellDevice(d: PhoneDevice): boolean {
-  return d.status === DeviceStatus.IN_STOCK && (d.readyToSell || Boolean(d.diagnosticPassed));
+  return d.status === DeviceStatus.IN_STOCK && !d.discrepancyFlag && (d.readyToSell || Boolean(d.diagnosticPassed));
 }
 
 function isDealerRelatedDevice(d: PhoneDevice): boolean {
@@ -93,8 +96,15 @@ function getDisplayStatus(d: PhoneDevice): { label: string; badgeClass: string; 
   if (d.status === DeviceStatus.IN_TRANSIT) {
     return {
       label: 'In Transit',
-      badgeClass: 'bg-indigo-50 text-indigo-700 ring-1 ring-inset ring-indigo-200/80',
-      dotClass: 'bg-indigo-500'
+      badgeClass: 'bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-200/80',
+      dotClass: 'bg-amber-500'
+    };
+  }
+  if (d.discrepancyFlag) {
+    return {
+      label: 'Missing / Discrepancy',
+      badgeClass: 'bg-rose-50 text-rose-700 ring-1 ring-inset ring-rose-200/80',
+      dotClass: 'bg-rose-500'
     };
   }
   if (isDealerRelatedDevice(d) && !isReadyToSellDevice(d)) {
@@ -151,11 +161,16 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
     updateDeviceRecord,
     initiateStockShift,
     transferDeviceBranchDirect,
+    dispatchBatchTransfer,
+    receiveBatchTransfer,
+    cancelBatchTransfer,
+    resolveDiscrepancyTransfer,
     showToast
   } = useMobiCart();
 
-  // Two main tabs only: Stock Overview & Label Studio
+  // Three main tabs: Stock Overview, Branch Transfers, Label Studio
   const [mainTab, setMainTab] = useState<MainTab>(initialTab === 'labels' ? 'labels' : 'overview');
+  const [newTransferOpen, setNewTransferOpen] = useState(false);
 
   // Real inventory records from Firestore (no dummy data, no duplicates)
   const allDbDevices = useMemo(
@@ -261,6 +276,18 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
     };
   }, [allDbDevices]);
 
+  // Pending incoming transfer batch count for the Branch Transfers tab badge
+  const pendingIncomingBatchCount = useMemo(() => {
+    const devMap = new Map<string, PhoneDevice>();
+    allDbDevices.forEach((d) => devMap.set(d.id, d));
+    const batches = groupStockTransfersToBatches(stockTransfers, devMap, branchName);
+    return batches.filter(
+      (b) =>
+        b.status === 'in_transit' &&
+        (!selectedBranchId || selectedBranchId === 'ALL' || b.toBranchId === selectedBranchId)
+    ).length;
+  }, [stockTransfers, allDbDevices, branchName, selectedBranchId]);
+
   // Live counts scoped to selected location (status tabs vs overlapping channel filters)
   const counts = useMemo(() => {
     const base =
@@ -268,8 +295,9 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
     return {
       all: base.length,
       ready: base.filter(isReadyToSellDevice).length,
+      transit: base.filter((d) => d.status === DeviceStatus.IN_TRANSIT).length,
       sold: base.filter((d) => d.status === DeviceStatus.SOLD).length,
-      share: base.filter((d) => d.status === DeviceStatus.IN_STOCK).length,
+      share: base.filter((d) => d.status === DeviceStatus.IN_STOCK && !d.discrepancyFlag).length,
       dealer: base.filter(isDealerRelatedDevice).length
     };
   }, [allDbDevices, locationFilter]);
@@ -312,8 +340,9 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
     return allDbDevices.filter((d) => {
       if (locationFilter !== 'ALL' && d.branchId !== locationFilter) return false;
       if (statusTab === 'ready' && !isReadyToSellDevice(d)) return false;
+      if (statusTab === 'transit' && d.status !== DeviceStatus.IN_TRANSIT) return false;
       if (statusTab === 'sold' && d.status !== DeviceStatus.SOLD) return false;
-      if (channelFilter === 'share' && d.status !== DeviceStatus.IN_STOCK) return false;
+      if (channelFilter === 'share' && (d.status !== DeviceStatus.IN_STOCK || Boolean(d.discrepancyFlag))) return false;
       if (channelFilter === 'dealer' && !isDealerRelatedDevice(d)) return false;
 
       if (q) {
@@ -475,10 +504,25 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
               ? { status: DeviceStatus.RESERVED, readyToSell: false }
               : { status: DeviceStatus.SOLD, readyToSell: false };
 
+      let updated = 0;
+      let skippedTransit = 0;
       for (const dev of selectedDevices) {
+        if (dev.status === DeviceStatus.IN_TRANSIT) {
+          skippedTransit++;
+          continue;
+        }
         await updateDeviceRecord({ ...dev, ...targetPatch });
+        updated++;
       }
-      showToast(`Updated ${selectedDevices.length} device(s) to ${bulkStatusValue}`);
+      if (updated === 0 && skippedTransit > 0) {
+        showToast(`${skippedTransit} selected device(s) are locked In Transit and cannot be edited.`);
+      } else {
+        showToast(
+          skippedTransit > 0
+            ? `Updated ${updated} device(s) to ${bulkStatusValue} (skipped ${skippedTransit} locked In Transit)`
+            : `Updated ${updated} device(s) to ${bulkStatusValue}`
+        );
+      }
       setSelectedRowIds({});
     } catch {
       showToast('Failed to update status for selected devices');
@@ -552,10 +596,10 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
         render: (d) => {
           const cleanBrand = normalizeBrandCase(d.brand || d.Brand);
           const cleanModel = formatCleanModelName(cleanBrand, d.model || d.Model);
+          const sideBySide = [cleanBrand, cleanModel !== '—' ? cleanModel : ''].filter(Boolean).join(' ') || '—';
           return (
-            <div className="max-w-[200px]">
-              <p className="truncate font-semibold text-slate-900">{cleanModel}</p>
-              <p className="truncate text-[11px] font-medium text-slate-500">{cleanBrand || '—'}</p>
+            <div className="max-w-[220px]">
+              <p className="truncate font-semibold text-slate-900">{sideBySide}</p>
             </div>
           );
         }
@@ -744,15 +788,27 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
             >
               <Eye className="h-4 w-4" />
             </button>
-            <button
-              type="button"
-              onClick={() => setEditDev(dev)}
-              title="Edit"
-              aria-label="Edit"
-              className="min-h-0 rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-900"
-            >
-              <Edit3 className="h-4 w-4" />
-            </button>
+            {dev.status === DeviceStatus.IN_TRANSIT ? (
+              <button
+                type="button"
+                disabled
+                title="Locked while In Transit"
+                aria-label="Locked while In Transit"
+                className="min-h-0 cursor-not-allowed rounded-lg p-1.5 text-amber-400/80"
+              >
+                <Lock className="h-4 w-4" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setEditDev(dev)}
+                title="Edit"
+                aria-label="Edit"
+                className="min-h-0 rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-900"
+              >
+                <Edit3 className="h-4 w-4" />
+              </button>
+            )}
             <button
               type="button"
               onClick={() => openLabelsFor([dev])}
@@ -831,29 +887,72 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
         </div>
       </div>
 
-      {/* Two Main Tabs */}
-      <div className="inline-flex items-center gap-1 rounded-xl border border-slate-200/80 bg-slate-100/80 p-1">
+      {/* Three Main Tabs + Primary + New Transfer Button */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-slate-200/80 bg-slate-100/80 p-1">
+          <button
+            type="button"
+            onClick={() => setMainTab('overview')}
+            className={`min-h-0 rounded-lg px-4 py-1.5 text-xs font-semibold transition ${
+              mainTab === 'overview' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            Stock Overview
+          </button>
+          <button
+            type="button"
+            onClick={() => setMainTab('transfers')}
+            className={`inline-flex min-h-0 items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-semibold transition ${
+              mainTab === 'transfers' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <span>Branch Transfers</span>
+            {pendingIncomingBatchCount > 0 && (
+              <span className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-amber-100 px-1.5 text-[10px] font-bold text-amber-800 tabular-nums">
+                {pendingIncomingBatchCount}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setMainTab('labels')}
+            className={`min-h-0 rounded-lg px-4 py-1.5 text-xs font-semibold transition ${
+              mainTab === 'labels' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            Label Studio
+          </button>
+        </div>
+
         <button
           type="button"
-          onClick={() => setMainTab('overview')}
-          className={`rounded-lg px-4 py-1.5 text-xs font-semibold transition ${
-            mainTab === 'overview' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'
-          }`}
+          onClick={() => {
+            setMainTab('transfers');
+            setNewTransferOpen(true);
+          }}
+          className="inline-flex min-h-0 items-center gap-1.5 rounded-xl bg-[#134E35] px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#0e3c29]"
         >
-          Stock Overview
-        </button>
-        <button
-          type="button"
-          onClick={() => setMainTab('labels')}
-          className={`rounded-lg px-4 py-1.5 text-xs font-semibold transition ${
-            mainTab === 'labels' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'
-          }`}
-        >
-          Label Studio
+          <Plus className="h-3.5 w-3.5" /> New Transfer
         </button>
       </div>
 
-      {mainTab === 'overview' ? (
+      {mainTab === 'transfers' ? (
+        <BranchTransfersTab
+          stockTransfers={stockTransfers}
+          devices={allDbDevices}
+          branches={branches}
+          selectedBranchId={selectedBranchId}
+          isSeller={isSeller}
+          branchName={branchName}
+          newTransferOpen={newTransferOpen}
+          onCloseNewTransfer={() => setNewTransferOpen(false)}
+          dispatchBatchTransfer={dispatchBatchTransfer}
+          receiveBatchTransfer={receiveBatchTransfer}
+          cancelBatchTransfer={cancelBatchTransfer}
+          resolveDiscrepancyTransfer={resolveDiscrepancyTransfer}
+          showToast={showToast}
+        />
+      ) : mainTab === 'overview' ? (
         <div className="space-y-3.5">
           {/* Compact KPI Summary Bar (calculated from current filtered rows) */}
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -978,6 +1077,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                   [
                     { key: 'all', label: 'All Stock', count: counts.all },
                     { key: 'ready', label: 'Ready to Sell', count: counts.ready },
+                    { key: 'transit', label: 'In Transit', count: counts.transit },
                     { key: 'sold', label: 'Sold', count: counts.sold }
                   ] as const
                 ).map((t) => (
@@ -991,9 +1091,11 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                       statusTab === t.key
                         ? t.key === 'ready'
                           ? 'bg-[#134E35] text-white shadow-sm'
-                          : t.key === 'sold'
-                            ? 'bg-sky-700 text-white shadow-sm'
-                            : 'bg-white text-slate-900 shadow-sm'
+                          : t.key === 'transit'
+                            ? 'bg-amber-600 text-white shadow-sm'
+                            : t.key === 'sold'
+                              ? 'bg-sky-700 text-white shadow-sm'
+                              : 'bg-white text-slate-900 shadow-sm'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
@@ -1100,6 +1202,8 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
               <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs text-slate-700 focus:bg-white focus:outline-none">
                 <option value="All">All Statuses</option>
                 <option value="Ready to Sell">Ready to Sell</option>
+                <option value="In Transit">In Transit</option>
+                <option value="Missing / Discrepancy">Missing / Discrepancy</option>
                 <option value="Sold">Sold</option>
                 <option value="Dealer">Dealer</option>
                 <option value="Under Repair">Under Repair</option>
@@ -1510,13 +1614,22 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
 
               {/* Quick Actions */}
               <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 bg-slate-50/70 px-6 py-2.5">
-                <button
-                  type="button"
-                  onClick={() => setEditDev(liveDev)}
-                  className="inline-flex min-h-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-100"
-                >
-                  <Edit3 className="h-3.5 w-3.5" /> Edit
-                </button>
+                {liveDev.status === DeviceStatus.IN_TRANSIT ? (
+                  <span
+                    className="inline-flex min-h-0 items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-800"
+                    title="Locked while In Transit"
+                  >
+                    <Lock className="h-3.5 w-3.5" /> Locked (In Transit)
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setEditDev(liveDev)}
+                    className="inline-flex min-h-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-100"
+                  >
+                    <Edit3 className="h-3.5 w-3.5" /> Edit
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -1534,7 +1647,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                 >
                   <Share2 className="h-3.5 w-3.5" /> Share
                 </button>
-                {!isSeller && liveDev.status !== DeviceStatus.SOLD && branches.length > 1 && (
+                {!isSeller && liveDev.status !== DeviceStatus.SOLD && liveDev.status !== DeviceStatus.IN_TRANSIT && branches.length > 1 && (
                   <button
                     type="button"
                     onClick={() => {
@@ -1847,7 +1960,12 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                   const dest = branches.find((b) => b.id === transferDestId);
                   if (!dest) return;
                   let moved = 0;
+                  let skipped = 0;
                   for (const dev of selectedDevices) {
+                    if (dev.status === DeviceStatus.IN_TRANSIT) {
+                      skipped++;
+                      continue;
+                    }
                     if (dev.status !== DeviceStatus.SOLD && dev.branchId !== dest.id) {
                       await transferDeviceBranchDirect(dev, dest, transferNotes);
                       moved++;
@@ -1855,7 +1973,11 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                   }
                   setBulkTransferOpen(false);
                   setSelectedRowIds({});
-                  showToast(`Transferred ${moved} device(s) to ${dest.name}`);
+                  showToast(
+                    skipped > 0
+                      ? `Transferred ${moved} device(s) to ${formatReadableLocation(dest.id, dest.name)} (skipped ${skipped} In Transit)`
+                      : `Transferred ${moved} device(s) to ${formatReadableLocation(dest.id, dest.name)}`
+                  );
                 }}
                 className="rounded-xl bg-[#134E35] px-4 py-2 text-xs font-bold text-white"
               >

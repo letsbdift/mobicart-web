@@ -243,6 +243,10 @@ export interface PhoneDevice {
   inventoryTags?: string[];
   saleChannel?: 'Customer' | 'Dealer' | string;
   soldToDealerId?: string;
+  discrepancyFlag?: boolean;
+  discrepancyNote?: string;
+  activeTransferId?: string;
+  activeTransferCode?: string;
   notes: string;
   // Standardized 18-column schema mirrors saved on every device for uniform DB / CSV / Bulk Import parity
   IMEI1?: string;
@@ -380,6 +384,8 @@ export interface FollowUpReminder {
 
 export interface StockTransfer {
   id: string;
+  batchId?: string;
+  transferCode?: string;
   shiftNumber?: string;
   deviceId: string;
   imei: string;
@@ -390,10 +396,14 @@ export interface StockTransfer {
   toBranchName: string;
   carrierName?: string;
   trackingCode?: string;
-  status?: 'in_transit' | 'received' | 'discrepancy';
+  status?: 'in_transit' | 'received' | 'discrepancy' | 'cancelled';
   discrepancyNote?: string;
+  configSnapshot?: string;
+  buyPriceSnapshot?: number;
   transferredBy: string;
   receivedBy?: string;
+  cancelledBy?: string;
+  cancelledAt?: number;
   notes: string;
   timestamp: number;
   receivedAt?: number;

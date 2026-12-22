@@ -174,6 +174,23 @@ interface MobiCartContextValue {
   transferDeviceBranchDirect: (device: PhoneDevice, toBranch: Branch, notes: string) => Promise<void>;
   saveStockAuditReport: (branchId: string, matchedCount: number, missingImeis: string[], unrecordedImeis: string[], totalExpected: number) => Promise<void>;
   receiveStockShift: (transfer: StockTransfer, hasDiscrepancy: boolean, discrepancyNote?: string) => Promise<void>;
+  dispatchBatchTransfer: (params: {
+    fromBranch: Branch;
+    toBranch: Branch;
+    devices: PhoneDevice[];
+    notes: string;
+    courier?: string;
+  }) => Promise<string>;
+  receiveBatchTransfer: (params: {
+    batchTransfers: StockTransfer[];
+    verifiedDeviceIds: string[];
+    discrepancyNote?: string;
+  }) => Promise<{ receivedCount: number; missingCount: number }>;
+  cancelBatchTransfer: (batchTransfers: StockTransfer[]) => Promise<number>;
+  resolveDiscrepancyTransfer: (
+    transfer: StockTransfer,
+    resolution: 'return_to_sender' | 'confirm_received'
+  ) => Promise<void>;
   saveFollowUp: (rem: Omit<FollowUpReminder, 'id'>) => Promise<void>;
   completeFollowUp: (rem: FollowUpReminder) => Promise<void>;
   recordPartialDuePayment: (entry: LedgerEntry, paidAmount: number, mode: string, paymentDate: number, nextDueDate: number) => Promise<void>;
@@ -819,6 +836,10 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const updateDeviceRecord = async (device: PhoneDevice) => {
+    const existing = rawDevices.find((d) => d.id === device.id);
+    if (existing?.status === DeviceStatus.IN_TRANSIT) {
+      throw new Error('This device is In Transit and locked from editing until received or cancelled.');
+    }
     const synced = stripUndefined<PhoneDevice>({
       ...device,
       ...toStandardStockRecord(device, branchName(device.branchId))
@@ -857,6 +878,9 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const realDevice = rawDevices.find((d) => d.id === device.id) || device;
     if (realDevice.status === DeviceStatus.SOLD) {
       throw new Error(`Device ${realDevice.imei} is already Sold.`);
+    }
+    if (realDevice.status === DeviceStatus.IN_TRANSIT) {
+      throw new Error(`Device ${realDevice.imei} is currently In Transit and locked from sale.`);
     }
     const netSale = Math.max(0, sellingPrice - discount);
     if (
@@ -1043,6 +1067,10 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const alreadySold = resolved.find((x) => x.device.status === DeviceStatus.SOLD);
     if (alreadySold) {
       throw new Error(`Device ${alreadySold.device.brand} ${alreadySold.device.model} (${alreadySold.device.imei}) is already Sold.`);
+    }
+    const inTransitItem = resolved.find((x) => x.device.status === DeviceStatus.IN_TRANSIT);
+    if (inTransitItem) {
+      throw new Error(`Device ${inTransitItem.device.brand} ${inTransitItem.device.model} (${inTransitItem.device.imei}) is In Transit and locked from sale.`);
     }
     const badPrice = resolved.find((x) => x.sellingPrice <= 0);
     if (badPrice) {
@@ -1406,12 +1434,305 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       receivedBy: currentUser?.name || '',
       receivedAt: Date.now()
     });
-    batch.update(doc(db, Collections.DEVICES, transfer.deviceId), {
-      branchId: transfer.toBranchId,
-      status: hasDiscrepancy ? DeviceStatus.IN_REPAIR : DeviceStatus.IN_STOCK,
-      readyToSell: !hasDiscrepancy
-    });
+    if (hasDiscrepancy) {
+      // Leave in sending branch stock and flag Missing / Discrepancy
+      batch.update(doc(db, Collections.DEVICES, transfer.deviceId), {
+        status: DeviceStatus.IN_STOCK,
+        Status: 'Ready to sell',
+        readyToSell: false,
+        discrepancyFlag: true,
+        discrepancyNote: discrepancyNote || 'Missing / Discrepancy during receipt',
+        activeTransferId: '',
+        activeTransferCode: ''
+      });
+    } else {
+      batch.update(doc(db, Collections.DEVICES, transfer.deviceId), {
+        branchId: transfer.toBranchId,
+        DefaultLocation: transfer.toBranchName || branchName(transfer.toBranchId),
+        status: DeviceStatus.IN_STOCK,
+        Status: 'Ready to sell',
+        readyToSell: true,
+        discrepancyFlag: false,
+        discrepancyNote: '',
+        activeTransferId: '',
+        activeTransferCode: ''
+      });
+    }
     await batch.commit();
+  };
+
+  const generateShortTransferCode = async (): Promise<string> => {
+    const seqRef = doc(db, Collections.SYSTEM_SEQUENCES, 'TRF_SHORT');
+    try {
+      const nextNum = await runTransaction(db, async (tx) => {
+        const snap = await tx.get(seqRef);
+        const cur = snap.exists() ? Number((snap.data() as { count?: number }).count || 1000) : 1000;
+        const next = Math.max(1001, cur + 1);
+        tx.set(seqRef, { count: next, updatedAt: Date.now() }, { merge: true });
+        return next;
+      });
+      return `TRF-${nextNum}`;
+    } catch {
+      return `TRF-${1000 + (Date.now() % 9000)}`;
+    }
+  };
+
+  const dispatchBatchTransfer: MobiCartContextValue['dispatchBatchTransfer'] = async ({
+    fromBranch,
+    toBranch,
+    devices: list,
+    notes,
+    courier
+  }) => {
+    if (!list.length) {
+      throw new Error('Select at least 1 Ready to Sell device to dispatch.');
+    }
+    if (fromBranch.id === toBranch.id) {
+      throw new Error('From Branch and To Branch must be different.');
+    }
+    const now = Date.now();
+    const transferCode = await generateShortTransferCode();
+    const batchId = `batch-${now}-${Math.random().toString(36).slice(2, 7)}`;
+    const senderName = currentUser?.name || currentUser?.email || 'Staff';
+    const batch = writeBatch(db);
+
+    for (const dev of list) {
+      const live = rawDevices.find((d) => d.id === dev.id) || dev;
+      if (live.status === DeviceStatus.SOLD) {
+        throw new Error(`${live.brand} ${live.model} (${live.imei}) is already Sold.`);
+      }
+      if (live.status === DeviceStatus.IN_TRANSIT) {
+        throw new Error(`${live.brand} ${live.model} (${live.imei}) is already In Transit.`);
+      }
+      if (live.branchId !== fromBranch.id) {
+        throw new Error(`${live.brand} ${live.model} (${live.imei}) is not in ${fromBranch.name}.`);
+      }
+
+      const tRef = doc(collection(db, Collections.STOCK_TRANSFERS));
+      const cleanSpecs = [live.ram || live.RAM, live.storage || live.Storage, live.color || live.Color]
+        .map((v) => String(v || '').trim())
+        .filter(Boolean)
+        .join(' · ');
+
+      batch.set(tRef, stripUndefined({
+        id: tRef.id,
+        batchId,
+        transferCode,
+        shiftNumber: transferCode,
+        deviceId: live.id,
+        imei: live.imei || live.IMEI1 || '',
+        deviceTitle: `${live.brand || live.Brand || ''} ${live.model || live.Model || ''}`.trim(),
+        configSnapshot: cleanSpecs,
+        buyPriceSnapshot: Number(live.buyPrice ?? live.BuyingPrice ?? 0) || 0,
+        fromBranchId: fromBranch.id,
+        fromBranchName: fromBranch.name,
+        toBranchId: toBranch.id,
+        toBranchName: toBranch.name,
+        carrierName: (courier || '').trim(),
+        trackingCode: transferCode,
+        status: 'in_transit',
+        transferredBy: senderName,
+        notes: (notes || '').trim(),
+        timestamp: now
+      }));
+
+      // CRITICAL: Keep branchId & DefaultLocation at sending branch until destination confirms receipt!
+      batch.update(doc(db, Collections.DEVICES, live.id), {
+        status: DeviceStatus.IN_TRANSIT,
+        Status: 'In Transit',
+        readyToSell: false,
+        discrepancyFlag: false,
+        discrepancyNote: '',
+        activeTransferId: batchId,
+        activeTransferCode: transferCode
+      });
+    }
+
+    await batch.commit();
+    await publishAppNotification({
+      branchId: 'ALL',
+      title: `Transfer #${transferCode}: ${list.length} unit(s)`,
+      message: `Dispatched from ${fromBranch.name} to ${toBranch.name} by ${senderName}.`,
+      type: 'TRANSFER',
+      referenceId: batchId
+    });
+    await logAudit({
+      action: 'DISPATCH_TRANSFER',
+      module: 'Branch Transfers',
+      severity: 'info',
+      branchId: fromBranch.id,
+      summary: `Dispatched #${transferCode} (${list.length} unit(s)) from ${fromBranch.name} to ${toBranch.name}`
+    });
+    return transferCode;
+  };
+
+  const receiveBatchTransfer: MobiCartContextValue['receiveBatchTransfer'] = async ({
+    batchTransfers,
+    verifiedDeviceIds,
+    discrepancyNote
+  }) => {
+    const pending = batchTransfers.filter((t) => (t.status || 'in_transit') === 'in_transit');
+    if (!pending.length) {
+      throw new Error('No pending In Transit devices remain in this transfer.');
+    }
+    const verifiedSet = new Set(verifiedDeviceIds);
+    const now = Date.now();
+    const receiverName = currentUser?.name || currentUser?.email || 'Staff';
+    const batch = writeBatch(db);
+    let receivedCount = 0;
+    let missingCount = 0;
+
+    for (const t of pending) {
+      const isVerified = verifiedSet.has(t.deviceId);
+      if (isVerified) {
+        receivedCount++;
+        batch.update(doc(db, Collections.STOCK_TRANSFERS, t.id), {
+          status: 'received',
+          discrepancyNote: '',
+          receivedBy: receiverName,
+          receivedAt: now
+        });
+        batch.update(doc(db, Collections.DEVICES, t.deviceId), {
+          branchId: t.toBranchId,
+          DefaultLocation: t.toBranchName || branchName(t.toBranchId),
+          status: DeviceStatus.IN_STOCK,
+          Status: 'Ready to sell',
+          readyToSell: true,
+          discrepancyFlag: false,
+          discrepancyNote: '',
+          activeTransferId: '',
+          activeTransferCode: ''
+        });
+      } else {
+        missingCount++;
+        const noteText = (discrepancyNote || '').trim() || 'Missing / Discrepancy during transfer receipt';
+        batch.update(doc(db, Collections.STOCK_TRANSFERS, t.id), {
+          status: 'discrepancy',
+          discrepancyNote: noteText,
+          receivedBy: receiverName,
+          receivedAt: now
+        });
+        // Leave device in SENDING branch stock with Missing / Discrepancy flag
+        batch.update(doc(db, Collections.DEVICES, t.deviceId), {
+          status: DeviceStatus.IN_STOCK,
+          Status: 'Ready to sell',
+          readyToSell: false,
+          discrepancyFlag: true,
+          discrepancyNote: noteText,
+          activeTransferId: '',
+          activeTransferCode: ''
+        });
+      }
+    }
+
+    await batch.commit();
+    const first = pending[0];
+    const code = first.transferCode || first.shiftNumber || first.id.slice(-6).toUpperCase();
+    await publishAppNotification({
+      branchId: 'ALL',
+      title: `Receipt #${code}: ${receivedCount} received${missingCount ? `, ${missingCount} missing` : ''}`,
+      message: `Processed at ${first.toBranchName || branchName(first.toBranchId)} by ${receiverName}.`,
+      type: 'TRANSFER',
+      referenceId: first.batchId || first.id
+    });
+    await logAudit({
+      action: missingCount ? 'RECEIVE_TRANSFER_DISCREPANCY' : 'RECEIVE_TRANSFER',
+      module: 'Branch Transfers',
+      severity: missingCount ? 'warning' : 'info',
+      branchId: first.toBranchId,
+      summary: `Received #${code}: ${receivedCount} verified, ${missingCount} flagged missing/discrepancy`
+    });
+    return { receivedCount, missingCount };
+  };
+
+  const cancelBatchTransfer: MobiCartContextValue['cancelBatchTransfer'] = async (batchTransfers) => {
+    const pending = batchTransfers.filter((t) => (t.status || 'in_transit') === 'in_transit');
+    if (!pending.length) {
+      throw new Error('Only In Transit transfers can be cancelled.');
+    }
+    const now = Date.now();
+    const cancellerName = currentUser?.name || currentUser?.email || 'Staff';
+    const batch = writeBatch(db);
+
+    for (const t of pending) {
+      batch.update(doc(db, Collections.STOCK_TRANSFERS, t.id), {
+        status: 'cancelled',
+        cancelledBy: cancellerName,
+        cancelledAt: now
+      });
+      // Revert to Ready to Sell with NO change to LOCATION
+      batch.update(doc(db, Collections.DEVICES, t.deviceId), {
+        status: DeviceStatus.IN_STOCK,
+        Status: 'Ready to sell',
+        readyToSell: true,
+        activeTransferId: '',
+        activeTransferCode: ''
+      });
+    }
+
+    await batch.commit();
+    const first = pending[0];
+    const code = first.transferCode || first.shiftNumber || first.id.slice(-6).toUpperCase();
+    await logAudit({
+      action: 'CANCEL_TRANSFER',
+      module: 'Branch Transfers',
+      severity: 'info',
+      branchId: first.fromBranchId,
+      summary: `Cancelled #${code} (${pending.length} unit(s)) — reverted to Ready to Sell at ${first.fromBranchName}`
+    });
+    return pending.length;
+  };
+
+  const resolveDiscrepancyTransfer: MobiCartContextValue['resolveDiscrepancyTransfer'] = async (
+    transfer,
+    resolution
+  ) => {
+    const now = Date.now();
+    const actor = currentUser?.name || currentUser?.email || 'Staff';
+    const batch = writeBatch(db);
+    if (resolution === 'confirm_received') {
+      batch.update(doc(db, Collections.STOCK_TRANSFERS, transfer.id), {
+        status: 'received',
+        discrepancyNote: `Resolved: confirmed received by ${actor}`,
+        receivedBy: actor,
+        receivedAt: now
+      });
+      batch.update(doc(db, Collections.DEVICES, transfer.deviceId), {
+        branchId: transfer.toBranchId,
+        DefaultLocation: transfer.toBranchName || branchName(transfer.toBranchId),
+        status: DeviceStatus.IN_STOCK,
+        Status: 'Ready to sell',
+        readyToSell: true,
+        discrepancyFlag: false,
+        discrepancyNote: '',
+        activeTransferId: '',
+        activeTransferCode: ''
+      });
+    } else {
+      batch.update(doc(db, Collections.STOCK_TRANSFERS, transfer.id), {
+        status: 'cancelled',
+        discrepancyNote: `Resolved: located at sending branch by ${actor}`,
+        cancelledBy: actor,
+        cancelledAt: now
+      });
+      batch.update(doc(db, Collections.DEVICES, transfer.deviceId), {
+        status: DeviceStatus.IN_STOCK,
+        Status: 'Ready to sell',
+        readyToSell: true,
+        discrepancyFlag: false,
+        discrepancyNote: '',
+        activeTransferId: '',
+        activeTransferCode: ''
+      });
+    }
+    await batch.commit();
+    await logAudit({
+      action: 'RESOLVE_TRANSFER_DISCREPANCY',
+      module: 'Branch Transfers',
+      severity: 'info',
+      branchId: resolution === 'confirm_received' ? transfer.toBranchId : transfer.fromBranchId,
+      summary: `Resolved discrepancy for ${transfer.deviceTitle} (${transfer.imei}) → ${resolution}`
+    });
   };
 
   const saveFollowUp = async (rem: Omit<FollowUpReminder, 'id'>) => {
@@ -2027,6 +2348,10 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         transferDeviceBranchDirect,
         saveStockAuditReport,
         receiveStockShift,
+        dispatchBatchTransfer,
+        receiveBatchTransfer,
+        cancelBatchTransfer,
+        resolveDiscrepancyTransfer,
         saveFollowUp,
         completeFollowUp,
         recordPartialDuePayment,

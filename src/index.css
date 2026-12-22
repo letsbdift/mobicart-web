@@ -58,3 +58,18 @@
 .mc-dialog-in {
   animation: mcDialogPopIn 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
+
+@keyframes mcDrawerSlideIn {
+  from {
+    opacity: 0.6;
+    transform: translateX(36px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.mc-drawer-in {
+  animation: mcDrawerSlideIn 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
