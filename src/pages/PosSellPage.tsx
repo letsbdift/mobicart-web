@@ -6,7 +6,6 @@ import {
   FileText,
   Printer,
   QrCode,
-  Search,
   Share2,
   ShieldAlert,
   ShoppingBag,
@@ -76,7 +75,6 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
   // Unified multi-item cart for BOTH Customer and Bulk Sale
   const [cartIds, setCartIds] = useState<string[]>([]);
   const [unitPrices, setUnitPrices] = useState<Record<string, string>>({});
-  const [stockSearch, setStockSearch] = useState('');
   const [imeiInput, setImeiInput] = useState('');
   const [soldImeiAlert, setSoldImeiAlert] = useState<{
     imei: string;
@@ -349,18 +347,6 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
 
   const belowMin = belowMinDevices.length > 0;
   const pendingAdminOverrides = overrideRequests.filter((o) => o.status === 'pending');
-
-  const filteredStock = useMemo(() => {
-    const q = stockSearch.trim().toLowerCase();
-    return sellable.filter((d) => {
-      if (!q) return true;
-      return (
-        `${d.brand} ${d.model} ${d.storage} ${d.ram}`.toLowerCase().includes(q) ||
-        d.imei.toLowerCase().includes(q) ||
-        (d.imei2 || '').toLowerCase().includes(q)
-      );
-    });
-  }, [sellable, stockSearch]);
 
   const buildWhatsAppMessage = (txn: Transaction) => {
     const taxLines = effectiveGstActive
@@ -847,7 +833,7 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
               </div>
             ) : (
               <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-4 text-center text-xs text-slate-500">
-                Cart is empty — enter/scan an IMEI above or pick an available mobile below.
+                Cart is empty — enter or scan an IMEI above to add a mobile.
               </div>
             )}
 
@@ -887,54 +873,6 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
                 />
               </div>
             )}
-
-            {/* Quick browse available unsold stock */}
-            <div className="space-y-2 border-t pt-3">
-              <div className="relative">
-                <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-                <input
-                  value={stockSearch}
-                  onChange={(e) => setStockSearch(e.target.value)}
-                  placeholder="Or search in-stock mobiles by brand, model, or IMEI..."
-                  className="w-full rounded-xl border py-2 pl-9 pr-3 text-xs font-semibold"
-                />
-              </div>
-              <div className="max-h-60 space-y-1.5 overflow-y-auto pr-1">
-                {filteredStock.map((d) => {
-                  const inCart = cartIds.includes(d.id);
-                  return (
-                    <div
-                      key={d.id}
-                      className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs ${
-                        inCart ? 'border-emerald-300 bg-emerald-50/60' : 'border-slate-200 bg-white hover:bg-slate-50'
-                      }`}
-                    >
-                      <div className="min-w-0 flex-1">
-                        <p className="font-bold text-slate-900">
-                          {d.brand} {d.model} ({d.ram}/{d.storage})
-                        </p>
-                        <p className="font-mono text-[11px] text-slate-500">
-                          {d.imei} • {branchName(d.branchId)} • {formatCurrency(defaultPriceFor(d))}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        disabled={inCart}
-                        onClick={() => addDeviceToCart(d)}
-                        className="shrink-0 rounded-lg bg-emerald-50 px-3 py-1.5 text-[11px] font-extrabold text-[#134E35] ring-1 ring-emerald-200 hover:bg-emerald-100 disabled:bg-slate-100 disabled:text-slate-400 disabled:ring-slate-200"
-                      >
-                        {inCart ? 'Added' : '+ Add'}
-                      </button>
-                    </div>
-                  );
-                })}
-                {filteredStock.length === 0 && (
-                  <p className="rounded-xl bg-slate-50 p-3 text-center text-xs text-slate-500">
-                    No matching in-stock mobiles found.
-                  </p>
-                )}
-              </div>
-            </div>
           </div>
         </div>
 
