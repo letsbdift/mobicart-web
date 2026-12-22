@@ -1,14 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
 import JsBarcode from 'jsbarcode';
-import { Camera, PenTool, QrCode, X } from 'lucide-react';
+import { Camera, ImagePlus, PenTool, QrCode, X } from 'lucide-react';
 
 export const CameraCaptureModal: React.FC<{
   title: string;
-  onCapture: (blob: Blob) => void;
+  onCapture: (blob: Blob) => void | Promise<void>;
+  onSelectFiles?: (files: FileList) => void | Promise<void>;
+  allowMultipleGallery?: boolean;
   onClose: () => void;
-}> = ({ title, onCapture, onClose }) => {
+}> = ({ title, onCapture, onSelectFiles, allowMultipleGallery = false, onClose }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [error, setError] = useState<string>('');
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     let stream: MediaStream | null = null;
@@ -18,7 +21,7 @@ export const CameraCaptureModal: React.FC<{
         stream = s;
         if (videoRef.current) videoRef.current.srcObject = s;
       })
-      .catch(() => setError('Camera access blocked or unavailable. Use Gallery upload below.'));
+      .catch(() => setError('Camera access blocked or unavailable. Select a photo from Gallery below.'));
 
     return () => {
       stream?.getTracks().forEach((t) => t.stop());
@@ -27,16 +30,21 @@ export const CameraCaptureModal: React.FC<{
 
   const snap = () => {
     const v = videoRef.current;
-    if (!v) return;
+    if (!v || busy) return;
+    setBusy(true);
     const canvas = document.createElement('canvas');
     canvas.width = v.videoWidth || 1280;
     canvas.height = v.videoHeight || 720;
     canvas.getContext('2d')?.drawImage(v, 0, 0);
     canvas.toBlob(
-      (b) => {
-        if (b) {
-          onCapture(b);
-          onClose();
+      async (b) => {
+        try {
+          if (b) {
+            await onCapture(b);
+            onClose();
+          }
+        } finally {
+          setBusy(false);
         }
       },
       'image/jpeg',
@@ -44,12 +52,27 @@ export const CameraCaptureModal: React.FC<{
     );
   };
 
+  const handleGallery = async (files: FileList | null) => {
+    if (!files?.length || busy) return;
+    setBusy(true);
+    try {
+      if (onSelectFiles) {
+        await onSelectFiles(files);
+      } else {
+        await onCapture(files[0]);
+      }
+      onClose();
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
       <div className="w-full max-w-md rounded-2xl bg-white p-4 shadow-xl">
         <div className="mb-3 flex items-center justify-between">
           <h3 className="font-bold text-slate-900">{title}</h3>
-          <button onClick={onClose} className="rounded-lg p-1 hover:bg-slate-100">
+          <button type="button" onClick={onClose} className="rounded-lg p-1 hover:bg-slate-100">
             <X className="h-5 w-5" />
           </button>
         </div>
@@ -58,18 +81,35 @@ export const CameraCaptureModal: React.FC<{
         ) : (
           <video ref={videoRef} autoPlay playsInline className="aspect-video w-full rounded-xl bg-black object-cover" />
         )}
-        <div className="mt-3 flex justify-end gap-2">
-          <button onClick={onClose} className="rounded-xl border px-4 py-2 text-sm font-medium">
-            Cancel
-          </button>
-          {!error && (
-            <button
-              onClick={snap}
-              className="flex items-center gap-2 rounded-xl bg-[#134E35] px-4 py-2 text-sm font-semibold text-white"
-            >
-              <Camera className="h-4 w-4" /> Capture Photo
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+          <label className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-[#134E35] hover:bg-emerald-100">
+            <ImagePlus className="h-4 w-4" /> Select from Gallery
+            <input
+              type="file"
+              accept="image/*"
+              multiple={allowMultipleGallery}
+              className="hidden"
+              onChange={(e) => {
+                void handleGallery(e.target.files);
+                e.target.value = '';
+              }}
+            />
+          </label>
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={onClose} className="rounded-xl border px-3.5 py-2 text-xs font-semibold text-slate-700">
+              Cancel
             </button>
-          )}
+            {!error && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={snap}
+                className="flex items-center gap-1.5 rounded-xl bg-[#134E35] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0e3c29] disabled:opacity-60"
+              >
+                <Camera className="h-4 w-4" /> {busy ? 'Saving...' : 'Capture Photo'}
+              </button>
+            )}
+          </div>
         </div>
       </div>
     </div>
@@ -77,9 +117,10 @@ export const CameraCaptureModal: React.FC<{
 };
 
 export const BarcodeScannerModal: React.FC<{
+  title?: string;
   onDetected: (code: string) => void;
   onClose: () => void;
-}> = ({ onDetected, onClose }) => {
+}> = ({ title = 'Scan IMEI Barcode', onDetected, onClose }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [manual, setManual] = useState('');
   const [note, setNote] = useState('Align IMEI barcode inside frame or scan with USB scanner');
@@ -131,7 +172,7 @@ export const BarcodeScannerModal: React.FC<{
       <div className="w-full max-w-md rounded-2xl bg-white p-4 shadow-xl">
         <div className="mb-2 flex items-center justify-between">
           <h3 className="flex items-center gap-2 font-bold">
-            <QrCode className="h-5 w-5 text-[#134E35]" /> Scan IMEI Barcode
+            <QrCode className="h-5 w-5 text-[#134E35]" /> {title}
           </h3>
           <button onClick={onClose}>
             <X className="h-5 w-5" />

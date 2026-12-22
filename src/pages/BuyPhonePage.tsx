@@ -1,13 +1,27 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
-import { Camera, CheckCircle2, Download, FileSpreadsheet, Loader2, MapPin, QrCode, Upload } from 'lucide-react';
+import {
+  AlertCircle,
+  Camera,
+  CheckCircle2,
+  Download,
+  FileSpreadsheet,
+  Loader2,
+  MapPin,
+  QrCode,
+  ShieldAlert,
+  ShieldCheck,
+  Upload,
+  X
+} from 'lucide-react';
 import { useMobiCart } from '../context/MobiCartContext';
-import { BRANDS, COLOR_OPTIONS, RAM_OPTIONS, STORAGE_OPTIONS, lookupTacSpec } from '../data/tacCatalog';
+import { BRANDS, COLOR_OPTIONS, RAM_OPTIONS, STORAGE_OPTIONS, isValidLuhnImei } from '../data/tacCatalog';
 import { BarcodeScannerModal, CameraCaptureModal, DigitalSignatureCanvas } from '../components/BarcodeWidgets';
-import { LightboxState, PhotoGallerySection, PhotoLightboxModal } from '../components/PhotoGalleryLightbox';
+import { LightboxState, PhotoLightboxModal } from '../components/PhotoGalleryLightbox';
 import { DeviceGrade, DeviceStatus, INVENTORY_TAG_PRESETS, PaymentMode, PaymentStatus, PhoneDevice } from '../types/models';
 import { exportShapathPatraPdf, shareWhatsAppText } from '../services/exporters';
 import { formatCurrency } from '../services/gstAndMath';
+import { DeviceVariant, ImeiLookupResult, verifyAndLookupImei } from '../services/imeiLookupService';
 
 const CONDITION_CHECK_ITEMS = [
   'Screen',
@@ -22,6 +36,31 @@ const CONDITION_CHECK_ITEMS = [
 ] as const;
 
 const GRADE_CHECKBOXES = [DeviceGrade.A, DeviceGrade.B, DeviceGrade.C, DeviceGrade.D] as const;
+
+type DevicePhotoSlot = 'front' | 'back' | 'cover_bill';
+type KycPhotoSlot = 'id_photo' | 'customer_photo';
+type PhotoSlotKey = DevicePhotoSlot | KycPhotoSlot;
+
+const DEVICE_PHOTO_SLOTS: { key: DevicePhotoSlot; label: string; hint: string }[] = [
+  { key: 'front', label: 'Front', hint: 'Display & front view' },
+  { key: 'back', label: 'Back', hint: 'Rear panel & cameras' },
+  { key: 'cover_bill', label: 'Cover photo and Phone Bill', hint: 'Box / cover & invoice' }
+];
+
+const KYC_PHOTO_SLOTS: { key: KycPhotoSlot; label: string; hint: string }[] = [
+  { key: 'id_photo', label: 'Photo of ID', hint: 'Aadhaar / PAN / DL / Voter ID' },
+  { key: 'customer_photo', label: 'Photo of Customer', hint: 'Seller photo' }
+];
+
+const ALL_PHOTO_SLOTS = [...DEVICE_PHOTO_SLOTS, ...KYC_PHOTO_SLOTS];
+
+const EMPTY_SLOT_PHOTOS: Record<PhotoSlotKey, string[]> = {
+  front: [],
+  back: [],
+  cover_bill: [],
+  id_photo: [],
+  customer_photo: []
+};
 
 const CSV_TEMPLATE_HEADERS = [
   'IMEI',
@@ -92,15 +131,20 @@ export const BuyPhonePage: React.FC = () => {
     showToast
   } = useMobiCart();
 
+  const activeBranches = useMemo(() => {
+    const enabled = branches.filter((b) => b.isActive !== false);
+    return enabled.length ? enabled : branches;
+  }, [branches]);
+
   const defaultBranch = useMemo(() => {
-    if (selectedBranchId && selectedBranchId !== 'ALL' && branches.some((b) => b.id === selectedBranchId)) {
+    if (selectedBranchId && selectedBranchId !== 'ALL' && activeBranches.some((b) => b.id === selectedBranchId)) {
       return selectedBranchId;
     }
-    if (currentUser?.branchId && currentUser.branchId !== 'ALL' && branches.some((b) => b.id === currentUser.branchId)) {
+    if (currentUser?.branchId && currentUser.branchId !== 'ALL' && activeBranches.some((b) => b.id === currentUser.branchId)) {
       return currentUser.branchId;
     }
-    return branches[0]?.id || 'branch-kora';
-  }, [selectedBranchId, currentUser, branches]);
+    return activeBranches[0]?.id || '';
+  }, [selectedBranchId, currentUser, activeBranches]);
 
   const [tab, setTab] = useState<'single' | 'bulk'>('single');
   const [purchaseLocationId, setPurchaseLocationId] = useState<string>(defaultBranch);
@@ -112,7 +156,18 @@ export const BuyPhonePage: React.FC = () => {
   const [storage, setStorage] = useState(buybackHandoff?.spec.storage || '128 GB');
   const [color, setColor] = useState(buybackHandoff?.spec.color || 'Black');
   const [grade, setGrade] = useState<string>(buybackHandoff?.grade || DeviceGrade.A);
-  const [gstTreatment, setGstTreatment] = useState<'normal' | 'margin_scheme'>('margin_scheme');
+  const [stockStatus, setStockStatus] = useState<'ready' | 'repair'>('ready');
+
+  // IMEI verification & lookup state
+  const [imeiLookup, setImeiLookup] = useState<ImeiLookupResult>({
+    state: 'idle',
+    imei: '',
+    tac: '',
+    luhnValid: false,
+    variants: [],
+    message: ''
+  });
+  const [selectedVariantKey, setSelectedVariantKey] = useState<string>('');
 
   // Condition Checklist, Battery Health %, and Company Warranty
   const [conditionChecklist, setConditionChecklist] = useState<Record<string, boolean>>(() =>
@@ -125,21 +180,15 @@ export const BuyPhonePage: React.FC = () => {
   );
   const [companyWarranty, setCompanyWarranty] = useState<string>('');
 
+  // Seller KYC & Pricing
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [customerAddress, setCustomerAddress] = useState('');
   const [kycDocType, setKycDocType] = useState('Aadhaar');
   const [kycDocNumber, setKycDocNumber] = useState('');
-  const [kycComplete, setKycComplete] = useState(true);
-
-  const [hasBox, setHasBox] = useState(buybackHandoff?.hasBox ?? false);
-  const [hasCharger, setHasCharger] = useState(buybackHandoff?.hasCharger ?? false);
-  const [hasBill, setHasBill] = useState(false);
 
   const [buyPrice, setBuyPrice] = useState('');
-  const [minSellingPrice, setMinSellingPrice] = useState('');
   const [targetSellPrice, setTargetSellPrice] = useState('');
-  const [mrp, setMrp] = useState('');
   const [wholesalePrice, setWholesalePrice] = useState('');
   const [paymentMode, setPaymentMode] = useState<string>(PaymentMode.UPI);
   const [paymentStatus, setPaymentStatus] = useState<string>(PaymentStatus.PAID);
@@ -148,18 +197,17 @@ export const BuyPhonePage: React.FC = () => {
   const [upiSplit, setUpiSplit] = useState('');
   const [partialOutflowMode, setPartialOutflowMode] = useState<'Cash' | 'UPI'>('Cash');
   const [purchaseDate, setPurchaseDate] = useState(new Date().toISOString().slice(0, 10));
-  const [readyNow, setReadyNow] = useState(true);
   const [notes, setNotes] = useState('');
   const [selectedTags, setSelectedTags] = useState<string[]>(['Walk-in KYC']);
 
-  const [devicePhotos, setDevicePhotos] = useState<string[]>([]);
-  const [kycPhotos, setKycPhotos] = useState<string[]>([]);
+  // Slotted Photos (device + KYC)
+  const [slotPhotos, setSlotPhotos] = useState<Record<PhotoSlotKey, string[]>>(EMPTY_SLOT_PHOTOS);
+  const [activePhotoSlot, setActivePhotoSlot] = useState<PhotoSlotKey | null>(null);
   const [signature, setSignature] = useState('');
   const [remindAccessory, setRemindAccessory] = useState(false);
   const [accessoryDue, setAccessoryDue] = useState('');
 
   const [scannerTarget, setScannerTarget] = useState<'imei1' | 'imei2' | null>(null);
-  const [cameraTarget, setCameraTarget] = useState<'devices' | 'kyc' | null>(null);
   const [lightbox, setLightbox] = useState<LightboxState | null>(null);
   const [savedForShapath, setSavedForShapath] = useState<PhoneDevice | null>(null);
   const [shapathLang, setShapathLang] = useState<'English' | 'Hindi' | 'Bilingual'>('Bilingual');
@@ -174,29 +222,134 @@ export const BuyPhonePage: React.FC = () => {
   const [isBulkSaving, setIsBulkSaving] = useState(false);
   const [bulkError, setBulkError] = useState<string | null>(null);
 
-  const checkPool = rawDevicesForAdmin.length ? rawDevicesForAdmin : devices;
-  const duplicate =
-    imei.length >= 8 ? checkPool.find((d) => d.imei === imei && d.status !== DeviceStatus.SOLD) : undefined;
+  // Keep Purchase Location synced with Super Admin's real Firestore branches once loaded
+  useEffect(() => {
+    if (!activeBranches.length) return;
+    if (!activeBranches.some((b) => b.id === purchaseLocationId)) {
+      setPurchaseLocationId(defaultBranch || activeBranches[0].id);
+    }
+    if (!activeBranches.some((b) => b.id === bulkBranchId)) {
+      setBulkBranchId(defaultBranch || activeBranches[0].id);
+    }
+  }, [activeBranches, purchaseLocationId, bulkBranchId, defaultBranch]);
 
-  const handleImeiChange = useCallback(
-    (raw: string) => {
-      const clean = raw.replace(/\D/g, '').slice(0, 15);
-      setImei(clean);
-      if (clean.length >= 8) {
-        const spec = lookupTacSpec(clean, tacSpecs);
-        if (spec) {
-          setBrand(spec.brand);
-          setModel(spec.model);
-          setRam(spec.ram);
-          setStorage(spec.storage);
-          setColor(spec.color);
-          if (!buyPrice) setBuyPrice(String(spec.baseBuybackPrice));
-          if (!targetSellPrice) setTargetSellPrice(String(spec.typicalRetailPrice));
+  const checkPool = rawDevicesForAdmin.length ? rawDevicesForAdmin : devices;
+
+  const duplicate = useMemo(() => {
+    const clean = imei.trim();
+    if (clean.length < 8) return undefined;
+    return checkPool.find(
+      (d) => (d.imei === clean || d.imei2 === clean) && d.status !== DeviceStatus.SOLD
+    );
+  }, [checkPool, imei]);
+
+  const previouslySold = useMemo(() => {
+    const clean = imei.trim();
+    if (clean.length < 15 || duplicate) return undefined;
+    return checkPool.find(
+      (d) => (d.imei === clean || d.imei2 === clean) && d.status === DeviceStatus.SOLD
+    );
+  }, [checkPool, imei, duplicate]);
+
+  const imei2Duplicate = useMemo(() => {
+    const clean = imei2.trim();
+    if (clean.length < 15) return undefined;
+    return checkPool.find(
+      (d) => (d.imei === clean || d.imei2 === clean) && d.status !== DeviceStatus.SOLD
+    );
+  }, [checkPool, imei2]);
+
+  const imei2Status = useMemo<'idle' | 'incomplete' | 'valid' | 'invalid'>(() => {
+    const clean = imei2.replace(/\D/g, '');
+    if (!clean) return 'idle';
+    if (clean.length < 15) return 'incomplete';
+    return isValidLuhnImei(clean) ? 'valid' : 'invalid';
+  }, [imei2]);
+
+  // Automatic universal IMEI verification & device lookup when 15 digits entered/scanned
+  useEffect(() => {
+    const clean = imei.replace(/\D/g, '').slice(0, 15);
+    if (!clean) {
+      setImeiLookup({ state: 'idle', imei: '', tac: '', luhnValid: false, variants: [], message: '' });
+      setSelectedVariantKey('');
+      return;
+    }
+    if (clean.length < 15) {
+      setImeiLookup({
+        state: 'incomplete',
+        imei: clean,
+        tac: clean.slice(0, 8),
+        luhnValid: false,
+        variants: [],
+        message: `Enter 15 digits (${clean.length}/15)`
+      });
+      setSelectedVariantKey('');
+      return;
+    }
+    if (!isValidLuhnImei(clean)) {
+      setImeiLookup({
+        state: 'invalid',
+        imei: clean,
+        tac: clean.slice(0, 8),
+        luhnValid: false,
+        variants: [],
+        message: 'INVALID IMEI — Luhn checksum failed. Please re-check or re-scan the 15-digit IMEI.'
+      });
+      setSelectedVariantKey('');
+      return;
+    }
+
+    const controller = new AbortController();
+    setImeiLookup({
+      state: 'loading',
+      imei: clean,
+      tac: clean.slice(0, 8),
+      luhnValid: true,
+      variants: [],
+      message: 'VALID IMEI — Checking TAC / device database...'
+    });
+
+    verifyAndLookupImei(clean, tacSpecs, controller.signal)
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        setImeiLookup(res);
+        if (res.state === 'verified') {
+          if (res.brand) setBrand(res.brand);
+          if (res.model) setModel(res.model);
+          if (res.ram) setRam(res.ram);
+          if (res.storage) setStorage(res.storage);
+          if (res.color) setColor(res.color);
+          if (res.baseBuybackPrice) setBuyPrice((prev) => prev || String(res.baseBuybackPrice));
+          if (res.typicalRetailPrice) setTargetSellPrice((prev) => prev || String(res.typicalRetailPrice));
+          if (res.variants.length > 0) {
+            const v0 = res.variants[0];
+            setSelectedVariantKey(`${v0.ram}|${v0.storage}|${v0.color || ''}`);
+          } else {
+            setSelectedVariantKey('');
+          }
+        } else {
+          setSelectedVariantKey('');
         }
-      }
-    },
-    [tacSpecs, buyPrice, targetSellPrice]
-  );
+      })
+      .catch((err) => {
+        if ((err as Error)?.name === 'AbortError' || controller.signal.aborted) return;
+        setImeiLookup({
+          state: 'error',
+          imei: clean,
+          tac: clean.slice(0, 8),
+          luhnValid: true,
+          variants: [],
+          message: 'VALID IMEI — Device lookup encountered an error. Please enter specifications manually.'
+        });
+      });
+
+    return () => controller.abort();
+  }, [imei, tacSpecs]);
+
+  const handleImeiChange = useCallback((raw: string) => {
+    const clean = raw.replace(/\D/g, '').slice(0, 15);
+    setImei(clean);
+  }, []);
 
   const handleBarcodeDetected = useCallback(
     (raw: string) => {
@@ -211,27 +364,69 @@ export const BuyPhonePage: React.FC = () => {
 
   const closeScanner = useCallback(() => setScannerTarget(null), []);
 
-  const handleFiles = async (files: FileList | null, target: 'devices' | 'kyc') => {
-    if (!files?.length) return;
-    let uploadedCount = 0;
+  const applyVariant = (variant: DeviceVariant) => {
+    if (variant.ram) setRam(variant.ram);
+    if (variant.storage) setStorage(variant.storage);
+    if (variant.color) setColor(variant.color);
+    setSelectedVariantKey(`${variant.ram}|${variant.storage}|${variant.color || ''}`);
+  };
+
+  const isKycSlot = (slot: PhotoSlotKey): slot is KycPhotoSlot =>
+    slot === 'id_photo' || slot === 'customer_photo';
+
+  const handleSlotUploadBlob = async (blob: Blob, slot: PhotoSlotKey) => {
+    try {
+      const folder = isKycSlot(slot) ? 'kyc' : 'devices';
+      const url = await uploadCompressedImage(blob, folder, `${imei || 'phone'}-${slot}`);
+      setSlotPhotos((prev) => ({ ...prev, [slot]: [...prev[slot], url] }));
+      const label = ALL_PHOTO_SLOTS.find((s) => s.key === slot)?.label || 'Photo';
+      showToast(`${label} saved`);
+    } catch (err) {
+      showToast((err as Error).message || 'Failed to upload photo');
+    }
+  };
+
+  const handleSlotUploadFiles = async (files: FileList, slot: PhotoSlotKey) => {
+    const folder = isKycSlot(slot) ? 'kyc' : 'devices';
+    let count = 0;
+    const urls: string[] = [];
     for (const file of Array.from(files)) {
       try {
-        const url = await uploadCompressedImage(file, target, imei || 'phone');
-        if (target === 'devices') setDevicePhotos((p) => [...p, url]);
-        else setKycPhotos((p) => [...p, url]);
-        uploadedCount++;
+        const url = await uploadCompressedImage(file, folder, `${imei || 'phone'}-${slot}`);
+        urls.push(url);
+        count++;
       } catch (err) {
         showToast((err as Error).message || 'Failed to process selected image');
       }
     }
-    if (uploadedCount > 0) showToast(`Uploaded ${uploadedCount} compressed photo(s)`);
+    if (urls.length > 0) {
+      setSlotPhotos((prev) => ({ ...prev, [slot]: [...prev[slot], ...urls] }));
+      const label = ALL_PHOTO_SLOTS.find((s) => s.key === slot)?.label || 'Photo';
+      showToast(`Added ${count} photo(s) to ${label}`);
+    }
+  };
+
+  const removeSlotPhoto = (slot: PhotoSlotKey, url: string) => {
+    setSlotPhotos((prev) => ({ ...prev, [slot]: prev[slot].filter((x) => x !== url) }));
   };
 
   const submitSingle = async () => {
     setSaveError(null);
     const bp = Number(buyPrice);
-    if (imei.trim().length < 8) {
-      const msg = 'Enter at least 8 digits for IMEI 1.';
+    if (imei.trim().length !== 15) {
+      const msg = 'Enter a complete 15-digit IMEI 1.';
+      setSaveError(msg);
+      showToast(msg);
+      return;
+    }
+    if (!isValidLuhnImei(imei.trim())) {
+      const msg = 'IMEI 1 is INVALID (Luhn checksum failed). Please verify before saving.';
+      setSaveError(msg);
+      showToast(msg);
+      return;
+    }
+    if (imei2.trim().length > 0 && (imei2.trim().length !== 15 || !isValidLuhnImei(imei2.trim()))) {
+      const msg = 'IMEI 2 must be a valid 15-digit IMEI (or left blank).';
       setSaveError(msg);
       showToast(msg);
       return;
@@ -249,13 +444,19 @@ export const BuyPhonePage: React.FC = () => {
       return;
     }
     if (Number.isNaN(bp) || bp <= 0) {
-      const msg = 'Enter a valid Buy Price greater than 0.';
+      const msg = 'Enter a valid Buying Price greater than 0.';
       setSaveError(msg);
       showToast(msg);
       return;
     }
     if (duplicate) {
       const msg = `Duplicate stock: IMEI ${imei} is already ${duplicate.status}.`;
+      setSaveError(msg);
+      showToast(msg);
+      return;
+    }
+    if (imei2Duplicate) {
+      const msg = `Duplicate stock: IMEI 2 (${imei2}) is already ${imei2Duplicate.status}.`;
       setSaveError(msg);
       showToast(msg);
       return;
@@ -304,6 +505,10 @@ export const BuyPhonePage: React.FC = () => {
       paid >= bp - 0.01 ? PaymentStatus.PAID : paid <= 0 ? PaymentStatus.DUE : PaymentStatus.PARTIAL;
     const purchasedMs = purchaseDate ? new Date(purchaseDate).getTime() : Date.now();
     const targetBranch = purchaseLocationId || defaultBranch;
+    const readyNow = stockStatus === 'ready';
+
+    const devicePhotos = [...slotPhotos.front, ...slotPhotos.back, ...slotPhotos.cover_bill];
+    const kycPhotos = [...slotPhotos.id_photo, ...slotPhotos.customer_photo];
 
     const devPayload: Omit<PhoneDevice, 'id'> = {
       branchId: targetBranch,
@@ -323,21 +528,21 @@ export const BuyPhonePage: React.FC = () => {
       customerAddress: customerAddress.trim(),
       kycDocType,
       kycDocNumber: kycDocNumber.trim(),
-      kycComplete,
+      kycComplete: slotPhotos.id_photo.length > 0 || Boolean(kycDocNumber.trim()),
       kycSubmittedAt: purchasedMs,
       kycImageUrls: kycPhotos,
       devicePhotoUrls: devicePhotos,
       sellerSignatureUrl: signature,
       shapathGenerated: true,
-      hasBox,
-      hasCharger,
-      hasBill,
-      gstTreatment,
+      hasBox: buybackHandoff?.hasBox ?? false,
+      hasCharger: buybackHandoff?.hasCharger ?? false,
+      hasBill: slotPhotos.cover_bill.length > 0,
+      gstTreatment: 'margin_scheme',
       buyPrice: bp,
       repairCost: 0,
-      mrp: Number(mrp) || 0,
+      mrp: 0,
       wholesalePrice: Number(wholesalePrice) || 0,
-      minSellingPrice: Number(minSellingPrice) || 0,
+      minSellingPrice: 0,
       targetSellPrice: Number(targetSellPrice) || Math.round(bp * 1.22),
       soldPrice: 0,
       discount: 0,
@@ -381,9 +586,7 @@ export const BuyPhonePage: React.FC = () => {
       setImei2('');
       setModel('');
       setBuyPrice('');
-      setMinSellingPrice('');
       setTargetSellPrice('');
-      setMrp('');
       setWholesalePrice('');
       setCustomerName('');
       setCustomerPhone('');
@@ -391,10 +594,10 @@ export const BuyPhonePage: React.FC = () => {
       setKycDocNumber('');
       setBatteryHealthPct('');
       setCompanyWarranty('');
-      setDevicePhotos([]);
-      setKycPhotos([]);
+      setSlotPhotos(EMPTY_SLOT_PHOTOS);
       setSignature('');
       setNotes('');
+      setSelectedVariantKey('');
       showToast('Purchase saved successfully to selected branch inventory!');
     } catch (err) {
       const msg = (err as Error)?.message || 'Failed to save purchase. Please check your connection and inputs.';
@@ -406,7 +609,7 @@ export const BuyPhonePage: React.FC = () => {
   };
 
   const downloadCsvTemplate = () => {
-    const sampleLoc = branches.find((b) => b.id === bulkBranchId)?.name || branches[0]?.name || 'Main Branch';
+    const sampleLoc = activeBranches.find((b) => b.id === bulkBranchId)?.name || activeBranches[0]?.name || 'Main Branch';
     const sampleRow = [
       '356789110001234',
       '',
@@ -483,7 +686,7 @@ export const BuyPhonePage: React.FC = () => {
         const resolveBranchId = (locText: string): string => {
           if (!locText) return bulkBranchId || defaultBranch;
           const low = locText.toLowerCase();
-          const matched = branches.find(
+          const matched = activeBranches.find(
             (b) =>
               b.id.toLowerCase() === low ||
               b.name.toLowerCase() === low ||
@@ -647,21 +850,76 @@ export const BuyPhonePage: React.FC = () => {
     }
   };
 
+  const renderPhotoSlotCard = (slot: { key: PhotoSlotKey; label: string; hint: string }) => {
+    const photos = slotPhotos[slot.key];
+    return (
+      <div
+        key={slot.key}
+        className="flex flex-col rounded-xl border border-dashed border-emerald-300 bg-emerald-50/30 p-3 transition-colors hover:border-[#134E35] hover:bg-emerald-50/60"
+      >
+        <button
+          type="button"
+          onClick={() => setActivePhotoSlot(slot.key)}
+          className="flex flex-1 flex-col items-center justify-center gap-1.5 py-2 text-center"
+        >
+          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-white text-[#134E35] shadow-sm">
+            <Camera className="h-5 w-5" />
+          </div>
+          <span className="text-xs font-extrabold text-slate-900">{slot.label}</span>
+          <span className="text-[11px] text-slate-500">
+            {photos.length > 0 ? `${photos.length} photo(s) • Tap to add` : `${slot.hint} • Tap to capture`}
+          </span>
+        </button>
+
+        {photos.length > 0 && (
+          <div className="mt-2 grid grid-cols-3 gap-1.5 border-t border-emerald-100 pt-2">
+            {photos.map((url, idx) => (
+              <div key={`${slot.key}-${idx}`} className="group relative aspect-square overflow-hidden rounded-lg border bg-white">
+                <img
+                  src={url}
+                  alt={`${slot.label} ${idx + 1}`}
+                  onClick={() => setLightbox({ urls: photos, index: idx, title: slot.label })}
+                  className="h-full w-full cursor-pointer object-cover"
+                />
+                <button
+                  type="button"
+                  aria-label={`Remove ${slot.label} photo`}
+                  onClick={() => removeSlotPhoto(slot.key, url)}
+                  className="absolute right-0.5 top-0.5 rounded-full bg-black/70 p-0.5 text-white hover:bg-rose-600"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const activeSlotMeta = activePhotoSlot ? ALL_PHOTO_SLOTS.find((s) => s.key === activePhotoSlot) : null;
+
   return (
     <div className="mx-auto max-w-4xl space-y-5">
-      {scannerTarget && <BarcodeScannerModal onDetected={handleBarcodeDetected} onClose={closeScanner} />}
-      {cameraTarget && (
-        <CameraCaptureModal
-          title={cameraTarget === 'devices' ? 'Direct Camera — Mobile Photo' : 'Direct Camera — KYC ID'}
-          onCapture={async (blob) => {
-            const url = await uploadCompressedImage(blob, cameraTarget, imei || 'cam');
-            if (cameraTarget === 'devices') setDevicePhotos((p) => [...p, url]);
-            else setKycPhotos((p) => [...p, url]);
-            showToast('Captured & uploaded compressed photo');
-          }}
-          onClose={() => setCameraTarget(null)}
+      {scannerTarget && (
+        <BarcodeScannerModal
+          title={scannerTarget === 'imei2' ? 'Scan IMEI 2 Barcode' : 'Scan IMEI 1 Barcode'}
+          onDetected={handleBarcodeDetected}
+          onClose={closeScanner}
         />
       )}
+
+      {activePhotoSlot && activeSlotMeta && (
+        <CameraCaptureModal
+          title={`Capture — ${activeSlotMeta.label}`}
+          allowMultipleGallery
+          onCapture={(blob) => handleSlotUploadBlob(blob, activePhotoSlot)}
+          onSelectFiles={(files) => handleSlotUploadFiles(files, activePhotoSlot)}
+          onClose={() => setActivePhotoSlot(null)}
+        />
+      )}
+
+      {lightbox && <PhotoLightboxModal state={lightbox} onClose={() => setLightbox(null)} />}
 
       {savedForShapath && (
         <div className="rounded-2xl border border-emerald-300 bg-emerald-50 p-4">
@@ -701,7 +959,7 @@ export const BuyPhonePage: React.FC = () => {
       )}
 
       <div className="flex items-center justify-between">
-        <h1 className="text-xl font-extrabold text-slate-900">Buy Mobile &amp; KYC Intake</h1>
+        <h1 className="text-xl font-extrabold text-slate-900">Buy Mobile</h1>
         <div className="flex rounded-xl bg-white p-1 text-xs font-bold shadow-sm">
           <button
             onClick={() => setTab('single')}
@@ -746,7 +1004,8 @@ export const BuyPhonePage: React.FC = () => {
                 onChange={(e) => setBulkBranchId(e.target.value)}
                 className="w-full rounded-xl border px-3 py-2 text-xs font-semibold"
               >
-                {branches.map((b) => (
+                {activeBranches.length === 0 && <option value="">No branches configured</option>}
+                {activeBranches.map((b) => (
                   <option key={b.id} value={b.id}>
                     {b.name}
                   </option>
@@ -853,12 +1112,20 @@ export const BuyPhonePage: React.FC = () => {
         </div>
       ) : (
         <div className="space-y-4">
-          {/* 1. IMEI, Purchase Location & Specs */}
+          {/* 1. IMEI Scan, Location & Specifications */}
           <div className="space-y-3 rounded-2xl bg-white p-5 shadow-sm">
             <h2 className="text-sm font-extrabold text-slate-900">1. IMEI Scan, Purchase Location &amp; Specifications</h2>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <div className="flex items-stretch overflow-hidden rounded-xl border bg-white focus-within:border-[#134E35] focus-within:ring-1 focus-within:ring-[#134E35]">
+              <div
+                className={`flex items-stretch overflow-hidden rounded-xl border bg-white focus-within:ring-1 ${
+                  imeiLookup.state === 'invalid'
+                    ? 'border-rose-400 focus-within:border-rose-500 focus-within:ring-rose-500'
+                    : imeiLookup.state === 'verified'
+                      ? 'border-emerald-400 focus-within:border-emerald-600 focus-within:ring-emerald-600'
+                      : 'focus-within:border-[#134E35] focus-within:ring-[#134E35]'
+                }`}
+              >
                 <input
                   value={imei}
                   onChange={(e) => handleImeiChange(e.target.value)}
@@ -877,7 +1144,15 @@ export const BuyPhonePage: React.FC = () => {
                 </button>
               </div>
 
-              <div className="flex items-stretch overflow-hidden rounded-xl border bg-white focus-within:border-[#134E35] focus-within:ring-1 focus-within:ring-[#134E35]">
+              <div
+                className={`flex items-stretch overflow-hidden rounded-xl border bg-white focus-within:ring-1 ${
+                  imei2Status === 'invalid'
+                    ? 'border-rose-400 focus-within:border-rose-500 focus-within:ring-rose-500'
+                    : imei2Status === 'valid'
+                      ? 'border-emerald-400 focus-within:border-emerald-600 focus-within:ring-emerald-600'
+                      : 'focus-within:border-[#134E35] focus-within:ring-[#134E35]'
+                }`}
+              >
                 <input
                   value={imei2}
                   onChange={(e) => setImei2(e.target.value.replace(/\D/g, '').slice(0, 15))}
@@ -904,18 +1179,104 @@ export const BuyPhonePage: React.FC = () => {
                   onChange={(e) => setPurchaseLocationId(e.target.value)}
                   className="w-full bg-transparent text-xs font-bold text-[#134E35] focus:outline-none"
                 >
-                  {branches.map((b) => (
+                  {activeBranches.length === 0 && <option value="">No branches created yet</option>}
+                  {activeBranches.map((b) => (
                     <option key={b.id} value={b.id}>
-                      Purchase Location: {b.name}
+                      {b.name}
                     </option>
                   ))}
                 </select>
               </div>
             </div>
 
+            {/* Universal IMEI Verification Status & Variant Selector */}
+            {(imeiLookup.state !== 'idle' || imei2Status === 'invalid' || imei2Status === 'valid' || imei2Duplicate) && (
+              <div className="space-y-2">
+                {imeiLookup.state !== 'idle' && (
+                  <div
+                    className={`flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold ${
+                      imeiLookup.state === 'invalid'
+                        ? 'border-rose-200 bg-rose-50 text-rose-800'
+                        : imeiLookup.state === 'verified'
+                          ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                          : imeiLookup.state === 'loading'
+                            ? 'border-sky-200 bg-sky-50 text-sky-900'
+                            : imeiLookup.state === 'not_found' || imeiLookup.state === 'error'
+                              ? 'border-amber-200 bg-amber-50 text-amber-900'
+                              : 'border-slate-200 bg-slate-50 text-slate-600'
+                    }`}
+                  >
+                    {imeiLookup.state === 'loading' && <Loader2 className="h-4 w-4 shrink-0 animate-spin text-sky-700" />}
+                    {imeiLookup.state === 'verified' && (
+                      <span className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2 py-0.5 text-[10px] font-extrabold tracking-wide text-white">
+                        <ShieldCheck className="h-3 w-3" /> VALID
+                      </span>
+                    )}
+                    {imeiLookup.state === 'invalid' && (
+                      <span className="inline-flex items-center gap-1 rounded-md bg-rose-600 px-2 py-0.5 text-[10px] font-extrabold tracking-wide text-white">
+                        <ShieldAlert className="h-3 w-3" /> INVALID
+                      </span>
+                    )}
+                    {(imeiLookup.state === 'not_found' || imeiLookup.state === 'error') && (
+                      <span className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2 py-0.5 text-[10px] font-extrabold tracking-wide text-white">
+                        <AlertCircle className="h-3 w-3" /> VALID
+                      </span>
+                    )}
+                    <span className="flex-1">{imeiLookup.message}</span>
+                  </div>
+                )}
+
+                {imeiLookup.variants.length > 1 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-bold text-slate-600">Available Variants:</span>
+                    {imeiLookup.variants.map((v) => {
+                      const key = `${v.ram}|${v.storage}|${v.color || ''}`;
+                      const active = selectedVariantKey === key;
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => applyVariant(v)}
+                          className={`rounded-full px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                            active
+                              ? 'bg-[#134E35] text-white'
+                              : 'border border-emerald-200 bg-emerald-50 text-[#134E35] hover:bg-emerald-100'
+                          }`}
+                        >
+                          {[v.ram, v.storage, v.color].filter(Boolean).join(' / ')}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {imei2Status === 'invalid' && (
+                  <p className="text-xs font-bold text-rose-600">
+                    IMEI 2: INVALID (Luhn checksum failed).
+                  </p>
+                )}
+                {imei2Status === 'valid' && !imei2Duplicate && (
+                  <p className="text-xs font-bold text-emerald-700">
+                    IMEI 2: VALID
+                  </p>
+                )}
+                {imei2Duplicate && (
+                  <p className="text-xs font-bold text-rose-600">
+                    Duplicate Stock Alert (IMEI 2): {imei2Duplicate.brand} {imei2Duplicate.model} is already {imei2Duplicate.status}
+                  </p>
+                )}
+              </div>
+            )}
+
             {duplicate && (
-              <p className="text-xs font-bold text-rose-600">
-                Duplicate Stock Alert: {duplicate.brand} {duplicate.model} is already {duplicate.status}
+              <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700">
+                Duplicate Stock Alert: {duplicate.brand} {duplicate.model} (IMEI {duplicate.imei}) is already {duplicate.status}.
+              </p>
+            )}
+
+            {previouslySold && (
+              <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800">
+                History Notice: This IMEI was previously sold ({previouslySold.brand} {previouslySold.model}). Verify buyback details before saving.
               </p>
             )}
 
@@ -937,9 +1298,52 @@ export const BuyPhonePage: React.FC = () => {
                 {color && !COLOR_OPTIONS.includes(color) && <option value={color}>{color}</option>}
                 {COLOR_OPTIONS.map((c) => <option key={c}>{c}</option>)}
               </select>
-              <select value={grade} onChange={(e) => setGrade(e.target.value)} className="rounded-xl border px-3 py-2 text-sm">
-                {Object.values(DeviceGrade).map((g) => <option key={g}>{g}</option>)}
+              <select
+                aria-label="Stock Status"
+                value={stockStatus}
+                onChange={(e) => setStockStatus(e.target.value as 'ready' | 'repair')}
+                className="rounded-xl border px-3 py-2 text-sm font-semibold"
+              >
+                <option value="ready">Ready For Sale</option>
+                <option value="repair">Under Repair</option>
               </select>
+            </div>
+
+            {/* Buying, Selling & Wholesale Price Inputs */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">Buying Price (₹) *</label>
+                <input
+                  value={buyPrice}
+                  onChange={(e) => setBuyPrice(e.target.value)}
+                  type="number"
+                  min="0"
+                  placeholder="Enter Buying Price"
+                  className="w-full rounded-xl border px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">Selling Price (₹)</label>
+                <input
+                  value={targetSellPrice}
+                  onChange={(e) => setTargetSellPrice(e.target.value)}
+                  type="number"
+                  min="0"
+                  placeholder="Enter Selling Price"
+                  className="w-full rounded-xl border px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">Wholesale Price (₹)</label>
+                <input
+                  value={wholesalePrice}
+                  onChange={(e) => setWholesalePrice(e.target.value)}
+                  type="number"
+                  min="0"
+                  placeholder="Enter Wholesale Price"
+                  className="w-full rounded-xl border px-3 py-2 text-sm"
+                />
+              </div>
             </div>
 
             {/* Mobile Condition Checklist, Battery Health % & Company Warranty */}
@@ -961,7 +1365,7 @@ export const BuyPhonePage: React.FC = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 text-xs font-semibold">
+              <div className="grid grid-cols-2 gap-2 text-xs font-semibold sm:grid-cols-3">
                 {CONDITION_CHECK_ITEMS.map((item) => (
                   <label
                     key={item}
@@ -1020,50 +1424,17 @@ export const BuyPhonePage: React.FC = () => {
             </div>
           </div>
 
-          {/* 2. Camera Capture, Gallery Upload & Digital Signature */}
+          {/* 2. Photos */}
           <div className="space-y-3 rounded-2xl bg-white p-5 shadow-sm">
-            <h2 className="text-sm font-extrabold text-slate-900">2. Device Photos (Min 6 recommended), ID Proof &amp; Digital Signature</h2>
-            <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => setCameraTarget('devices')} className="flex items-center gap-1.5 rounded-xl bg-[#134E35] px-3 py-2 text-xs font-bold text-white">
-                <Camera className="h-4 w-4" /> Direct Camera ({devicePhotos.length})
-              </button>
-              <label className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50">
-                <Upload className="h-4 w-4" /> Upload Mobile Gallery
-                <input type="file" multiple accept="image/*" className="hidden" onChange={(e) => handleFiles(e.target.files, 'devices')} />
-              </label>
-              <button type="button" onClick={() => setCameraTarget('kyc')} className="flex items-center gap-1.5 rounded-xl bg-emerald-50 px-3 py-2 text-xs font-bold text-[#134E35]">
-                <Camera className="h-4 w-4" /> KYC ID Camera ({kycPhotos.length})
-              </button>
-              <label className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50">
-                <Upload className="h-4 w-4" /> Upload KYC Gallery
-                <input type="file" multiple accept="image/*" className="hidden" onChange={(e) => handleFiles(e.target.files, 'kyc')} />
-              </label>
+            <h2 className="text-sm font-extrabold text-slate-900">2. Photos</h2>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              {DEVICE_PHOTO_SLOTS.map(renderPhotoSlotCard)}
             </div>
-            {devicePhotos.length > 0 && (
-              <PhotoGallerySection
-                label="Mobile Photographs"
-                urls={devicePhotos}
-                emptyMessage=""
-                onOpenLightbox={setLightbox}
-                onRemove={(url) => setDevicePhotos((p) => p.filter((x) => x !== url))}
-              />
-            )}
-            {kycPhotos.length > 0 && (
-              <PhotoGallerySection
-                label="KYC / ID Proof Photos"
-                urls={kycPhotos}
-                emptyMessage=""
-                onOpenLightbox={setLightbox}
-                onRemove={(url) => setKycPhotos((p) => p.filter((x) => x !== url))}
-              />
-            )}
-            {lightbox && <PhotoLightboxModal state={lightbox} onClose={() => setLightbox(null)} />}
-            <DigitalSignatureCanvas value={signature} onChange={setSignature} />
           </div>
 
-          {/* 3. Seller KYC & Pricing */}
+          {/* 3. Seller KYC & Reminders */}
           <div className="space-y-3 rounded-2xl bg-white p-5 shadow-sm">
-            <h2 className="text-sm font-extrabold text-slate-900">3. Seller KYC, Pricing &amp; Reminders</h2>
+            <h2 className="text-sm font-extrabold text-slate-900">3. Seller KYC &amp; Reminders</h2>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <input value={customerName} onChange={(e) => setCustomerName(e.target.value)} placeholder="Seller Full Name *" className="rounded-xl border px-3 py-2 text-sm" />
               <input value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} placeholder="Contact Number *" className="rounded-xl border px-3 py-2 text-sm" />
@@ -1075,27 +1446,9 @@ export const BuyPhonePage: React.FC = () => {
               <input type="date" value={purchaseDate} onChange={(e) => setPurchaseDate(e.target.value)} className="rounded-xl border px-3 py-2 text-sm" />
             </div>
 
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-              <input value={buyPrice} onChange={(e) => setBuyPrice(e.target.value)} type="number" placeholder="Buy Price (₹) *" className="rounded-xl border px-3 py-2 text-sm" />
-              <input value={minSellingPrice} onChange={(e) => setMinSellingPrice(e.target.value)} type="number" placeholder="Min Sell Price" className="rounded-xl border px-3 py-2 text-sm" />
-              <input value={targetSellPrice} onChange={(e) => setTargetSellPrice(e.target.value)} type="number" placeholder="Target Sell (₹)" className="rounded-xl border px-3 py-2 text-sm" />
-              <input value={mrp} onChange={(e) => setMrp(e.target.value)} type="number" placeholder="MRP (₹)" className="rounded-xl border px-3 py-2 text-sm" />
-              <input value={wholesalePrice} onChange={(e) => setWholesalePrice(e.target.value)} type="number" placeholder="Wholesale (₹)" className="rounded-xl border px-3 py-2 text-sm" />
-            </div>
-
-            <div className="flex flex-wrap items-center gap-4 text-xs font-semibold">
-              <label className="flex items-center gap-1.5"><input type="checkbox" checked={hasBox} onChange={(e) => setHasBox(e.target.checked)} /> Box</label>
-              <label className="flex items-center gap-1.5"><input type="checkbox" checked={hasCharger} onChange={(e) => setHasCharger(e.target.checked)} /> Charger</label>
-              <label className="flex items-center gap-1.5"><input type="checkbox" checked={hasBill} onChange={(e) => setHasBill(e.target.checked)} /> Bill</label>
-              <label className="flex items-center gap-1.5"><input type="checkbox" checked={kycComplete} onChange={(e) => setKycComplete(e.target.checked)} /> KYC Verified</label>
-              <label className="flex items-center gap-1.5">
-                <input type="checkbox" checked={readyNow} onChange={(e) => setReadyNow(e.target.checked)} />
-                {readyNow ? 'Ready to Sell Now (Ready Stock)' : 'Needs Repair / Parts (Routes to Repair Pipeline)'}
-              </label>
-              <select value={gstTreatment} onChange={(e) => setGstTreatment(e.target.value as 'normal' | 'margin_scheme')} className="rounded-lg border px-2 py-1">
-                <option value="margin_scheme">Margin Scheme (Sec 32(5))</option>
-                <option value="normal">Standard GST 18%</option>
-              </select>
+            {/* KYC Photo Slots */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {KYC_PHOTO_SLOTS.map(renderPhotoSlotCard)}
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -1152,6 +1505,11 @@ export const BuyPhonePage: React.FC = () => {
             </div>
 
             <textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Intake / condition notes..." className="w-full rounded-xl border px-3 py-2 text-sm" />
+
+            {/* Seller Digital Signature shifted to end of Section 3 */}
+            <div className="border-t pt-3">
+              <DigitalSignatureCanvas value={signature} onChange={setSignature} />
+            </div>
 
             {saveError && (
               <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-bold text-rose-700">

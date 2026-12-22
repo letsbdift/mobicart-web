@@ -13,7 +13,24 @@ export const BRANDS = [
   'Realme',
   'Google',
   'Nothing',
-  'Motorola'
+  'CMF',
+  'Motorola',
+  'Nokia',
+  'Honor',
+  'Huawei',
+  'Asus',
+  'Sony',
+  'Infinix',
+  'Tecno',
+  'Itel',
+  'Lava',
+  'Micromax',
+  'Lenovo',
+  'HTC',
+  'LG',
+  'ZTE',
+  'Meizu',
+  'Other'
 ];
 
 export const RAM_OPTIONS = ['3 GB', '4 GB', '6 GB', '8 GB', '12 GB', '16 GB'];
@@ -58,17 +75,31 @@ export const BUILT_IN_TAC_SPECS: TacSpec[] = [
   { id: '35499903', tac: '35499903', brand: 'Nothing', model: 'Phone (2a)', ram: '8 GB', storage: '128 GB', color: 'White', baseBuybackPrice: 14500, typicalRetailPrice: 19500 }
 ];
 
+/**
+ * Exact 8-digit TAC lookup ONLY (no fuzzy 4-digit or 6-digit guesses)
+ * so we never display fabricated or wrong device information.
+ */
 export function lookupTacSpec(imei: string, remoteSpecs: TacSpec[] = []): TacSpec | null {
   const digits = imei.replace(/\D/g, '');
   if (digits.length < 8) return null;
   const tac8 = digits.slice(0, 8);
   const all = [...remoteSpecs, ...BUILT_IN_TAC_SPECS];
-  return (
-    all.find((s) => s.tac === tac8) ||
-    all.find((s) => s.tac.startsWith(tac8.slice(0, 6))) ||
-    all.find((s) => s.tac.startsWith(tac8.slice(0, 4))) ||
-    null
-  );
+  return all.find((s) => (s.tac || '').replace(/\D/g, '') === tac8) || null;
+}
+
+export function lookupAllTacSpecs(imei: string, remoteSpecs: TacSpec[] = []): TacSpec[] {
+  const digits = imei.replace(/\D/g, '');
+  if (digits.length < 8) return [];
+  const tac8 = digits.slice(0, 8);
+  const all = [...remoteSpecs, ...BUILT_IN_TAC_SPECS];
+  const seen = new Set<string>();
+  return all.filter((s) => {
+    if ((s.tac || '').replace(/\D/g, '') !== tac8) return false;
+    const key = `${s.brand}|${s.model}|${s.ram}|${s.storage}|${s.color}`.toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 export function isValidLuhnImei(imei: string): boolean {
