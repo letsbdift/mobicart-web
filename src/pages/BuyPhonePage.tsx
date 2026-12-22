@@ -37,14 +37,15 @@ const CONDITION_CHECK_ITEMS = [
 
 const GRADE_CHECKBOXES = [DeviceGrade.A, DeviceGrade.B, DeviceGrade.C, DeviceGrade.D] as const;
 
-type DevicePhotoSlot = 'front' | 'back' | 'cover_bill';
+type DevicePhotoSlot = 'front' | 'back' | 'cover_photo' | 'phone_bill';
 type KycPhotoSlot = 'id_photo' | 'customer_photo';
 type PhotoSlotKey = DevicePhotoSlot | KycPhotoSlot;
 
 const DEVICE_PHOTO_SLOTS: { key: DevicePhotoSlot; label: string; hint: string }[] = [
   { key: 'front', label: 'Front', hint: 'Display & front view' },
   { key: 'back', label: 'Back', hint: 'Rear panel & cameras' },
-  { key: 'cover_bill', label: 'Cover photo and Phone Bill', hint: 'Box / cover & invoice' }
+  { key: 'cover_photo', label: 'Cover photo', hint: 'Box / back cover photo' },
+  { key: 'phone_bill', label: 'Phone Bill', hint: 'Purchase invoice / bill' }
 ];
 
 const KYC_PHOTO_SLOTS: { key: KycPhotoSlot; label: string; hint: string }[] = [
@@ -57,7 +58,8 @@ const ALL_PHOTO_SLOTS = [...DEVICE_PHOTO_SLOTS, ...KYC_PHOTO_SLOTS];
 const EMPTY_SLOT_PHOTOS: Record<PhotoSlotKey, string[]> = {
   front: [],
   back: [],
-  cover_bill: [],
+  cover_photo: [],
+  phone_bill: [],
   id_photo: [],
   customer_photo: []
 };
@@ -164,6 +166,7 @@ export const BuyPhonePage: React.FC = () => {
     imei: '',
     tac: '',
     luhnValid: false,
+    missingFields: [],
     variants: [],
     message: ''
   });
@@ -270,7 +273,7 @@ export const BuyPhonePage: React.FC = () => {
   useEffect(() => {
     const clean = imei.replace(/\D/g, '').slice(0, 15);
     if (!clean) {
-      setImeiLookup({ state: 'idle', imei: '', tac: '', luhnValid: false, variants: [], message: '' });
+      setImeiLookup({ state: 'idle', imei: '', tac: '', luhnValid: false, missingFields: [], variants: [], message: '' });
       setSelectedVariantKey('');
       return;
     }
@@ -280,6 +283,7 @@ export const BuyPhonePage: React.FC = () => {
         imei: clean,
         tac: clean.slice(0, 8),
         luhnValid: false,
+        missingFields: [],
         variants: [],
         message: `Enter 15 digits (${clean.length}/15)`
       });
@@ -292,8 +296,9 @@ export const BuyPhonePage: React.FC = () => {
         imei: clean,
         tac: clean.slice(0, 8),
         luhnValid: false,
+        missingFields: [],
         variants: [],
-        message: 'INVALID IMEI — Luhn checksum failed. Please re-check or re-scan the 15-digit IMEI.'
+        message: 'INVALID IMEI — Luhn checksum failed. Please check or re-scan the 15-digit IMEI.'
       });
       setSelectedVariantKey('');
       return;
@@ -305,8 +310,9 @@ export const BuyPhonePage: React.FC = () => {
       imei: clean,
       tac: clean.slice(0, 8),
       luhnValid: true,
+      missingFields: [],
       variants: [],
-      message: 'VALID IMEI — Checking TAC / device database...'
+      message: 'Checking worldwide IMEI & TAC databases...'
     });
 
     verifyAndLookupImei(clean, tacSpecs, controller.signal)
@@ -338,8 +344,9 @@ export const BuyPhonePage: React.FC = () => {
           imei: clean,
           tac: clean.slice(0, 8),
           luhnValid: true,
+          missingFields: ['Brand', 'Model Name', 'RAM', 'Storage', 'Colour'],
           variants: [],
-          message: 'VALID IMEI — Device lookup encountered an error. Please enter specifications manually.'
+          message: 'Unable to complete automatic IMEI lookup. Please enter specifications manually.'
         });
       });
 
@@ -507,7 +514,12 @@ export const BuyPhonePage: React.FC = () => {
     const targetBranch = purchaseLocationId || defaultBranch;
     const readyNow = stockStatus === 'ready';
 
-    const devicePhotos = [...slotPhotos.front, ...slotPhotos.back, ...slotPhotos.cover_bill];
+    const devicePhotos = [
+      ...slotPhotos.front,
+      ...slotPhotos.back,
+      ...slotPhotos.cover_photo,
+      ...slotPhotos.phone_bill
+    ];
     const kycPhotos = [...slotPhotos.id_photo, ...slotPhotos.customer_photo];
 
     const devPayload: Omit<PhoneDevice, 'id'> = {
@@ -536,7 +548,7 @@ export const BuyPhonePage: React.FC = () => {
       shapathGenerated: true,
       hasBox: buybackHandoff?.hasBox ?? false,
       hasCharger: buybackHandoff?.hasCharger ?? false,
-      hasBill: slotPhotos.cover_bill.length > 0,
+      hasBill: slotPhotos.phone_bill.length > 0,
       gstTreatment: 'margin_scheme',
       buyPrice: bp,
       repairCost: 0,
@@ -1223,6 +1235,9 @@ export const BuyPhonePage: React.FC = () => {
                       </span>
                     )}
                     <span className="flex-1">{imeiLookup.message}</span>
+                    {imeiLookup.warning && (
+                      <span className="w-full text-[11px] font-medium text-amber-800">{imeiLookup.warning}</span>
+                    )}
                   </div>
                 )}
 
@@ -1427,7 +1442,7 @@ export const BuyPhonePage: React.FC = () => {
           {/* 2. Photos */}
           <div className="space-y-3 rounded-2xl bg-white p-5 shadow-sm">
             <h2 className="text-sm font-extrabold text-slate-900">2. Photos</h2>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
               {DEVICE_PHOTO_SLOTS.map(renderPhotoSlotCard)}
             </div>
           </div>

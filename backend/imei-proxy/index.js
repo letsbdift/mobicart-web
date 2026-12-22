@@ -1,22 +1,24 @@
 /**
- * Secure Backend Proxy for Worldwide IMEI / TAC Lookup (Firebase Cloud Functions v2)
+ * Secure Multi-Provider Backend Proxy for Worldwide IMEI / TAC Lookup (Firebase Cloud Functions v2)
  *
- * Keeps IMEI_API_KEY strictly on the server (never exposed to the browser bundle).
- * Deploy this endpoint (or port to Cloudflare Workers / Vercel API Routes) and set
- * VITE_IMEI_API_URL to its HTTPS URL in the web app build environment.
+ * Keeps all third-party IMEI API keys strictly on the backend (never exposed to browser code).
+ * Supports automatic failover across TWO external IMEI/device databases:
+ *   1. Primary API  : IMEI_API_BASE_URL  + IMEI_API_KEY
+ *   2. Fallback API : IMEI_FALLBACK_API_BASE_URL + IMEI_FALLBACK_API_KEY
  *
  * Expected response JSON consumed by src/services/imeiLookupService.ts:
  * {
  *   found: boolean,
  *   brand?: string,
  *   model?: string,
+ *   modelCode?: string,
+ *   releaseYear?: string,
  *   ram?: string,
  *   storage?: string,
  *   color?: string,
  *   variants?: Array<{ ram: string, storage: string, color?: string }>,
- *   baseBuybackPrice?: number,
- *   typicalRetailPrice?: number,
- *   source?: string
+ *   source?: string,
+ *   error?: string
  * }
  */
 
@@ -36,59 +38,99 @@ function isValidLuhnImei(imei) {
   return sum % 10 === 0;
 }
 
-exports.imeiLookup = onRequest({ cors: true, secrets: ['IMEI_API_KEY', 'IMEI_API_BASE_URL'] }, async (req, res) => {
-  const rawImei = String(req.query.imei || req.body?.imei || '').replace(/\D/g, '');
-  if (!isValidLuhnImei(rawImei)) {
-    return res.status(400).json({ found: false, error: 'Invalid 15-digit IMEI (Luhn checksum failed).' });
+function normalizeProviderResponse(payload, fallbackSourceName) {
+  if (!payload || typeof payload !== 'object') return null;
+  const obj = payload.object || payload.result || payload.data || payload;
+  const brand = obj.brand || obj.make || obj.manufacturer || payload.brand || '';
+  const model = obj.model || obj.modelName || obj.marketing_name || obj.name || payload.model || '';
+  if (!brand && !model) return null;
+
+  return {
+    found: true,
+    brand: String(brand).trim(),
+    model: String(model).trim(),
+    modelCode: String(obj.modelCode || obj.model_code || obj.device_code || '').trim(),
+    releaseYear: String(obj.releaseYear || obj.release_year || '').trim(),
+    ram: String(obj.ram || obj.memory || '').trim(),
+    storage: String(obj.storage || obj.rom || obj.capacity || '').trim(),
+    color: String(obj.color || obj.colour || '').trim(),
+    variants: Array.isArray(obj.variants) ? obj.variants : [],
+    source: String(payload.provider || fallbackSourceName)
+  };
+}
+
+async function queryProvider(baseUrl, apiKey, imei, label) {
+  const separator = baseUrl.includes('?') ? '&' : '?';
+  const url = `${baseUrl}${separator}imei=${encodeURIComponent(imei)}`;
+  const resp = await fetch(url, {
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      'x-api-key': apiKey,
+      Accept: 'application/json'
+    },
+    signal: AbortSignal.timeout(8000)
+  });
+
+  if (!resp.ok) {
+    throw new Error(`${label} returned HTTP ${resp.status}`);
   }
+  const json = await resp.json();
+  return normalizeProviderResponse(json, label);
+}
 
-  const apiKey = process.env.IMEI_API_KEY;
-  const baseUrl = process.env.IMEI_API_BASE_URL; // e.g. your licensed GSMA / IMEI.info / IMEIcheck endpoint
-  if (!apiKey || !baseUrl) {
-    return res.status(503).json({
-      found: false,
-      error: 'IMEI_API_KEY or IMEI_API_BASE_URL secret is not configured on the backend.'
-    });
-  }
-
-  try {
-    const separator = baseUrl.includes('?') ? '&' : '?';
-    const upstream = await fetch(`${baseUrl}${separator}imei=${encodeURIComponent(rawImei)}`, {
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        Accept: 'application/json'
-      }
-    });
-
-    if (!upstream.ok) {
-      return res.status(502).json({ found: false, error: `Upstream IMEI provider returned ${upstream.status}.` });
+exports.imeiLookup = onRequest(
+  {
+    cors: true,
+    secrets: ['IMEI_API_KEY', 'IMEI_API_BASE_URL', 'IMEI_FALLBACK_API_KEY', 'IMEI_FALLBACK_API_BASE_URL']
+  },
+  async (req, res) => {
+    const rawImei = String(req.query.imei || req.body?.imei || '').replace(/\D/g, '');
+    if (!isValidLuhnImei(rawImei)) {
+      return res.status(400).json({ found: false, error: 'Invalid 15-digit IMEI (Luhn checksum failed).' });
     }
 
-    const payload = await upstream.json();
+    const errors = [];
 
-    // Adapt field names below to match your chosen IMEI provider's schema.
-    const brand = payload.brand || payload.make || payload.object?.brand || '';
-    const model = payload.model || payload.modelName || payload.object?.model || payload.object?.name || '';
-    const ram = payload.ram || payload.object?.ram || '';
-    const storage = payload.storage || payload.rom || payload.object?.storage || '';
-    const color = payload.color || payload.colour || payload.object?.color || '';
-    const variants = Array.isArray(payload.variants) ? payload.variants : [];
+    // 1. Primary external IMEI / TAC API
+    if (process.env.IMEI_API_BASE_URL && process.env.IMEI_API_KEY) {
+      try {
+        const hit = await queryProvider(
+          process.env.IMEI_API_BASE_URL,
+          process.env.IMEI_API_KEY,
+          rawImei,
+          'Primary IMEI API'
+        );
+        if (hit) return res.status(200).json(hit);
+      } catch (err) {
+        errors.push(err?.message || 'Primary IMEI API failed');
+      }
+    }
 
-    if (!brand || !model) {
-      return res.status(200).json({ found: false, error: 'No matching device details returned by provider.' });
+    // 2. Secondary / alternative device specification API failover
+    if (process.env.IMEI_FALLBACK_API_BASE_URL && process.env.IMEI_FALLBACK_API_KEY) {
+      try {
+        const hit = await queryProvider(
+          process.env.IMEI_FALLBACK_API_BASE_URL,
+          process.env.IMEI_FALLBACK_API_KEY,
+          rawImei,
+          'Fallback Device Specs API'
+        );
+        if (hit) return res.status(200).json(hit);
+      } catch (err) {
+        errors.push(err?.message || 'Fallback Device Specs API failed');
+      }
+    }
+
+    if (!process.env.IMEI_API_BASE_URL && !process.env.IMEI_FALLBACK_API_BASE_URL) {
+      return res.status(503).json({
+        found: false,
+        error: 'No external IMEI API providers configured on the backend.'
+      });
     }
 
     return res.status(200).json({
-      found: true,
-      brand,
-      model,
-      ram,
-      storage,
-      color,
-      variants,
-      source: payload.provider || 'IMEI API'
+      found: false,
+      error: errors.length ? errors.join(' | ') : 'Device details were not returned by upstream providers.'
     });
-  } catch (err) {
-    return res.status(500).json({ found: false, error: err?.message || 'IMEI lookup failed.' });
   }
-});
+);

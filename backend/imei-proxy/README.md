@@ -1,14 +1,18 @@
-# Secure IMEI / TAC Lookup Backend Proxy
+# Secure Multi-Provider IMEI / TAC Lookup Backend Proxy
 
-The MobiCart Web frontend **never** stores third-party IMEI API keys. To enable live worldwide device lookup (Apple, Samsung, Vivo, Oppo, Xiaomi, OnePlus, Realme, Motorola, etc.) beyond the Firestore `tac_catalog` and verified built-in TAC table:
+MobiCart Web **never** embeds third-party IMEI API keys in frontend code. Out of the box, the app validates 15-digit IMEIs with the Luhn checksum, checks Firestore `tac_catalog`, and lazily queries the real **270,644-entry worldwide open TAC database** (`public/tac-db/*.json`, MIT-licensed [MoazEb/tac-database](https://github.com/MoazEb/tac-database), updated Dec 2026) covering all global brands including Apple, Samsung, Vivo, Oppo, Xiaomi, OnePlus, Realme, Motorola, Google, Nothing, iQOO, Honor, Huawei, Nokia, Sony, Asus, Infinix, Tecno, and more.
 
-1. Deploy `index.js` as a Firebase Cloud Function v2 (or adapt it to a Cloudflare Worker / Vercel API route).
-2. Store your provider credentials as backend secrets:
+To add **live commercial SKU-level lookups** (RAM, ROM/Storage, Colour, carrier/blacklist data) with automatic **primary → fallback provider failover**:
+
+1. Set your backend secrets (keys stay strictly server-side):
    ```bash
-   firebase functions:secrets:set IMEI_API_KEY
    firebase functions:secrets:set IMEI_API_BASE_URL
+   firebase functions:secrets:set IMEI_API_KEY
+   # Optional second provider fallback:
+   firebase functions:secrets:set IMEI_FALLBACK_API_BASE_URL
+   firebase functions:secrets:set IMEI_FALLBACK_API_KEY
    firebase deploy --only functions:imeiLookup --project mobile-town
    ```
-3. Set the deployed HTTPS endpoint as `VITE_IMEI_API_URL` in `.env.local` (or your CI build environment) and rebuild the web app.
+2. Set `VITE_IMEI_API_URL` to the deployed HTTPS endpoint URL in `.env.local` (or CI build env) and rebuild the web app.
 
-Until `VITE_IMEI_API_URL` is configured, MobiCart Web still validates 15-digit IMEIs with the Luhn checksum, checks inventory duplicates, and performs **exact 8-digit TAC lookups** against Firestore `tac_catalog` and the built-in verified TAC catalog (never fabricating fake specs).
+If the external API is unreachable or missing a record, MobiCart automatically falls back to Firestore `tac_catalog` and the 270,644-entry Global TAC DB.
