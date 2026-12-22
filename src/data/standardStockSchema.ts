@@ -1,7 +1,7 @@
 import { DeviceStatus, PhoneDevice } from '../types/models';
 
 /**
- * Canonical 17-column standard stock table used across:
+ * Canonical 18-column standard stock table used across:
  * 1. Bulk Import CSV/Excel template & parser
  * 2. Firestore `devices` documents (both Quick Buy and Bulk Import)
  * 3. Stock `.csv` export downloads
@@ -9,6 +9,7 @@ import { DeviceStatus, PhoneDevice } from '../types/models';
 export const STANDARD_STOCK_HEADERS = [
   'IMEI1',
   'IMEI2',
+  'DefaultLocation',
   'Brand',
   'Model',
   'RAM',
@@ -31,6 +32,7 @@ export type StandardStockHeader = (typeof STANDARD_STOCK_HEADERS)[number];
 export interface StandardStockRecord {
   IMEI1: string;
   IMEI2: string;
+  DefaultLocation: string;
   Brand: string;
   Model: string;
   RAM: string;
@@ -51,6 +53,7 @@ export interface StandardStockRecord {
 export const STANDARD_STOCK_SAMPLE_ROW: string[] = [
   '356789110001234',
   '356789110001234',
+  'MK',
   'Apple',
   'iPhone 15 Pro',
   '8 GB',
@@ -102,7 +105,8 @@ export function parseStockStatusInput(raw?: string): {
 }
 
 export function toStandardStockRecord(
-  dev: Partial<PhoneDevice> & { IMEI1?: string; SellingPrice?: number; BuyingPrice?: number }
+  dev: Partial<PhoneDevice> & { IMEI1?: string; SellingPrice?: number; BuyingPrice?: number },
+  branchLabel?: string
 ): StandardStockRecord {
   const battery =
     dev.batteryHealthPercent !== null && dev.batteryHealthPercent !== undefined
@@ -114,6 +118,7 @@ export function toStandardStockRecord(
   return {
     IMEI1: String(dev.imei ?? dev.IMEI1 ?? '').trim(),
     IMEI2: String(dev.imei2 ?? dev.IMEI2 ?? '').trim(),
+    DefaultLocation: String(branchLabel || dev.DefaultLocation || dev.branchId || '').trim(),
     Brand: String(dev.brand ?? dev.Brand ?? '').trim(),
     Model: String(dev.model ?? dev.Model ?? '').trim(),
     RAM: String(dev.ram ?? dev.RAM ?? '').trim(),

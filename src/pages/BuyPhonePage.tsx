@@ -600,10 +600,14 @@ export const BuyPhonePage: React.FC = () => {
   };
 
   const downloadCsvTemplate = () => {
+    const sampleLoc =
+      activeBranches.find((b) => b.id === bulkBranchId)?.name || activeBranches[0]?.name || STANDARD_STOCK_SAMPLE_ROW[2];
+    const row = [...STANDARD_STOCK_SAMPLE_ROW];
+    row[2] = sampleLoc;
     const csvContent =
       STANDARD_STOCK_HEADERS.join(',') +
       '\n' +
-      STANDARD_STOCK_SAMPLE_ROW.map((v) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v)).join(',') +
+      row.map((v) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v)).join(',') +
       '\n';
     const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -710,7 +714,9 @@ export const BuyPhonePage: React.FC = () => {
               sellingPrice: Number(m.sellingprice || m.sellprice || m.targetsellprice || 0) || 0,
               mrp: Number(m.mrp || 0) || 0,
               wholesalePrice: Number(m.wholesaleprice || 0) || 0,
-              branchId: resolveBranchId(m.purchaselocation || m.location || m.branch || ''),
+              branchId: resolveBranchId(
+                m.defaultlocation || m.defaultlocatiom || m.purchaselocation || m.location || m.branch || ''
+              ),
               batteryHealthPercent: parsedBat,
               companyWarranty: m.companywarranty || m.warranty || '',
               conditionChecklist: checksObj,
@@ -1023,6 +1029,7 @@ export const BuyPhonePage: React.FC = () => {
                       <tr key={`${r.imei}-${i}`} className="odd:bg-white even:bg-slate-50/70">
                         <td className="px-3 py-2 font-mono text-[11px]">{r.imei || <span className="text-rose-600">Missing</span>}</td>
                         <td className="px-3 py-2 font-mono text-[11px]">{r.imei2}</td>
+                        <td className="px-3 py-2 font-semibold">{activeBranches.find((b) => b.id === r.branchId)?.name || r.branchId}</td>
                         <td className="px-3 py-2 font-semibold">{r.brand}</td>
                         <td className="px-3 py-2 font-bold">{r.model}</td>
                         <td className="px-3 py-2">{r.ram}</td>

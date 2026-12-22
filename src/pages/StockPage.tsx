@@ -141,7 +141,13 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
             </button>
           )}
           <button
-            onClick={() => exportStockStandardCsv(selectedShareDevices.length > 0 ? selectedShareDevices : filtered)}
+            onClick={() =>
+              exportStockStandardCsv(
+                selectedShareDevices.length > 0 ? selectedShareDevices : filtered,
+                undefined,
+                branchName
+              )
+            }
             className="flex items-center gap-1.5 rounded-xl border border-[#134E35] bg-white px-3 py-2 text-xs font-bold text-[#134E35] hover:bg-emerald-50"
           >
             <Download className="h-4 w-4" /> CSV (.csv)

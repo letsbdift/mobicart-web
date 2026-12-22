@@ -243,9 +243,10 @@ export interface PhoneDevice {
   saleChannel?: 'Customer' | 'Dealer' | string;
   soldToDealerId?: string;
   notes: string;
-  // Standardized 17-column schema mirrors saved on every device for uniform DB / CSV / Bulk Import parity
+  // Standardized 18-column schema mirrors saved on every device for uniform DB / CSV / Bulk Import parity
   IMEI1?: string;
   IMEI2?: string;
+  DefaultLocation?: string;
   Brand?: string;
   Model?: string;
   RAM?: string;

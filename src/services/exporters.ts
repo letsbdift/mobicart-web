@@ -25,14 +25,15 @@ export function exportReadyStockXlsx(devices: PhoneDevice[], filename = 'MobiCar
 }
 
 /**
- * Standard 17-column Stock CSV export matching Bulk Import & DB format:
- * IMEI1 | IMEI2 | Brand | Model | RAM | Storage | Color | Grade | Status |
- * BuyingPrice | SellingPrice | WholesalePrice | BatteryHealthPercent |
- * CompanyWarranty | SellerName | SellerPhone | Notes
+ * Standard 18-column Stock CSV export matching Bulk Import & DB format:
+ * IMEI1 | IMEI2 | DefaultLocation | Brand | Model | RAM | Storage | Color |
+ * Grade | Status | BuyingPrice | SellingPrice | WholesalePrice |
+ * BatteryHealthPercent | CompanyWarranty | SellerName | SellerPhone | Notes
  */
 export function exportStockStandardCsv(
   devices: PhoneDevice[],
-  filename = `MobiCart_Stock_${new Date().toISOString().slice(0, 10)}.csv`
+  filename = `MobiCart_Stock_${new Date().toISOString().slice(0, 10)}.csv`,
+  resolveBranchName?: (branchId: string) => string
 ) {
   const escCsv = (val: unknown) => {
     const s = String(val ?? '');
@@ -41,7 +42,8 @@ export function exportStockStandardCsv(
   };
   const lines = [STANDARD_STOCK_HEADERS.join(',')];
   devices.forEach((d) => {
-    const rec = toStandardStockRecord(d);
+    const loc = resolveBranchName ? resolveBranchName(d.branchId) : d.DefaultLocation || d.branchId;
+    const rec = toStandardStockRecord(d, loc);
     lines.push(STANDARD_STOCK_HEADERS.map((h) => escCsv(rec[h])).join(','));
   });
   const blob = new Blob(['\uFEFF' + lines.join('\n') + '\n'], { type: 'text/csv;charset=utf-8;' });

@@ -630,7 +630,7 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       devicePhotoUrls: Array.from(new Set((deviceInput.devicePhotoUrls || []).filter((u) => Boolean(u && u.trim())))),
       kycImageUrls: Array.from(new Set((deviceInput.kycImageUrls || []).filter((u) => Boolean(u && u.trim())))),
       sellerSignatureUrl: (deviceInput.sellerSignatureUrl || '').trim(),
-      ...toStandardStockRecord(deviceInput)
+      ...toStandardStockRecord(deviceInput, branchName(branchId))
     });
     batch.set(devRef, fullDevice);
 
@@ -769,7 +769,7 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         id: dRef.id,
         branchId: bId,
         lotId,
-        ...toStandardStockRecord(item)
+        ...toStandardStockRecord(item, branchName(bId))
       });
       totalBuy += cleanDevice.buyPrice || 0;
       batch.set(dRef, cleanDevice);
@@ -821,7 +821,7 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const updateDeviceRecord = async (device: PhoneDevice) => {
     const synced = stripUndefined<PhoneDevice>({
       ...device,
-      ...toStandardStockRecord(device)
+      ...toStandardStockRecord(device, branchName(device.branchId))
     });
     await setDoc(doc(db, Collections.DEVICES, device.id), synced, { merge: true });
     await logAudit({
