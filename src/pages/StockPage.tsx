@@ -1,31 +1,26 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ArrowRightLeft,
-  CheckCircle2,
-  Columns3,
   Download,
   Edit3,
   Eye,
   FileSpreadsheet,
-  Filter,
   History,
   Package,
   Printer,
-  QrCode,
   Search,
   Share2,
   Tag,
   Truck,
-  X,
-  XCircle
+  X
 } from 'lucide-react';
 import { useMobiCart } from '../context/MobiCartContext';
 import type { StockTabKey } from '../App';
-import { DeviceGrade, DeviceStatus, PhoneDevice } from '../types/models';
+import { DeviceStatus, PhoneDevice } from '../types/models';
 import { formatCurrency, formatDate } from '../services/gstAndMath';
 import { exportReadyStockXlsx, exportStockStandardCsv } from '../services/exporters';
 import { formatStockStatusLabel } from '../data/standardStockSchema';
-import { BarcodeScannerModal, BarcodeSvg } from '../components/BarcodeWidgets';
+import { BarcodeSvg } from '../components/BarcodeWidgets';
 import { DeviceDataTable, TableColumn } from '../components/DeviceDataTable';
 import { LightboxState, PhotoGallerySection, PhotoLightboxModal } from '../components/PhotoGalleryLightbox';
 import { BulkDealerShareModal, SingleCustomerSharePreviewModal } from '../components/StockShareAndWhatsAppModals';
@@ -37,65 +32,6 @@ import {
 } from '../components/StockManagementModals';
 
 type MainTab = 'overview' | 'labels';
-type QuickFilterKey = 'all' | 'ready' | 'share' | 'dealer';
-
-interface ColumnMeta {
-  id: string;
-  label: string;
-  defaultVisible: boolean;
-  sellerHidden?: boolean;
-}
-
-const ALL_COLUMN_DEFS: ColumnMeta[] = [
-  // Exact 18 CSV standard columns
-  { id: 'IMEI1', label: 'IMEI1', defaultVisible: true },
-  { id: 'IMEI2', label: 'IMEI2', defaultVisible: true },
-  { id: 'DefaultLocation', label: 'DefaultLocation', defaultVisible: true },
-  { id: 'Brand', label: 'Brand', defaultVisible: true },
-  { id: 'Model', label: 'Model', defaultVisible: true },
-  { id: 'RAM', label: 'RAM', defaultVisible: true },
-  { id: 'Storage', label: 'Storage', defaultVisible: true },
-  { id: 'Color', label: 'Color', defaultVisible: true },
-  { id: 'Grade', label: 'Grade', defaultVisible: true },
-  { id: 'Status', label: 'Status', defaultVisible: true },
-  { id: 'BuyingPrice', label: 'BuyingPrice', defaultVisible: true, sellerHidden: true },
-  { id: 'SellingPrice', label: 'SellingPrice', defaultVisible: true },
-  { id: 'WholesalePrice', label: 'WholesalePrice', defaultVisible: true },
-  { id: 'BatteryHealthPercent', label: 'BatteryHealthPercent', defaultVisible: true },
-  { id: 'CompanyWarranty', label: 'CompanyWarranty', defaultVisible: true },
-  { id: 'SellerName', label: 'SellerName', defaultVisible: true },
-  { id: 'SellerPhone', label: 'SellerPhone', defaultVisible: true },
-  { id: 'Notes', label: 'Notes', defaultVisible: true },
-  // Extra existing DB fields (configurable)
-  { id: 'repairCost', label: 'Repair Cost', defaultVisible: false, sellerHidden: true },
-  { id: 'minSellingPrice', label: 'Min Selling Price', defaultVisible: false },
-  { id: 'purchasedAt', label: 'Purchase Date', defaultVisible: false },
-  { id: 'sourceType', label: 'Source Type', defaultVisible: false },
-  { id: 'lotId', label: 'Lot ID', defaultVisible: false },
-  { id: 'kycDoc', label: 'KYC ID', defaultVisible: false },
-  { id: 'paymentMode', label: 'Payment Mode', defaultVisible: false },
-  { id: 'paymentStatus', label: 'Payment Status', defaultVisible: false },
-  { id: 'soldAt', label: 'Sold Date', defaultVisible: false },
-  { id: 'soldTo', label: 'Sold To', defaultVisible: false }
-];
-
-const DEFAULT_VISIBLE_COLS: Record<string, boolean> = Object.fromEntries(
-  ALL_COLUMN_DEFS.map((c) => [c.id, c.defaultVisible])
-);
-
-function isReadyToSellDevice(d: PhoneDevice): boolean {
-  return d.status === DeviceStatus.IN_STOCK && (d.readyToSell || Boolean(d.diagnosticPassed));
-}
-
-function isDealerRelatedDevice(d: PhoneDevice): boolean {
-  return (
-    String(d.sourceType || '').toLowerCase() === 'dealer' ||
-    Boolean(d.dealerId) ||
-    Boolean(d.dealerName) ||
-    Boolean(d.soldToDealerId) ||
-    Boolean(d.lotId)
-  );
-}
 
 export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab = 'ready' }) => {
   const {
@@ -126,28 +62,8 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
     [isAdmin, rawDevicesForAdmin, devices]
   );
 
-  // Quick IMEI Search & Scanner state
-  const imeiSearchRef = useRef<HTMLInputElement | null>(null);
-  const [imeiQuery, setImeiQuery] = useState('');
-  const [activeImeiSearch, setActiveImeiSearch] = useState('');
-  const [scannerOpen, setScannerOpen] = useState(false);
-
-  // Quick Filter Tabs + simultaneous filters (pending & applied)
-  const [quickFilter, setQuickFilter] = useState<QuickFilterKey>(initialTab === 'ready' ? 'ready' : 'all');
-  const [locationFilter, setLocationFilter] = useState<string>('ALL');
-  const [pendingGrade, setPendingGrade] = useState<string>('All');
-  const [pendingStatus, setPendingStatus] = useState<string>('All');
-  const [pendingAgingOnly, setPendingAgingOnly] = useState(false);
-  const [pendingText, setPendingText] = useState('');
-
-  const [appliedGrade, setAppliedGrade] = useState<string>('All');
-  const [appliedStatus, setAppliedStatus] = useState<string>('All');
-  const [appliedAgingOnly, setAppliedAgingOnly] = useState(false);
-  const [appliedText, setAppliedText] = useState('');
-
-  // Column visibility configurator
-  const [colMenuOpen, setColMenuOpen] = useState(false);
-  const [visibleCols, setVisibleCols] = useState<Record<string, boolean>>(DEFAULT_VISIBLE_COLS);
+  // Single live search bar (searches IMEI 1, IMEI 2, brand, model, color, seller, location, notes)
+  const [searchQuery, setSearchQuery] = useState('');
 
   // Row & Bulk Selection
   const [selectedRowIds, setSelectedRowIds] = useState<Record<string, boolean>>({});
@@ -179,120 +95,43 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
   const [showBarcode, setShowBarcode] = useState(true);
   const [showBattery, setShowBattery] = useState(true);
 
-  // Live counts for Quick Filter Tabs (strictly from real database)
-  const counts = useMemo(() => {
-    const base = locationFilter === 'ALL' ? allDbDevices : allDbDevices.filter((d) => d.branchId === locationFilter);
-    return {
-      all: base.length,
-      ready: base.filter(isReadyToSellDevice).length,
-      share: base.filter((d) => d.status === DeviceStatus.IN_STOCK).length,
-      dealer: base.filter(isDealerRelatedDevice).length
-    };
-  }, [allDbDevices, locationFilter]);
-
-  // IMEI Quick Search matching across BOTH IMEI1 and IMEI2
-  const imeiMatches = useMemo(() => {
-    const q = activeImeiSearch.replace(/\s+/g, '').trim();
-    if (!q) return [];
-    return allDbDevices.filter((d) => {
-      const i1 = (d.imei || d.IMEI1 || '').replace(/\s+/g, '');
-      const i2 = (d.imei2 || d.IMEI2 || '').replace(/\s+/g, '');
-      return i1 === q || i2 === q || i1.includes(q) || i2.includes(q);
-    });
-  }, [allDbDevices, activeImeiSearch]);
-
-  const handleTriggerImeiSearch = (raw: string) => {
-    const clean = raw.replace(/\s+/g, '').trim();
-    setImeiQuery(clean);
-    setActiveImeiSearch(clean);
+  const resolveLocation = (d: PhoneDevice) => {
+    const resolved = branchName(d.branchId);
+    if (resolved && resolved !== d.branchId) return resolved;
+    return d.DefaultLocation || resolved || '—';
   };
 
-  const handleClearImeiSearch = () => {
-    setImeiQuery('');
-    setActiveImeiSearch('');
-    imeiSearchRef.current?.focus();
-  };
-
-  // Filtered table records (real DB, simultaneous filters)
+  // Filtered table records (single instant search across IMEI 1, IMEI 2 & key fields)
   const filteredDevices = useMemo(() => {
-    const thirtyMs = 30 * 86400000;
-    const textQ = appliedText.trim().toLowerCase();
-    const imeiQ = activeImeiSearch.replace(/\s+/g, '').trim();
+    const q = searchQuery.trim().toLowerCase();
+    const qDigits = q.replace(/\s+/g, '');
+    if (!q) return allDbDevices;
 
     return allDbDevices.filter((d) => {
-      if (locationFilter !== 'ALL' && d.branchId !== locationFilter) return false;
-      if (quickFilter === 'ready' && !isReadyToSellDevice(d)) return false;
-      if (quickFilter === 'share' && d.status !== DeviceStatus.IN_STOCK) return false;
-      if (quickFilter === 'dealer' && !isDealerRelatedDevice(d)) return false;
-      if (appliedGrade !== 'All' && d.grade !== appliedGrade) return false;
-      if (appliedStatus !== 'All') {
-        const stdStatus = formatStockStatusLabel(d.status, d.readyToSell);
-        if (d.status !== appliedStatus && stdStatus !== appliedStatus) return false;
-      }
-      if (appliedAgingOnly && Date.now() - (d.purchasedAt || Date.now()) < thirtyMs) return false;
-      if (imeiQ) {
-        const i1 = (d.imei || d.IMEI1 || '').replace(/\s+/g, '');
-        const i2 = (d.imei2 || d.IMEI2 || '').replace(/\s+/g, '');
-        if (!i1.includes(imeiQ) && !i2.includes(imeiQ)) return false;
-      }
-      if (textQ) {
-        const hay = [
-          d.imei,
-          d.imei2,
-          d.brand,
-          d.model,
-          d.ram,
-          d.storage,
-          d.color,
-          d.grade,
-          d.customerName,
-          d.customerPhone,
-          d.notes,
-          branchName(d.branchId)
-        ]
-          .filter(Boolean)
-          .join(' ')
-          .toLowerCase();
-        if (!hay.includes(textQ)) return false;
-      }
-      return true;
+      const i1 = String(d.imei || d.IMEI1 || '').replace(/\s+/g, '').toLowerCase();
+      const i2 = String(d.imei2 || d.IMEI2 || '').replace(/\s+/g, '').toLowerCase();
+      if (qDigits && (i1.includes(qDigits) || i2.includes(qDigits))) return true;
+
+      const hay = [
+        d.brand || d.Brand,
+        d.model || d.Model,
+        d.ram || d.RAM,
+        d.storage || d.Storage,
+        d.color || d.Color,
+        d.grade || d.Grade,
+        formatStockStatusLabel(d.status, d.readyToSell),
+        d.customerName || d.SellerName,
+        d.customerPhone || d.SellerPhone,
+        d.companyWarranty || d.CompanyWarranty,
+        d.notes || d.Notes,
+        resolveLocation(d)
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return hay.includes(q);
     });
-  }, [
-    allDbDevices,
-    locationFilter,
-    quickFilter,
-    appliedGrade,
-    appliedStatus,
-    appliedAgingOnly,
-    appliedText,
-    activeImeiSearch,
-    branchName
-  ]);
-
-  const applyFilters = () => {
-    setAppliedGrade(pendingGrade);
-    setAppliedStatus(pendingStatus);
-    setAppliedAgingOnly(pendingAgingOnly);
-    setAppliedText(pendingText);
-    if (imeiQuery.trim() !== activeImeiSearch) {
-      setActiveImeiSearch(imeiQuery.trim());
-    }
-  };
-
-  const clearAllFilters = () => {
-    setQuickFilter('all');
-    setLocationFilter('ALL');
-    setPendingGrade('All');
-    setPendingStatus('All');
-    setPendingAgingOnly(false);
-    setPendingText('');
-    setAppliedGrade('All');
-    setAppliedStatus('All');
-    setAppliedAgingOnly(false);
-    setAppliedText('');
-    setImeiQuery('');
-    setActiveImeiSearch('');
-  };
+  }, [allDbDevices, searchQuery, branchName]);
 
   const selectedDevices = useMemo(
     () => allDbDevices.filter((d) => Boolean(selectedRowIds[d.id])),
@@ -322,7 +161,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
     [allDbDevices, labelSelectedIds]
   );
 
-  // Build configurable table columns dynamically
+  // Clean, precise 18-column table matching real DB fields accurately
   const tableColumns = useMemo<TableColumn<PhoneDevice>[]>(() => {
     const cols: TableColumn<PhoneDevice>[] = [
       {
@@ -335,7 +174,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
               e.stopPropagation();
               setSelectedRowIds((prev) => ({ ...prev, [d.id]: !prev[d.id] }));
             }}
-            className="inline-flex min-h-[36px] min-w-[36px] cursor-pointer items-center justify-center"
+            className="inline-flex min-h-[32px] min-w-[32px] cursor-pointer items-center justify-center"
           >
             <input
               type="checkbox"
@@ -346,316 +185,261 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
             />
           </div>
         )
+      },
+      {
+        id: 'IMEI1',
+        label: 'IMEI 1',
+        sortValue: (d) => d.imei || d.IMEI1 || '',
+        render: (d) => <span className="font-mono text-[11px] font-semibold tracking-tight">{d.imei || d.IMEI1 || '—'}</span>
+      },
+      {
+        id: 'IMEI2',
+        label: 'IMEI 2',
+        sortValue: (d) => d.imei2 || d.IMEI2 || '',
+        render: (d) => <span className="font-mono text-[11px] tracking-tight text-slate-600">{d.imei2 || d.IMEI2 || '—'}</span>
+      },
+      {
+        id: 'DefaultLocation',
+        label: 'Location',
+        sortValue: (d) => resolveLocation(d),
+        render: (d) => (
+          <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-[#134E35]">
+            {resolveLocation(d)}
+          </span>
+        )
+      },
+      {
+        id: 'Brand',
+        label: 'Brand',
+        sortValue: (d) => d.brand || d.Brand || '',
+        render: (d) => <span className="font-semibold text-slate-900">{d.brand || d.Brand || '—'}</span>
+      },
+      {
+        id: 'Model',
+        label: 'Model',
+        sortValue: (d) => d.model || d.Model || '',
+        render: (d) => <span className="font-bold text-slate-900">{d.model || d.Model || '—'}</span>
+      },
+      {
+        id: 'RAM',
+        label: 'RAM',
+        sortValue: (d) => d.ram || d.RAM || '',
+        render: (d) => d.ram || d.RAM || '—'
+      },
+      {
+        id: 'Storage',
+        label: 'Storage',
+        sortValue: (d) => d.storage || d.Storage || '',
+        render: (d) => d.storage || d.Storage || '—'
+      },
+      {
+        id: 'Color',
+        label: 'Color',
+        sortValue: (d) => d.color || d.Color || '',
+        render: (d) => d.color || d.Color || '—'
+      },
+      {
+        id: 'Grade',
+        label: 'Grade',
+        sortValue: (d) => d.grade || d.Grade || '',
+        render: (d) => {
+          const g = d.grade || d.Grade;
+          return g ? (
+            <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">{g}</span>
+          ) : (
+            '—'
+          );
+        }
+      },
+      {
+        id: 'Status',
+        label: 'Status',
+        sortValue: (d) => formatStockStatusLabel(d.status, d.readyToSell),
+        render: (d) => {
+          const label = formatStockStatusLabel(d.status, d.readyToSell);
+          const cls =
+            label === 'Ready to sell'
+              ? 'bg-emerald-100 text-emerald-800'
+              : label === 'Under Repair'
+                ? 'bg-amber-100 text-amber-800'
+                : label === 'Sold'
+                  ? 'bg-slate-200 text-slate-700'
+                  : 'bg-sky-100 text-sky-800';
+          return <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${cls}`}>{label}</span>;
+        }
       }
     ];
 
-    const add = (id: string, col: TableColumn<PhoneDevice>) => {
-      const meta = ALL_COLUMN_DEFS.find((c) => c.id === id);
-      if (meta?.sellerHidden && isSeller) return;
-      if (!visibleCols[id]) return;
-      cols.push(col);
-    };
+    if (!isSeller) {
+      cols.push({
+        id: 'BuyingPrice',
+        label: 'Buy Price',
+        align: 'right',
+        sortValue: (d) => Number(d.buyPrice ?? d.BuyingPrice ?? 0) || 0,
+        render: (d) => {
+          const val = Number(d.buyPrice ?? d.BuyingPrice ?? 0) || 0;
+          return <span className="tabular-nums">{val > 0 ? formatCurrency(val) : '—'}</span>;
+        }
+      });
+    }
 
-    // Exact 18 standard CSV columns
-    add('IMEI1', {
-      id: 'IMEI1',
-      label: 'IMEI1',
-      sortValue: (d) => d.imei || d.IMEI1 || '',
-      render: (d) => <span className="font-mono text-[11px] font-semibold">{d.imei || d.IMEI1 || '—'}</span>
-    });
-    add('IMEI2', {
-      id: 'IMEI2',
-      label: 'IMEI2',
-      sortValue: (d) => d.imei2 || d.IMEI2 || '',
-      render: (d) => <span className="font-mono text-[11px] text-slate-600">{d.imei2 || d.IMEI2 || '—'}</span>
-    });
-    add('DefaultLocation', {
-      id: 'DefaultLocation',
-      label: 'DefaultLocation',
-      sortValue: (d) => branchName(d.branchId) || d.DefaultLocation || '',
-      render: (d) => (
-        <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-[#134E35]">
-          {branchName(d.branchId) || d.DefaultLocation || '—'}
-        </span>
-      )
-    });
-    add('Brand', {
-      id: 'Brand',
-      label: 'Brand',
-      sortValue: (d) => d.brand || '',
-      render: (d) => <span className="font-semibold">{d.brand || '—'}</span>
-    });
-    add('Model', {
-      id: 'Model',
-      label: 'Model',
-      sortValue: (d) => d.model || '',
-      render: (d) => <span className="font-bold text-slate-900">{d.model || '—'}</span>
-    });
-    add('RAM', {
-      id: 'RAM',
-      label: 'RAM',
-      sortValue: (d) => d.ram || '',
-      render: (d) => d.ram || '—'
-    });
-    add('Storage', {
-      id: 'Storage',
-      label: 'Storage',
-      sortValue: (d) => d.storage || '',
-      render: (d) => d.storage || '—'
-    });
-    add('Color', {
-      id: 'Color',
-      label: 'Color',
-      sortValue: (d) => d.color || '',
-      render: (d) => d.color || '—'
-    });
-    add('Grade', {
-      id: 'Grade',
-      label: 'Grade',
-      sortValue: (d) => d.grade || '',
-      render: (d) => (
-        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
-          {d.grade || '—'}
-        </span>
-      )
-    });
-    add('Status', {
-      id: 'Status',
-      label: 'Status',
-      sortValue: (d) => formatStockStatusLabel(d.status, d.readyToSell),
-      render: (d) => {
-        const label = formatStockStatusLabel(d.status, d.readyToSell);
-        const cls =
-          label === 'Ready to sell'
-            ? 'bg-emerald-100 text-emerald-800'
-            : label === 'Under Repair'
-              ? 'bg-amber-100 text-amber-800'
-              : label === 'Sold'
-                ? 'bg-slate-200 text-slate-700'
-                : 'bg-sky-100 text-sky-800';
-        const isAging = d.status !== DeviceStatus.SOLD && Date.now() - (d.purchasedAt || Date.now()) >= 30 * 86400000;
-        return (
-          <span className="inline-flex items-center gap-1 whitespace-nowrap">
-            <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${cls}`}>{label}</span>
-            {isAging && <span className="rounded-full bg-rose-100 px-1.5 py-0.5 text-[9px] font-bold text-rose-700">30+d</span>}
-          </span>
-        );
-      }
-    });
-    add('BuyingPrice', {
-      id: 'BuyingPrice',
-      label: 'BuyingPrice',
-      align: 'right',
-      sortValue: (d) => d.buyPrice || 0,
-      render: (d) => <span className="tabular-nums">{formatCurrency(d.buyPrice || 0)}</span>
-    });
-    add('SellingPrice', {
-      id: 'SellingPrice',
-      label: 'SellingPrice',
-      align: 'right',
-      sortValue: (d) => d.targetSellPrice || 0,
-      render: (d) => <span className="font-extrabold tabular-nums text-[#134E35]">{formatCurrency(d.targetSellPrice || 0)}</span>
-    });
-    add('WholesalePrice', {
-      id: 'WholesalePrice',
-      label: 'WholesalePrice',
-      align: 'right',
-      sortValue: (d) => d.wholesalePrice || 0,
-      render: (d) => <span className="tabular-nums">{formatCurrency(d.wholesalePrice || 0)}</span>
-    });
-    add('BatteryHealthPercent', {
-      id: 'BatteryHealthPercent',
-      label: 'BatteryHealthPercent',
-      align: 'center',
-      sortValue: (d) => d.batteryHealthPercent ?? -1,
-      render: (d) => (d.batteryHealthPercent != null ? `${d.batteryHealthPercent}%` : '—')
-    });
-    add('CompanyWarranty', {
-      id: 'CompanyWarranty',
-      label: 'CompanyWarranty',
-      sortValue: (d) => d.companyWarranty || '',
-      render: (d) => d.companyWarranty || '—'
-    });
-    add('SellerName', {
-      id: 'SellerName',
-      label: 'SellerName',
-      sortValue: (d) => d.customerName || '',
-      render: (d) => d.customerName || '—'
-    });
-    add('SellerPhone', {
-      id: 'SellerPhone',
-      label: 'SellerPhone',
-      sortValue: (d) => d.customerPhone || '',
-      render: (d) => d.customerPhone || '—'
-    });
-    add('Notes', {
-      id: 'Notes',
-      label: 'Notes',
-      sortValue: (d) => d.notes || '',
-      render: (d) => <span className="block max-w-[180px] truncate" title={d.notes}>{d.notes || '—'}</span>
-    });
-
-    // Extra DB fields
-    add('repairCost', {
-      id: 'repairCost',
-      label: 'Repair Cost',
-      align: 'right',
-      sortValue: (d) => d.repairCost || 0,
-      render: (d) => formatCurrency(d.repairCost || 0)
-    });
-    add('minSellingPrice', {
-      id: 'minSellingPrice',
-      label: 'Min Sell',
-      align: 'right',
-      sortValue: (d) => d.minSellingPrice || 0,
-      render: (d) => formatCurrency(d.minSellingPrice || 0)
-    });
-    add('purchasedAt', {
-      id: 'purchasedAt',
-      label: 'Purchase Date',
-      sortValue: (d) => d.purchasedAt || 0,
-      render: (d) => formatDate(d.purchasedAt)
-    });
-    add('sourceType', {
-      id: 'sourceType',
-      label: 'Source',
-      sortValue: (d) => d.sourceType || '',
-      render: (d) => d.sourceType || '—'
-    });
-    add('lotId', {
-      id: 'lotId',
-      label: 'Lot ID',
-      sortValue: (d) => d.lotId || '',
-      render: (d) => d.lotId || '—'
-    });
-    add('kycDoc', {
-      id: 'kycDoc',
-      label: 'KYC ID',
-      render: (d) => (d.kycDocNumber ? `${d.kycDocType}: ${d.kycDocNumber}` : d.kycDocType || '—')
-    });
-    add('paymentMode', {
-      id: 'paymentMode',
-      label: 'Pay Mode',
-      sortValue: (d) => d.paymentMode || '',
-      render: (d) => d.paymentMode || '—'
-    });
-    add('paymentStatus', {
-      id: 'paymentStatus',
-      label: 'Pay Status',
-      sortValue: (d) => d.paymentStatus || '',
-      render: (d) => d.paymentStatus || '—'
-    });
-    add('soldAt', {
-      id: 'soldAt',
-      label: 'Sold Date',
-      sortValue: (d) => d.soldAt || 0,
-      render: (d) => (d.soldAt ? formatDate(d.soldAt) : '—')
-    });
-    add('soldTo', {
-      id: 'soldTo',
-      label: 'Sold To',
-      sortValue: (d) => d.soldToCustomerName || '',
-      render: (d) => d.soldToCustomerName || '—'
-    });
-
-    cols.push({
-      id: 'actions',
-      label: 'Actions',
-      align: 'right',
-      render: (dev) => (
-        <div className="inline-flex items-center gap-1 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-          <button
-            type="button"
-            onClick={() => setDetailDev(dev)}
-            title="View Details"
-            aria-label="View Details"
-            className="rounded-lg border p-1.5 text-slate-700 hover:bg-slate-100"
-          >
-            <Eye className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setEditDev(dev)}
-            title="Edit Device"
-            aria-label="Edit Device"
-            className="rounded-lg border border-sky-200 bg-sky-50 p-1.5 text-sky-800 hover:bg-sky-100"
-          >
-            <Edit3 className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => openLabelsFor([dev])}
-            title="Generate Barcode Label"
-            aria-label="Generate Barcode Label"
-            className="rounded-lg border border-emerald-200 bg-emerald-50 p-1.5 text-[#134E35] hover:bg-emerald-100"
-          >
-            <Tag className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setSingleShareDevice(dev)}
-            title="Share with Dealer"
-            aria-label="Share with Dealer"
-            className="rounded-lg border border-emerald-200 bg-emerald-50 p-1.5 text-[#134E35] hover:bg-emerald-100"
-          >
-            <Share2 className="h-3.5 w-3.5" />
-          </button>
-          {!isSeller && dev.status !== DeviceStatus.SOLD && branches.length > 1 && (
+    cols.push(
+      {
+        id: 'SellingPrice',
+        label: 'Sell Price',
+        align: 'right',
+        sortValue: (d) => Number(d.targetSellPrice ?? d.SellingPrice ?? 0) || 0,
+        render: (d) => {
+          const val = Number(d.targetSellPrice ?? d.SellingPrice ?? 0) || 0;
+          return (
+            <span className="font-extrabold tabular-nums text-[#134E35]">
+              {val > 0 ? formatCurrency(val) : '—'}
+            </span>
+          );
+        }
+      },
+      {
+        id: 'WholesalePrice',
+        label: 'Wholesale',
+        align: 'right',
+        sortValue: (d) => Number(d.wholesalePrice ?? d.WholesalePrice ?? 0) || 0,
+        render: (d) => {
+          const val = Number(d.wholesalePrice ?? d.WholesalePrice ?? 0) || 0;
+          return <span className="tabular-nums text-slate-700">{val > 0 ? formatCurrency(val) : '—'}</span>;
+        }
+      },
+      {
+        id: 'BatteryHealthPercent',
+        label: 'Battery',
+        align: 'center',
+        sortValue: (d) => {
+          const b = d.batteryHealthPercent ?? (d.BatteryHealthPercent !== '' && d.BatteryHealthPercent != null ? Number(d.BatteryHealthPercent) : null);
+          return b ?? -1;
+        },
+        render: (d) => {
+          const b = d.batteryHealthPercent ?? (d.BatteryHealthPercent !== '' && d.BatteryHealthPercent != null ? Number(d.BatteryHealthPercent) : null);
+          return b != null && !Number.isNaN(b) ? `${b}%` : '—';
+        }
+      },
+      {
+        id: 'CompanyWarranty',
+        label: 'Warranty',
+        sortValue: (d) => d.companyWarranty || d.CompanyWarranty || '',
+        render: (d) => d.companyWarranty || d.CompanyWarranty || '—'
+      },
+      {
+        id: 'SellerName',
+        label: 'Seller',
+        sortValue: (d) => d.customerName || d.SellerName || '',
+        render: (d) => d.customerName || d.SellerName || '—'
+      },
+      {
+        id: 'SellerPhone',
+        label: 'Phone',
+        sortValue: (d) => d.customerPhone || d.SellerPhone || '',
+        render: (d) => <span className="font-mono text-[11px]">{d.customerPhone || d.SellerPhone || '—'}</span>
+      },
+      {
+        id: 'Notes',
+        label: 'Notes',
+        sortValue: (d) => d.notes || d.Notes || '',
+        render: (d) => {
+          const n = d.notes || d.Notes || '';
+          return (
+            <span className="block max-w-[160px] truncate text-slate-600" title={n}>
+              {n || '—'}
+            </span>
+          );
+        }
+      },
+      {
+        id: 'actions',
+        label: 'Actions',
+        align: 'right',
+        render: (dev) => (
+          <div className="inline-flex items-center gap-1 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
             <button
               type="button"
-              onClick={() => {
-                setTransferDev(dev);
-                setTransferMode('direct');
-                setTransferDestId(branches.find((b) => b.id !== dev.branchId)?.id || '');
-                setCarrier('');
-                setTracking('');
-                setTransferNotes('');
-              }}
-              title="Transfer Stock"
-              aria-label="Transfer Stock"
-              className="rounded-lg border border-indigo-200 bg-indigo-50 p-1.5 text-indigo-700 hover:bg-indigo-100"
+              onClick={() => setDetailDev(dev)}
+              title="View Details"
+              aria-label="View Details"
+              className="rounded-lg border p-1.5 text-slate-700 hover:bg-slate-100"
             >
-              <ArrowRightLeft className="h-3.5 w-3.5" />
+              <Eye className="h-3.5 w-3.5" />
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() => setHistoryDev(dev)}
-            title="View History"
-            aria-label="View History"
-            className="rounded-lg border p-1.5 text-slate-700 hover:bg-slate-100"
-          >
-            <History className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      )
-    });
+            <button
+              type="button"
+              onClick={() => setEditDev(dev)}
+              title="Edit Device"
+              aria-label="Edit Device"
+              className="rounded-lg border border-sky-200 bg-sky-50 p-1.5 text-sky-800 hover:bg-sky-100"
+            >
+              <Edit3 className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => openLabelsFor([dev])}
+              title="Generate Barcode Label"
+              aria-label="Generate Barcode Label"
+              className="rounded-lg border border-emerald-200 bg-emerald-50 p-1.5 text-[#134E35] hover:bg-emerald-100"
+            >
+              <Tag className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setSingleShareDevice(dev)}
+              title="Share with Dealer"
+              aria-label="Share with Dealer"
+              className="rounded-lg border border-emerald-200 bg-emerald-50 p-1.5 text-[#134E35] hover:bg-emerald-100"
+            >
+              <Share2 className="h-3.5 w-3.5" />
+            </button>
+            {!isSeller && dev.status !== DeviceStatus.SOLD && branches.length > 1 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setTransferDev(dev);
+                  setTransferMode('direct');
+                  setTransferDestId(branches.find((b) => b.id !== dev.branchId)?.id || '');
+                  setCarrier('');
+                  setTracking('');
+                  setTransferNotes('');
+                }}
+                title="Transfer Stock"
+                aria-label="Transfer Stock"
+                className="rounded-lg border border-indigo-200 bg-indigo-50 p-1.5 text-indigo-700 hover:bg-indigo-100"
+              >
+                <ArrowRightLeft className="h-3.5 w-3.5" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setHistoryDev(dev)}
+              title="View History"
+              aria-label="View History"
+              className="rounded-lg border p-1.5 text-slate-700 hover:bg-slate-100"
+            >
+              <History className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )
+      }
+    );
 
     return cols;
-  }, [visibleCols, selectedRowIds, isSeller, branchName, branches]);
+  }, [selectedRowIds, isSeller, branchName, branches]);
 
   const labelPreviewWidthPx = labelSize === '38x25' ? 210 : 275;
   const labelPreviewHeightPx = 138;
 
   return (
-    <div className="mx-auto max-w-7xl space-y-5">
-      {scannerOpen && (
-        <BarcodeScannerModal
-          title="Scan IMEI 1 or IMEI 2"
-          onDetected={(code) => handleTriggerImeiSearch(code)}
-          onClose={() => setScannerOpen(false)}
-        />
-      )}
-
+    <div className="mx-auto max-w-7xl space-y-4">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="flex items-center gap-2 text-xl font-extrabold text-slate-900">
             <Package className="h-5 w-5 text-[#134E35]" /> Stock &amp; Labels
           </h1>
-          <p className="text-xs text-slate-500">
-            Live inventory records ({allDbDevices.length} total) • Standard 18-column CSV parity &amp; thermal label studio
-          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -681,7 +465,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
         </div>
       </div>
 
-      {/* Two Main Tabs */}
+      {/* Two Main Tabs (no numbers) */}
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
@@ -690,7 +474,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
             mainTab === 'overview' ? 'bg-[#134E35] text-white shadow-sm' : 'bg-white text-slate-700 shadow-sm hover:bg-slate-50'
           }`}
         >
-          <Package className="h-4 w-4" /> Stock Overview ({allDbDevices.length})
+          <Package className="h-4 w-4" /> Stock Overview
         </button>
         <button
           type="button"
@@ -699,286 +483,32 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
             mainTab === 'labels' ? 'bg-[#134E35] text-white shadow-sm' : 'bg-white text-slate-700 shadow-sm hover:bg-slate-50'
           }`}
         >
-          <Tag className="h-4 w-4" /> Label Studio ({selectedLabelDevices.length})
+          <Tag className="h-4 w-4" /> Label Studio
         </button>
       </div>
 
       {mainTab === 'overview' ? (
-        <div className="space-y-4">
-          {/* 2. Dedicated IMEI Quick Search & Scanner */}
-          <div className="space-y-3 rounded-2xl border border-emerald-200 bg-white p-4 shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="flex items-center gap-1.5 text-xs font-extrabold text-[#134E35]">
-                <QrCode className="h-4 w-4" /> IMEI Quick Search &amp; Scanner (IMEI 1 &amp; IMEI 2)
-              </p>
-              <span className="text-[11px] font-semibold text-slate-500">
-                Supports Camera, USB &amp; Bluetooth barcode scanners (auto-searches at 15 digits)
-              </span>
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              <div className="flex min-w-[240px] flex-1 items-stretch overflow-hidden rounded-xl border border-emerald-300 bg-white focus-within:border-[#134E35] focus-within:ring-1 focus-within:ring-[#134E35]">
-                <input
-                  ref={imeiSearchRef}
-                  value={imeiQuery}
-                  onChange={(e) => {
-                    const clean = e.target.value.replace(/\s+/g, '');
-                    setImeiQuery(clean);
-                    // Auto-search immediately on complete 15-digit IMEI scan/entry
-                    if (/^\d{15}$/.test(clean)) {
-                      setActiveImeiSearch(clean);
-                    }
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      handleTriggerImeiSearch(imeiQuery);
-                    }
-                  }}
-                  inputMode="numeric"
-                  placeholder="Scan or type IMEI 1 / IMEI 2..."
-                  className="min-w-0 flex-1 bg-transparent px-3 py-2 text-sm font-semibold tabular-nums focus:outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={() => setScannerOpen(true)}
-                  className="flex shrink-0 items-center gap-1 border-l border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-[#134E35] hover:bg-emerald-100"
-                >
-                  <QrCode className="h-4 w-4" /> Scan
-                </button>
-              </div>
+        <div className="space-y-3">
+          {/* Single clean search bar */}
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search by IMEI 1, IMEI 2, brand, model, or seller..."
+              className="w-full rounded-xl border border-emerald-200 bg-white py-2.5 pl-10 pr-10 text-sm font-medium shadow-sm focus:border-[#134E35] focus:outline-none focus:ring-1 focus:ring-[#134E35]"
+            />
+            {searchQuery && (
               <button
                 type="button"
-                onClick={() => handleTriggerImeiSearch(imeiQuery)}
-                className="rounded-xl bg-[#134E35] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#0e3c29]"
+                onClick={() => setSearchQuery('')}
+                aria-label="Clear search"
+                className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
               >
-                Search
+                <X className="h-4 w-4" />
               </button>
-              {(imeiQuery || activeImeiSearch) && (
-                <button
-                  type="button"
-                  onClick={handleClearImeiSearch}
-                  className="rounded-xl border px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
-                >
-                  Clear Search
-                </button>
-              )}
-            </div>
-
-            {activeImeiSearch && (
-              imeiMatches.length > 0 ? (
-                <div className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs">
-                  <p className="flex items-center gap-1.5 font-extrabold text-[#134E35]">
-                    <CheckCircle2 className="h-4 w-4" /> Device Found ({imeiMatches.length} match{imeiMatches.length === 1 ? '' : 'es'})
-                  </p>
-                  {imeiMatches.slice(0, 3).map((d) => (
-                    <div key={d.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white p-3 shadow-sm">
-                      <div className="space-y-0.5">
-                        <p className="text-sm font-extrabold text-slate-900">
-                          {d.brand} {d.model} ({d.ram}/{d.storage}{d.color ? ` • ${d.color}` : ''})
-                        </p>
-                        <p className="font-mono text-[11px] text-slate-600">
-                          IMEI1: {d.imei}{d.imei2 ? ` | IMEI2: ${d.imei2}` : ''} • {branchName(d.branchId)} • {d.grade} • {formatStockStatusLabel(d.status, d.readyToSell)}
-                        </p>
-                        <p className="text-[11px] font-semibold text-slate-700">
-                          {!isSeller && `Buy: ${formatCurrency(d.buyPrice)} | `}
-                          Sell: <strong className="text-[#134E35]">{formatCurrency(d.targetSellPrice)}</strong>
-                          {' | '}Wholesale: {formatCurrency(d.wholesalePrice || 0)}
-                          {d.batteryHealthPercent != null ? ` | Bat: ${d.batteryHealthPercent}%` : ''}
-                          {d.companyWarranty ? ` | Warranty: ${d.companyWarranty}` : ''}
-                        </p>
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        <button type="button" onClick={() => setDetailDev(d)} className="rounded-lg border px-2.5 py-1.5 font-bold text-slate-700">Details</button>
-                        <button type="button" onClick={() => setEditDev(d)} className="rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1.5 font-bold text-sky-800">Edit</button>
-                        <button type="button" onClick={() => openLabelsFor([d])} className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 font-bold text-[#134E35]">Label</button>
-                        <button type="button" onClick={() => setSingleShareDevice(d)} className="rounded-lg bg-[#134E35] px-2.5 py-1.5 font-bold text-white">Share</button>
-                        <button type="button" onClick={() => setHistoryDev(d)} className="rounded-lg border px-2.5 py-1.5 font-bold text-slate-700">History</button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs font-bold text-rose-700">
-                  <XCircle className="h-4 w-4 shrink-0" /> Device Not Found for IMEI "{activeImeiSearch}".
-                </div>
-              )
             )}
           </div>
-
-          {/* 3. Quick Filter Tabs + Simultaneous Filters + Configurable Columns */}
-          <div className="space-y-3 rounded-2xl bg-white p-4 shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2">
-                {(
-                  [
-                    { key: 'all', label: `All Stock (${counts.all})` },
-                    { key: 'ready', label: `Ready to Sell (${counts.ready})` },
-                    { key: 'share', label: `Share (${counts.share})` },
-                    { key: 'dealer', label: `Dealer (${counts.dealer})` }
-                  ] as const
-                ).map((t) => (
-                  <button
-                    key={t.key}
-                    type="button"
-                    onClick={() => setQuickFilter(t.key)}
-                    className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
-                      quickFilter === t.key
-                        ? 'bg-[#134E35] text-white'
-                        : 'border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
-                    }`}
-                  >
-                    {t.label}
-                  </button>
-                ))}
-
-                <select
-                  aria-label="Filter by Location"
-                  value={locationFilter}
-                  onChange={(e) => setLocationFilter(e.target.value)}
-                  className="rounded-xl border border-emerald-200 bg-emerald-50/60 px-3 py-1.5 text-xs font-bold text-[#134E35]"
-                >
-                  <option value="ALL">Location: All Branches</option>
-                  {branches.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      Location: {b.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => setColMenuOpen((v) => !v)}
-                  className="flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
-                >
-                  <Columns3 className="h-4 w-4" /> Columns
-                </button>
-                {colMenuOpen && (
-                  <div className="absolute right-0 z-30 mt-2 w-72 rounded-2xl border bg-white p-3 shadow-2xl">
-                    <div className="mb-2 flex items-center justify-between border-b pb-2">
-                      <span className="text-xs font-extrabold text-slate-900">Configure Columns</span>
-                      <div className="flex gap-2 text-[11px] font-bold">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setVisibleCols(Object.fromEntries(ALL_COLUMN_DEFS.map((c) => [c.id, true])))
-                          }
-                          className="text-[#134E35] hover:underline"
-                        >
-                          All
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setVisibleCols(DEFAULT_VISIBLE_COLS)}
-                          className="text-slate-600 hover:underline"
-                        >
-                          Reset
-                        </button>
-                        <button type="button" onClick={() => setColMenuOpen(false)} aria-label="Close">
-                          <X className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                    <div className="grid max-h-64 grid-cols-1 gap-1 overflow-y-auto text-xs">
-                      {ALL_COLUMN_DEFS.filter((c) => !(c.sellerHidden && isSeller)).map((c) => (
-                        <label key={c.id} className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1 hover:bg-slate-50">
-                          <input
-                            type="checkbox"
-                            checked={Boolean(visibleCols[c.id])}
-                            onChange={(e) => setVisibleCols((prev) => ({ ...prev, [c.id]: e.target.checked }))}
-                            className="h-3.5 w-3.5 accent-[#134E35]"
-                          />
-                          <span>{c.label}</span>
-                        </label>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 border-t pt-3 text-xs">
-              <div className="relative min-w-[180px] flex-1">
-                <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
-                <input
-                  value={pendingText}
-                  onChange={(e) => setPendingText(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') applyFilters();
-                  }}
-                  placeholder="Filter by brand, model, color, seller..."
-                  className="w-full rounded-xl border py-1.5 pl-8 pr-3 text-xs"
-                />
-              </div>
-              <select value={pendingGrade} onChange={(e) => setPendingGrade(e.target.value)} className="rounded-xl border px-2.5 py-1.5">
-                <option value="All">All Grades</option>
-                {Object.values(DeviceGrade).map((g) => (
-                  <option key={g} value={g}>{g}</option>
-                ))}
-              </select>
-              <select value={pendingStatus} onChange={(e) => setPendingStatus(e.target.value)} className="rounded-xl border px-2.5 py-1.5">
-                <option value="All">All Statuses</option>
-                <option value="Ready to sell">Ready to sell</option>
-                <option value="Under Repair">Under Repair</option>
-                <option value="Reserved">Reserved</option>
-                <option value="In Transit">In Transit</option>
-                <option value="Sold">Sold</option>
-              </select>
-              <label className="flex items-center gap-1.5 font-semibold text-slate-700">
-                <input
-                  type="checkbox"
-                  checked={pendingAgingOnly}
-                  onChange={(e) => setPendingAgingOnly(e.target.checked)}
-                  className="accent-[#134E35]"
-                />
-                30+ Days
-              </label>
-              <button
-                type="button"
-                onClick={applyFilters}
-                className="flex items-center gap-1 rounded-xl bg-[#134E35] px-3 py-1.5 font-bold text-white hover:bg-[#0e3c29]"
-              >
-                <Filter className="h-3.5 w-3.5" /> Apply Filters
-              </button>
-              <button
-                type="button"
-                onClick={clearAllFilters}
-                className="rounded-xl border px-3 py-1.5 font-bold text-slate-700 hover:bg-slate-50"
-              >
-                Clear All
-              </button>
-            </div>
-          </div>
-
-          {/* Bulk Select Header */}
-          {filteredDevices.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs shadow-sm">
-              <span className="font-bold text-slate-700">
-                Showing <strong>{filteredDevices.length}</strong> record(s)
-                {selectedDevices.length > 0 ? ` • ${selectedDevices.length} selected` : ''}
-              </span>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => setSelectedRowIds(Object.fromEntries(filteredDevices.map((d) => [d.id, true])))}
-                  className="rounded-lg bg-emerald-50 px-2.5 py-1 font-bold text-[#134E35] hover:bg-emerald-100"
-                >
-                  Select All ({filteredDevices.length})
-                </button>
-                {selectedDevices.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setSelectedRowIds({})}
-                    className="rounded-lg bg-slate-100 px-2.5 py-1 font-bold text-slate-700 hover:bg-slate-200"
-                  >
-                    Clear Selection
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
 
           {/* Inventory Data Table */}
           <DeviceDataTable

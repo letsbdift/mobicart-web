@@ -92,7 +92,7 @@ export function DeviceDataTable<T>({
                   <th
                     key={col.id}
                     onClick={() => toggleSort(col)}
-                    className={`whitespace-nowrap px-3.5 py-3 text-[11px] font-extrabold uppercase tracking-wider ${alignCls} ${col.minWidthClass || ''} ${col.sortValue ? 'cursor-pointer select-none hover:bg-slate-800' : ''}`}
+                    className={`whitespace-nowrap px-3 py-2.5 text-[11px] font-extrabold uppercase tracking-wider ${alignCls} ${col.minWidthClass || ''} ${col.sortValue ? 'cursor-pointer select-none hover:bg-slate-800' : ''}`}
                   >
                     <span className={`inline-flex items-center gap-1 ${col.align === 'right' ? 'justify-end' : ''}`}>
                       {col.label}
@@ -126,7 +126,7 @@ export function DeviceDataTable<T>({
                   return (
                     <td
                       key={col.id}
-                      className={`whitespace-nowrap px-3.5 py-3 font-medium text-slate-900 tabular-nums ${alignCls}`}
+                      className={`whitespace-nowrap px-3 py-2.5 font-medium text-slate-900 tabular-nums ${alignCls}`}
                     >
                       {col.render(row)}
                     </td>
