@@ -109,7 +109,7 @@ export const Layout: React.FC<{
   const navItems: NavItem[] = [
     { id: 'dashboard', label: 'Dashboard', icon: <Home className="h-4 w-4" />, sellerAllowed: true },
     { id: 'buy', label: 'Buy Mobile', icon: <ShoppingCart className="h-4 w-4" />, sellerAllowed: true, moduleKey: 'buy_phone' },
-    { id: 'sell', label: 'Sell Mobile (POS)', icon: <ShoppingBag className="h-4 w-4" />, sellerAllowed: true, moduleKey: 'sell_phone' },
+    { id: 'sell', label: 'Sell Mobile', icon: <ShoppingBag className="h-4 w-4" />, sellerAllowed: true, moduleKey: 'sell_phone' },
     { id: 'stock', label: 'Stock & Labels', icon: <Package className="h-4 w-4" />, sellerAllowed: true, moduleKey: 'inventory_management' },
     { id: 'sold', label: 'Sold Register', icon: <CheckCircle2 className="h-4 w-4" />, sellerAllowed: true },
     { id: 'transactions', label: 'Transaction History', icon: <History className="h-4 w-4" />, moduleKey: 'transaction_history' },
