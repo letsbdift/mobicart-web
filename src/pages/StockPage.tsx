@@ -308,6 +308,27 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
     [allDbDevices, selectedRowIds]
   );
 
+  const allFilteredSelected =
+    filteredDevices.length > 0 && filteredDevices.every((d) => Boolean(selectedRowIds[d.id]));
+
+  const toggleSelectAllFiltered = () => {
+    if (allFilteredSelected) {
+      setSelectedRowIds((prev) => {
+        const next = { ...prev };
+        filteredDevices.forEach((d) => delete next[d.id]);
+        return next;
+      });
+    } else {
+      setSelectedRowIds((prev) => {
+        const next = { ...prev };
+        filteredDevices.forEach((d) => {
+          next[d.id] = true;
+        });
+        return next;
+      });
+    }
+  };
+
   const openLabelsFor = (devs: PhoneDevice[]) => {
     const next: Record<string, boolean> = {};
     devs.forEach((d) => {
@@ -331,9 +352,46 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
     [allDbDevices, labelSelectedIds]
   );
 
-  // EXACTLY 9 ESSENTIAL COLUMNS (minimal, readable, zero clutter)
+  // Checkbox + 9 essential columns (minimal, readable, zero clutter)
   const tableColumns = useMemo<TableColumn<PhoneDevice>[]>(() => {
     const cols: TableColumn<PhoneDevice>[] = [
+      {
+        id: 'select',
+        label: '',
+        align: 'center',
+        widthPx: 44,
+        stickyLeftPx: 0,
+        headerRender: () => (
+          <input
+            type="checkbox"
+            checked={allFilteredSelected}
+            onChange={toggleSelectAllFiltered}
+            aria-label="Select all devices"
+            title="Select all"
+            className="h-4 w-4 cursor-pointer rounded accent-[#134E35]"
+          />
+        ),
+        render: (d) => (
+          <div
+            onClick={(e) => {
+              e.stopPropagation();
+              setSelectedRowIds((prev) => ({ ...prev, [d.id]: !prev[d.id] }));
+            }}
+            className="inline-flex cursor-pointer items-center justify-center p-1"
+          >
+            <input
+              type="checkbox"
+              checked={Boolean(selectedRowIds[d.id])}
+              onChange={(e) => {
+                e.stopPropagation();
+                setSelectedRowIds((prev) => ({ ...prev, [d.id]: e.target.checked }));
+              }}
+              aria-label={`Select ${d.brand} ${d.model}`}
+              className="h-4 w-4 cursor-pointer rounded accent-[#134E35]"
+            />
+          </div>
+        )
+      },
       {
         id: 'device',
         label: 'Device',
@@ -489,7 +547,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
     );
 
     return cols;
-  }, [isSeller, copiedId, branchName]);
+  }, [isSeller, copiedId, branchName, selectedRowIds, allFilteredSelected, filteredDevices]);
 
   const labelPreviewWidthPx = labelSize === '38x25' ? 210 : 275;
   const labelPreviewHeightPx = 138;
