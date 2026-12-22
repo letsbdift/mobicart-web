@@ -1,10 +1,10 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowRightLeft, FileSpreadsheet, FileText, Package, Printer, QrCode, Share2, Truck, X } from 'lucide-react';
+import { ArrowRightLeft, Download, FileSpreadsheet, FileText, Package, Printer, QrCode, Share2, Truck, X } from 'lucide-react';
 import { useMobiCart } from '../context/MobiCartContext';
 import type { StockTabKey } from '../App';
 import { DeviceGrade, DeviceStatus, PhoneDevice } from '../types/models';
 import { formatCurrency, formatDate } from '../services/gstAndMath';
-import { exportReadyStockXlsx } from '../services/exporters';
+import { exportReadyStockXlsx, exportStockStandardCsv } from '../services/exporters';
 import { BarcodeSvg } from '../components/BarcodeWidgets';
 import { DeviceDataTable, TableColumn } from '../components/DeviceDataTable';
 import { LightboxState, PhotoGallerySection, PhotoLightboxModal } from '../components/PhotoGalleryLightbox';
@@ -140,6 +140,12 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
               <ArrowRightLeft className="h-4 w-4" /> Transfer by IMEI
             </button>
           )}
+          <button
+            onClick={() => exportStockStandardCsv(selectedShareDevices.length > 0 ? selectedShareDevices : filtered)}
+            className="flex items-center gap-1.5 rounded-xl border border-[#134E35] bg-white px-3 py-2 text-xs font-bold text-[#134E35] hover:bg-emerald-50"
+          >
+            <Download className="h-4 w-4" /> CSV (.csv)
+          </button>
           <button
             onClick={() => exportReadyStockXlsx(selectedShareDevices.length > 0 ? selectedShareDevices : filtered)}
             className="flex items-center gap-1.5 rounded-xl bg-[#134E35] px-3 py-2 text-xs font-bold text-white"

@@ -2,6 +2,7 @@ import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { PhoneDevice, RepairTicket, ShopConfig, Transaction } from '../types/models';
+import { STANDARD_STOCK_HEADERS, toStandardStockRecord } from '../data/standardStockSchema';
 import { formatCurrency, formatDate } from './gstAndMath';
 
 /**
@@ -21,6 +22,35 @@ export function exportReadyStockXlsx(devices: PhoneDevice[], filename = 'MobiCar
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'ReadyStock');
   XLSX.writeFile(wb, filename);
+}
+
+/**
+ * Standard 17-column Stock CSV export matching Bulk Import & DB format:
+ * IMEI1 | IMEI2 | Brand | Model | RAM | Storage | Color | Grade | Status |
+ * BuyingPrice | SellingPrice | WholesalePrice | BatteryHealthPercent |
+ * CompanyWarranty | SellerName | SellerPhone | Notes
+ */
+export function exportStockStandardCsv(
+  devices: PhoneDevice[],
+  filename = `MobiCart_Stock_${new Date().toISOString().slice(0, 10)}.csv`
+) {
+  const escCsv = (val: unknown) => {
+    const s = String(val ?? '');
+    if (/[",\r\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+    return s;
+  };
+  const lines = [STANDARD_STOCK_HEADERS.join(',')];
+  devices.forEach((d) => {
+    const rec = toStandardStockRecord(d);
+    lines.push(STANDARD_STOCK_HEADERS.map((h) => escCsv(rec[h])).join(','));
+  });
+  const blob = new Blob(['\uFEFF' + lines.join('\n') + '\n'], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 
 export function exportReadyStockPdf(devices: PhoneDevice[], shop: ShopConfig) {

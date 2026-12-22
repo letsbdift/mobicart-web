@@ -243,6 +243,24 @@ export interface PhoneDevice {
   saleChannel?: 'Customer' | 'Dealer' | string;
   soldToDealerId?: string;
   notes: string;
+  // Standardized 17-column schema mirrors saved on every device for uniform DB / CSV / Bulk Import parity
+  IMEI1?: string;
+  IMEI2?: string;
+  Brand?: string;
+  Model?: string;
+  RAM?: string;
+  Storage?: string;
+  Color?: string;
+  Grade?: string;
+  Status?: string;
+  BuyingPrice?: number;
+  SellingPrice?: number;
+  WholesalePrice?: number;
+  BatteryHealthPercent?: number | string;
+  CompanyWarranty?: string;
+  SellerName?: string;
+  SellerPhone?: string;
+  Notes?: string;
 }
 
 export const INVENTORY_TAG_PRESETS = [

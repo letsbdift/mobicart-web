@@ -19,6 +19,11 @@ import { LightboxState, PhotoLightboxModal } from '../components/PhotoGalleryLig
 import { DeviceGrade, DeviceStatus, PaymentMode, PaymentStatus, PhoneDevice } from '../types/models';
 import { printShapathPatra, shareWhatsAppText } from '../services/exporters';
 import { formatCurrency } from '../services/gstAndMath';
+import {
+  STANDARD_STOCK_HEADERS,
+  STANDARD_STOCK_SAMPLE_ROW,
+  parseStockStatusInput
+} from '../data/standardStockSchema';
 import { DeviceVariant, ImeiLookupResult, verifyAndLookupImei } from '../services/imeiLookupService';
 
 const CONDITION_CHECK_ITEMS = [
@@ -62,32 +67,6 @@ const EMPTY_SLOT_PHOTOS: Record<PhotoSlotKey, string[]> = {
   customer_photo: []
 };
 
-const CSV_TEMPLATE_HEADERS = [
-  'IMEI',
-  'IMEI2',
-  'Brand',
-  'Model',
-  'RAM',
-  'Storage',
-  'Color',
-  'Grade',
-  'BuyPrice',
-  'MinSellingPrice',
-  'SellingPrice',
-  'MRP',
-  'WholesalePrice',
-  'PurchaseLocation',
-  'BatteryHealthPercent',
-  'CompanyWarranty',
-  'ConditionChecks',
-  'HasBox',
-  'HasCharger',
-  'HasBill',
-  'SellerName',
-  'SellerPhone',
-  'Notes'
-];
-
 interface ParsedBulkRow {
   imei: string;
   imei2: string;
@@ -97,6 +76,9 @@ interface ParsedBulkRow {
   storage: string;
   color: string;
   grade: string;
+  status: string;
+  statusLabel: string;
+  readyToSell: boolean;
   buyPrice: number;
   minSellingPrice: number;
   sellingPrice: number;
@@ -618,36 +600,10 @@ export const BuyPhonePage: React.FC = () => {
   };
 
   const downloadCsvTemplate = () => {
-    const sampleLoc = activeBranches.find((b) => b.id === bulkBranchId)?.name || activeBranches[0]?.name || 'Main Branch';
-    const sampleRow = [
-      '356789110001234',
-      '',
-      'Apple',
-      'iPhone 15 Pro',
-      '8 GB',
-      '256 GB',
-      'Natural Titanium',
-      'Grade A',
-      '65000',
-      '72000',
-      '79000',
-      '134900',
-      '74000',
-      sampleLoc,
-      '94',
-      '6 Months Apple Warranty',
-      'Screen;Body;Back Glass;Camera;Fingerprint / Face ID;Charging;Buttons;Network;Battery Health',
-      'Yes',
-      'Yes',
-      'No',
-      'Demo Supplier',
-      '9876543210',
-      'Verified intake'
-    ];
     const csvContent =
-      CSV_TEMPLATE_HEADERS.join(',') +
+      STANDARD_STOCK_HEADERS.join(',') +
       '\n' +
-      sampleRow.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',') +
+      STANDARD_STOCK_SAMPLE_ROW.map((v) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v)).join(',') +
       '\n';
     const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -714,7 +670,7 @@ export const BuyPhonePage: React.FC = () => {
         const mapped: ParsedBulkRow[] = rawJson
           .map((raw) => {
             const m = normMap(raw);
-            const rawImei = (m.imei || m.imeinumber || m.imei1 || m.serial || '').replace(/\s+/g, '');
+            const rawImei = (m.imei1 || m.imei || m.imeinumber || m.serial || '').replace(/\s+/g, '');
             const cleanImei = rawImei.replace(/[^\d]/g, '') || rawImei;
             const rawBat = (m.batteryhealthpercent || m.batteryhealth || m.battery || '').replace('%', '').trim();
             const parsedBat = rawBat === '' ? null : Math.max(0, Math.min(100, Number(rawBat) || 0));
@@ -735,6 +691,7 @@ export const BuyPhonePage: React.FC = () => {
               gradeRaw.length === 1 && ['a', 'b', 'c', 'd'].includes(gradeRaw.toLowerCase())
                 ? `Grade ${gradeRaw.toUpperCase()}`
                 : gradeRaw;
+            const parsedStatus = parseStockStatusInput(m.status);
 
             return {
               imei: cleanImei,
@@ -743,9 +700,12 @@ export const BuyPhonePage: React.FC = () => {
               model: m.model || m.modelname || m.devicename || 'Mobile',
               ram: m.ram || '8 GB',
               storage: m.storage || '128 GB',
-              color: m.color || 'Black',
+              color: m.color || m.colour || '',
               grade: normalizedGrade,
-              buyPrice: Number(m.buyprice || m.purchaseprice || m.cost || 0) || 0,
+              status: parsedStatus.status,
+              statusLabel: parsedStatus.label,
+              readyToSell: parsedStatus.readyToSell,
+              buyPrice: Number(m.buyingprice || m.buyprice || m.purchaseprice || m.cost || 0) || 0,
               minSellingPrice: Number(m.minsellingprice || m.minprice || 0) || 0,
               sellingPrice: Number(m.sellingprice || m.sellprice || m.targetsellprice || 0) || 0,
               mrp: Number(m.mrp || 0) || 0,
@@ -756,10 +716,10 @@ export const BuyPhonePage: React.FC = () => {
               conditionChecklist: checksObj,
               hasBox: parseBool(m.hasbox || m.box, false),
               hasCharger: parseBool(m.hascharger || m.charger, false),
-              hasBill: parseBool(m.hasbill || m.bill, true),
+              hasBill: parseBool(m.hasbill || m.bill, false),
               sellerName: m.sellername || m.dealername || m.supplier || 'Bulk CSV Import',
               sellerPhone: m.sellerphone || m.contact || '',
-              notes: m.notes || 'Bulk CSV import'
+              notes: m.notes || ''
             };
           })
           .filter((r) => Boolean(r.imei || r.model));
@@ -795,8 +755,8 @@ export const BuyPhonePage: React.FC = () => {
         storage: r.storage,
         color: r.color,
         grade: r.grade,
-        status: DeviceStatus.IN_STOCK,
-        readyToSell: true,
+        status: r.status || DeviceStatus.IN_STOCK,
+        readyToSell: r.readyToSell,
         sourceType: 'Dealer',
         customerName: r.sellerName,
         customerPhone: r.sellerPhone,
@@ -1048,32 +1008,38 @@ export const BuyPhonePage: React.FC = () => {
               </div>
 
               <div className="max-h-72 overflow-x-auto overflow-y-auto rounded-xl border">
-                <table className="w-full text-left text-xs">
+                <table className="w-full whitespace-nowrap text-left text-xs">
                   <thead className="bg-slate-900 text-[11px] text-white">
                     <tr>
-                      <th className="px-3 py-2">IMEI</th>
-                      <th className="px-3 py-2">Brand &amp; Model</th>
-                      <th className="px-3 py-2">Specs</th>
-                      <th className="px-3 py-2">Grade</th>
-                      <th className="px-3 py-2">Battery / Warranty</th>
-                      <th className="px-3 py-2 text-right">Buy Price</th>
-                      <th className="px-3 py-2 text-right">Sell Price</th>
+                      {STANDARD_STOCK_HEADERS.map((h) => (
+                        <th key={h} className="px-3 py-2">
+                          {h}
+                        </th>
+                      ))}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {bulkRows.map((r, i) => (
                       <tr key={`${r.imei}-${i}`} className="odd:bg-white even:bg-slate-50/70">
                         <td className="px-3 py-2 font-mono text-[11px]">{r.imei || <span className="text-rose-600">Missing</span>}</td>
-                        <td className="px-3 py-2 font-bold">{r.brand} {r.model}</td>
-                        <td className="px-3 py-2">{r.ram}/{r.storage}</td>
+                        <td className="px-3 py-2 font-mono text-[11px]">{r.imei2}</td>
+                        <td className="px-3 py-2 font-semibold">{r.brand}</td>
+                        <td className="px-3 py-2 font-bold">{r.model}</td>
+                        <td className="px-3 py-2">{r.ram}</td>
+                        <td className="px-3 py-2">{r.storage}</td>
+                        <td className="px-3 py-2">{r.color}</td>
                         <td className="px-3 py-2">{r.grade}</td>
-                        <td className="px-3 py-2">
-                          {r.batteryHealthPercent !== null ? `${r.batteryHealthPercent}%` : '—'} • {r.companyWarranty || 'No warranty'}
-                        </td>
-                        <td className="px-3 py-2 text-right tabular-nums">{formatCurrency(r.buyPrice)}</td>
+                        <td className="px-3 py-2 font-semibold text-[#134E35]">{r.statusLabel}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{r.buyPrice}</td>
                         <td className="px-3 py-2 text-right font-bold text-[#134E35] tabular-nums">
-                          {formatCurrency(r.sellingPrice || Math.round(r.buyPrice * 1.22))}
+                          {r.sellingPrice || Math.round(r.buyPrice * 1.22)}
                         </td>
+                        <td className="px-3 py-2 text-right tabular-nums">{r.wholesalePrice}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{r.batteryHealthPercent ?? ''}</td>
+                        <td className="px-3 py-2">{r.companyWarranty}</td>
+                        <td className="px-3 py-2">{r.sellerName}</td>
+                        <td className="px-3 py-2">{r.sellerPhone}</td>
+                        <td className="px-3 py-2">{r.notes}</td>
                       </tr>
                     ))}
                   </tbody>

@@ -56,6 +56,7 @@ import {
   Transaction,
   TransactionType
 } from '../types/models';
+import { toStandardStockRecord } from '../data/standardStockSchema';
 import {
   DEFAULT_ROLES,
   canDeactivateUser,
@@ -628,7 +629,8 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       branchId,
       devicePhotoUrls: Array.from(new Set((deviceInput.devicePhotoUrls || []).filter((u) => Boolean(u && u.trim())))),
       kycImageUrls: Array.from(new Set((deviceInput.kycImageUrls || []).filter((u) => Boolean(u && u.trim())))),
-      sellerSignatureUrl: (deviceInput.sellerSignatureUrl || '').trim()
+      sellerSignatureUrl: (deviceInput.sellerSignatureUrl || '').trim(),
+      ...toStandardStockRecord(deviceInput)
     });
     batch.set(devRef, fullDevice);
 
@@ -766,7 +768,8 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         ...item,
         id: dRef.id,
         branchId: bId,
-        lotId
+        lotId,
+        ...toStandardStockRecord(item)
       });
       totalBuy += cleanDevice.buyPrice || 0;
       batch.set(dRef, cleanDevice);
@@ -816,7 +819,11 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const updateDeviceRecord = async (device: PhoneDevice) => {
-    await setDoc(doc(db, Collections.DEVICES, device.id), device, { merge: true });
+    const synced = stripUndefined<PhoneDevice>({
+      ...device,
+      ...toStandardStockRecord(device)
+    });
+    await setDoc(doc(db, Collections.DEVICES, device.id), synced, { merge: true });
     await logAudit({
       action: 'UPDATE_DEVICE',
       module: 'Inventory',
