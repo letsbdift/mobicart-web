@@ -372,7 +372,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                   onClick={() => handleCopyImei(d.id, fullImei)}
                   title="Copy full IMEI"
                   aria-label="Copy full IMEI"
-                  className="rounded-md p-1 text-slate-400 transition hover:bg-slate-100 hover:text-[#134E35]"
+                  className="min-h-0 rounded-md p-1 text-slate-400 transition hover:bg-slate-100 hover:text-[#134E35]"
                 >
                   {isCopied ? <Check className="h-3.5 w-3.5 text-[#134E35]" /> : <Copy className="h-3.5 w-3.5" />}
                 </button>
@@ -980,12 +980,18 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
         </div>
       )}
 
-      {/* Right-Side Slide-Over Device Details Drawer */}
+      {/* Centered Smooth Device Details Modal */}
       {detailDev && (() => {
         const liveDev = allDbDevices.find((d) => d.id === detailDev.id) || detailDev;
         const st = getDisplayStatus(liveDev);
         const fullImei1 = liveDev.imei || liveDev.IMEI1 || '';
         const fullImei2 = liveDev.imei2 || liveDev.IMEI2 || '';
+        const devBrand = (liveDev.brand || liveDev.Brand || '').trim();
+        const devModel = (liveDev.model || liveDev.Model || '').trim();
+        const devTitle =
+          devBrand && devModel.toLowerCase().startsWith(devBrand.toLowerCase())
+            ? devModel
+            : [devBrand, devModel].filter(Boolean).join(' ') || 'Device Details';
         const batteryVal =
           liveDev.batteryHealthPercent ??
           (liveDev.BatteryHealthPercent !== '' && liveDev.BatteryHealthPercent != null
@@ -993,7 +999,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
             : null);
 
         const rowItem = (label: string, value: React.ReactNode) => (
-          <div className="flex items-start justify-between gap-4 border-b border-slate-100 py-2 text-xs last:border-b-0">
+          <div className="flex items-center justify-between gap-4 border-b border-slate-100 py-2.5 text-xs last:border-b-0">
             <span className="shrink-0 text-slate-500">{label}</span>
             <span className="text-right font-medium text-slate-900">{value}</span>
           </div>
@@ -1001,21 +1007,24 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
 
         return (
           <div
-            className="fixed inset-0 z-50 flex justify-end bg-slate-900/30 backdrop-blur-[1px]"
+            className="mc-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 p-4 backdrop-blur-[2px] sm:p-6"
             onClick={() => setDetailDev(null)}
           >
-            <aside
-              className="flex h-full w-full max-w-md flex-col bg-white shadow-2xl"
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label={devTitle}
+              className="mc-dialog-in flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-[0_24px_70px_-16px_rgba(15,23,42,0.3)]"
               onClick={(e) => e.stopPropagation()}
             >
-              {/* Drawer Header */}
-              <div className="flex items-start justify-between gap-3 border-b border-slate-200 px-5 py-4">
+              {/* Modal Header */}
+              <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-6 py-4">
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <h3 className="truncate text-base font-semibold text-slate-900">
-                      {liveDev.brand} {liveDev.model}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="truncate text-lg font-semibold tracking-tight text-slate-900">
+                      {devTitle}
                     </h3>
-                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium ${st.badgeClass}`}>
+                    <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-medium ${st.badgeClass}`}>
                       {st.label}
                     </span>
                   </div>
@@ -1026,19 +1035,19 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                 <button
                   type="button"
                   onClick={() => setDetailDev(null)}
-                  aria-label="Close details panel"
-                  className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-800"
+                  aria-label="Close details dialog"
+                  className="min-h-0 rounded-full p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-800"
                 >
                   <X className="h-5 w-5" />
                 </button>
               </div>
 
-              {/* Drawer Quick Actions */}
-              <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-100 bg-slate-50/70 px-5 py-2.5">
+              {/* Quick Actions */}
+              <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 bg-slate-50/70 px-6 py-2.5">
                 <button
                   type="button"
                   onClick={() => setEditDev(liveDev)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                  className="inline-flex min-h-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-100"
                 >
                   <Edit3 className="h-3.5 w-3.5" /> Edit
                 </button>
@@ -1048,14 +1057,14 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                     setDetailDev(null);
                     openLabelsFor([liveDev]);
                   }}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-slate-700 hover:bg-emerald-50 hover:text-[#134E35]"
+                  className="inline-flex min-h-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-emerald-50 hover:text-[#134E35]"
                 >
                   <Tag className="h-3.5 w-3.5" /> Label
                 </button>
                 <button
                   type="button"
                   onClick={() => setSingleShareDevice(liveDev)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-slate-700 hover:bg-emerald-50 hover:text-[#134E35]"
+                  className="inline-flex min-h-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-emerald-50 hover:text-[#134E35]"
                 >
                   <Share2 className="h-3.5 w-3.5" /> Share
                 </button>
@@ -1070,7 +1079,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                       setTracking('');
                       setTransferNotes('');
                     }}
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                    className="inline-flex min-h-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-100"
                   >
                     <ArrowRightLeft className="h-3.5 w-3.5" /> Transfer
                   </button>
@@ -1078,119 +1087,121 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                 <button
                   type="button"
                   onClick={() => setHistoryDev(liveDev)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                  className="inline-flex min-h-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-100"
                 >
                   <History className="h-3.5 w-3.5" /> History
                 </button>
               </div>
 
-              {/* Drawer Scrollable Body */}
-              <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4">
-                <section>
-                  <h4 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                    Identifiers
-                  </h4>
-                  <div className="rounded-xl border border-slate-200/80 px-3.5">
-                    {rowItem(
-                      'IMEI 1',
-                      fullImei1 ? (
-                        <span className="inline-flex items-center gap-1.5 font-mono">
-                          {isSeller ? maskImei(fullImei1) : fullImei1}
-                          {!isSeller && (
-                            <button
-                              type="button"
-                              onClick={() => handleCopyImei(`drawer-1-${liveDev.id}`, fullImei1)}
-                              title="Copy IMEI 1"
-                              className="text-slate-400 hover:text-[#134E35]"
-                            >
-                              {copiedId === `drawer-1-${liveDev.id}` ? (
-                                <Check className="h-3.5 w-3.5 text-[#134E35]" />
-                              ) : (
-                                <Copy className="h-3.5 w-3.5" />
-                              )}
-                            </button>
-                          )}
-                        </span>
-                      ) : (
-                        '—'
-                      )
-                    )}
-                    {fullImei2 &&
-                      rowItem(
-                        'IMEI 2',
-                        <span className="inline-flex items-center gap-1.5 font-mono">
-                          {isSeller ? maskImei(fullImei2) : fullImei2}
-                          {!isSeller && (
-                            <button
-                              type="button"
-                              onClick={() => handleCopyImei(`drawer-2-${liveDev.id}`, fullImei2)}
-                              title="Copy IMEI 2"
-                              className="text-slate-400 hover:text-[#134E35]"
-                            >
-                              {copiedId === `drawer-2-${liveDev.id}` ? (
-                                <Check className="h-3.5 w-3.5 text-[#134E35]" />
-                              ) : (
-                                <Copy className="h-3.5 w-3.5" />
-                              )}
-                            </button>
-                          )}
-                        </span>
+              {/* Scrollable Body (clean 2-column grid on desktop) */}
+              <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <section>
+                    <h4 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                      Identifiers
+                    </h4>
+                    <div className="rounded-xl border border-slate-200/80 px-3.5">
+                      {rowItem(
+                        'IMEI 1',
+                        fullImei1 ? (
+                          <span className="inline-flex items-center gap-1.5 font-mono">
+                            {isSeller ? maskImei(fullImei1) : fullImei1}
+                            {!isSeller && (
+                              <button
+                                type="button"
+                                onClick={() => handleCopyImei(`drawer-1-${liveDev.id}`, fullImei1)}
+                                title="Copy IMEI 1"
+                                className="min-h-0 rounded p-0.5 text-slate-400 transition hover:bg-slate-100 hover:text-[#134E35]"
+                              >
+                                {copiedId === `drawer-1-${liveDev.id}` ? (
+                                  <Check className="h-3.5 w-3.5 text-[#134E35]" />
+                                ) : (
+                                  <Copy className="h-3.5 w-3.5" />
+                                )}
+                              </button>
+                            )}
+                          </span>
+                        ) : (
+                          '—'
+                        )
                       )}
-                    {rowItem('Serial / Lot ID', liveDev.lotId || liveDev.sku || '—')}
-                    {rowItem('Location', resolveLocation(liveDev))}
-                    {rowItem('Source Type', liveDev.sourceType || '—')}
-                  </div>
-                </section>
+                      {fullImei2 &&
+                        rowItem(
+                          'IMEI 2',
+                          <span className="inline-flex items-center gap-1.5 font-mono">
+                            {isSeller ? maskImei(fullImei2) : fullImei2}
+                            {!isSeller && (
+                              <button
+                                type="button"
+                                onClick={() => handleCopyImei(`drawer-2-${liveDev.id}`, fullImei2)}
+                                title="Copy IMEI 2"
+                                className="min-h-0 rounded p-0.5 text-slate-400 transition hover:bg-slate-100 hover:text-[#134E35]"
+                              >
+                                {copiedId === `drawer-2-${liveDev.id}` ? (
+                                  <Check className="h-3.5 w-3.5 text-[#134E35]" />
+                                ) : (
+                                  <Copy className="h-3.5 w-3.5" />
+                                )}
+                              </button>
+                            )}
+                          </span>
+                        )}
+                      {rowItem('Serial / Lot ID', liveDev.lotId || liveDev.sku || '—')}
+                      {rowItem('Location', resolveLocation(liveDev))}
+                      {rowItem('Source Type', liveDev.sourceType || '—')}
+                    </div>
+                  </section>
 
-                <section>
-                  <h4 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                    Condition &amp; Specs
-                  </h4>
-                  <div className="rounded-xl border border-slate-200/80 px-3.5">
-                    {rowItem('Grade', liveDev.grade || '—')}
-                    {rowItem('Database Status', formatStockStatusLabel(liveDev.status, liveDev.readyToSell))}
-                    {rowItem('Battery Health', batteryVal != null && !Number.isNaN(batteryVal) ? `${batteryVal}%` : '—')}
-                    {rowItem('Company Warranty', liveDev.companyWarranty || liveDev.CompanyWarranty || '—')}
-                    {rowItem(
-                      'Accessories',
-                      [liveDev.hasBox ? 'Box' : '', liveDev.hasCharger ? 'Charger' : '', liveDev.hasBill ? 'Bill' : '']
-                        .filter(Boolean)
-                        .join(', ') || '—'
-                    )}
-                  </div>
-                </section>
+                  <section>
+                    <h4 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                      Condition &amp; Specs
+                    </h4>
+                    <div className="rounded-xl border border-slate-200/80 px-3.5">
+                      {rowItem('Grade', liveDev.grade || '—')}
+                      {rowItem('Database Status', formatStockStatusLabel(liveDev.status, liveDev.readyToSell))}
+                      {rowItem('Battery Health', batteryVal != null && !Number.isNaN(batteryVal) ? `${batteryVal}%` : '—')}
+                      {rowItem('Company Warranty', liveDev.companyWarranty || liveDev.CompanyWarranty || '—')}
+                      {rowItem(
+                        'Accessories',
+                        [liveDev.hasBox ? 'Box' : '', liveDev.hasCharger ? 'Charger' : '', liveDev.hasBill ? 'Bill' : '']
+                          .filter(Boolean)
+                          .join(', ') || '—'
+                      )}
+                    </div>
+                  </section>
 
-                <section>
-                  <h4 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                    Pricing &amp; Payment
-                  </h4>
-                  <div className="rounded-xl border border-slate-200/80 px-3.5">
-                    {!isSeller && rowItem('Buy Price', formatCurrency(liveDev.buyPrice || 0))}
-                    {!isSeller && rowItem('Repair Cost', formatCurrency(liveDev.repairCost || 0))}
-                    {rowItem('Sell Price', <span className="font-semibold text-[#134E35]">{formatCurrency(liveDev.targetSellPrice || 0)}</span>)}
-                    {rowItem('Wholesale Price', liveDev.wholesalePrice ? formatCurrency(liveDev.wholesalePrice) : '—')}
-                    {rowItem('Min Sell Price', liveDev.minSellingPrice ? formatCurrency(liveDev.minSellingPrice) : '—')}
-                    {liveDev.mrp ? rowItem('MRP', formatCurrency(liveDev.mrp)) : null}
-                    {rowItem('Payment Mode', liveDev.paymentMode || '—')}
-                    {rowItem('Payment Status', liveDev.paymentStatus || '—')}
-                  </div>
-                </section>
+                  <section>
+                    <h4 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                      Pricing &amp; Payment
+                    </h4>
+                    <div className="rounded-xl border border-slate-200/80 px-3.5">
+                      {!isSeller && rowItem('Buy Price', formatCurrency(liveDev.buyPrice || 0))}
+                      {!isSeller && rowItem('Repair Cost', formatCurrency(liveDev.repairCost || 0))}
+                      {rowItem('Sell Price', <span className="font-semibold text-[#134E35]">{formatCurrency(liveDev.targetSellPrice || 0)}</span>)}
+                      {rowItem('Wholesale Price', liveDev.wholesalePrice ? formatCurrency(liveDev.wholesalePrice) : '—')}
+                      {rowItem('Min Sell Price', liveDev.minSellingPrice ? formatCurrency(liveDev.minSellingPrice) : '—')}
+                      {liveDev.mrp ? rowItem('MRP', formatCurrency(liveDev.mrp)) : null}
+                      {rowItem('Payment Mode', liveDev.paymentMode || '—')}
+                      {rowItem('Payment Status', liveDev.paymentStatus || '—')}
+                    </div>
+                  </section>
 
-                <section>
-                  <h4 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                    Seller &amp; Intake
-                  </h4>
-                  <div className="rounded-xl border border-slate-200/80 px-3.5">
-                    {rowItem('Seller Name', liveDev.customerName || liveDev.SellerName || '—')}
-                    {rowItem('Phone Number', <span className="font-mono">{liveDev.customerPhone || liveDev.SellerPhone || '—'}</span>)}
-                    {liveDev.customerAddress ? rowItem('Address', liveDev.customerAddress) : null}
-                    {rowItem(
-                      'ID Proof',
-                      liveDev.kycDocNumber ? `${liveDev.kycDocType} · ${liveDev.kycDocNumber}` : liveDev.kycDocType || '—'
-                    )}
-                    {rowItem('Purchase Date', formatDate(liveDev.purchasedAt))}
-                  </div>
-                </section>
+                  <section>
+                    <h4 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                      Seller &amp; Intake
+                    </h4>
+                    <div className="rounded-xl border border-slate-200/80 px-3.5">
+                      {rowItem('Seller Name', liveDev.customerName || liveDev.SellerName || '—')}
+                      {rowItem('Phone Number', <span className="font-mono">{liveDev.customerPhone || liveDev.SellerPhone || '—'}</span>)}
+                      {liveDev.customerAddress ? rowItem('Address', liveDev.customerAddress) : null}
+                      {rowItem(
+                        'ID Proof',
+                        liveDev.kycDocNumber ? `${liveDev.kycDocType} · ${liveDev.kycDocNumber}` : liveDev.kycDocType || '—'
+                      )}
+                      {rowItem('Purchase Date', formatDate(liveDev.purchasedAt))}
+                    </div>
+                  </section>
+                </div>
 
                 {liveDev.status === DeviceStatus.SOLD && (
                   <section>
@@ -1225,7 +1236,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                     onOpenLightbox={setLightbox}
                   />
                   <PhotoGallerySection
-                    label="ID &amp; KYC Photos"
+                    label="ID & KYC Photos"
                     urls={liveDev.kycImageUrls}
                     emptyMessage="No KYC photos saved."
                     onOpenLightbox={setLightbox}
@@ -1240,7 +1251,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                   )}
                 </section>
               </div>
-            </aside>
+            </div>
           </div>
         );
       })()}
