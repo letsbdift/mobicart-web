@@ -170,7 +170,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
 
   // Three main tabs: Stock Overview, Branch Transfers, Label Studio
   const [mainTab, setMainTab] = useState<MainTab>(initialTab === 'labels' ? 'labels' : 'overview');
-  const [newTransferOpen, setNewTransferOpen] = useState(false);
+  const [focusSendTick, setFocusSendTick] = useState(0);
 
   // Real inventory records from Firestore (no dummy data, no duplicates)
   const allDbDevices = useMemo(
@@ -276,16 +276,18 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
     };
   }, [allDbDevices]);
 
-  // Pending incoming transfer batch count for the Branch Transfers tab badge
-  const pendingIncomingBatchCount = useMemo(() => {
+  // Pending incoming units count for the Branch Transfers tab badge (matches Receive Stock card badge)
+  const pendingIncomingUnitsCount = useMemo(() => {
     const devMap = new Map<string, PhoneDevice>();
     allDbDevices.forEach((d) => devMap.set(d.id, d));
     const batches = groupStockTransfersToBatches(stockTransfers, devMap, branchName);
-    return batches.filter(
-      (b) =>
-        b.status === 'in_transit' &&
-        (!selectedBranchId || selectedBranchId === 'ALL' || b.toBranchId === selectedBranchId)
-    ).length;
+    return batches
+      .filter(
+        (b) =>
+          b.status === 'in_transit' &&
+          (!selectedBranchId || selectedBranchId === 'ALL' || b.toBranchId === selectedBranchId)
+      )
+      .reduce((sum, b) => sum + b.pendingCount, 0);
   }, [stockTransfers, allDbDevices, branchName, selectedBranchId]);
 
   // Live counts scoped to selected location (status tabs vs overlapping channel filters)
@@ -907,9 +909,9 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
             }`}
           >
             <span>Branch Transfers</span>
-            {pendingIncomingBatchCount > 0 && (
+            {pendingIncomingUnitsCount > 0 && (
               <span className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-amber-100 px-1.5 text-[10px] font-bold text-amber-800 tabular-nums">
-                {pendingIncomingBatchCount}
+                {pendingIncomingUnitsCount}
               </span>
             )}
           </button>
@@ -924,16 +926,18 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
           </button>
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            setMainTab('transfers');
-            setNewTransferOpen(true);
-          }}
-          className="inline-flex min-h-0 items-center gap-1.5 rounded-xl bg-[#134E35] px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#0e3c29]"
-        >
-          <Plus className="h-3.5 w-3.5" /> New Transfer
-        </button>
+        {mainTab !== 'transfers' && (
+          <button
+            type="button"
+            onClick={() => {
+              setMainTab('transfers');
+              setFocusSendTick((t) => t + 1);
+            }}
+            className="inline-flex min-h-0 items-center gap-1.5 rounded-xl bg-[#134E35] px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#0e3c29]"
+          >
+            <Plus className="h-3.5 w-3.5" /> New Transfer
+          </button>
+        )}
       </div>
 
       {mainTab === 'transfers' ? (
@@ -944,8 +948,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
           selectedBranchId={selectedBranchId}
           isSeller={isSeller}
           branchName={branchName}
-          newTransferOpen={newTransferOpen}
-          onCloseNewTransfer={() => setNewTransferOpen(false)}
+          focusSendTick={focusSendTick}
           dispatchBatchTransfer={dispatchBatchTransfer}
           receiveBatchTransfer={receiveBatchTransfer}
           cancelBatchTransfer={cancelBatchTransfer}
