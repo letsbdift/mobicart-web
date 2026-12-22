@@ -85,6 +85,8 @@ interface ParsedBulkRow {
   mrp: number;
   wholesalePrice: number;
   branchId: string;
+  defaultLocationRaw: string;
+  locationError: string;
   batteryHealthPercent: number | null;
   companyWarranty: string;
   conditionChecklist: Record<string, boolean>;
@@ -652,17 +654,22 @@ export const BuyPhonePage: React.FC = () => {
           return out;
         };
 
-        const resolveBranchId = (locText: string): string => {
-          if (!locText) return bulkBranchId || defaultBranch;
-          const low = locText.toLowerCase();
-          const matched = activeBranches.find(
+        const resolveBranch = (locText: string): { id: string; label: string; error: string } => {
+          const clean = locText.trim();
+          if (!clean) {
+            return { id: '', label: '', error: 'Missing DefaultLocation' };
+          }
+          const low = clean.toLowerCase();
+          const exact = activeBranches.find(
             (b) =>
               b.id.toLowerCase() === low ||
               b.name.toLowerCase() === low ||
-              b.code.toLowerCase() === low ||
-              b.name.toLowerCase().includes(low)
+              b.code.toLowerCase() === low
           );
-          return matched?.id || bulkBranchId || defaultBranch;
+          if (exact) return { id: exact.id, label: exact.name, error: '' };
+          const partial = activeBranches.find((b) => b.name.toLowerCase().includes(low));
+          if (partial) return { id: partial.id, label: partial.name, error: '' };
+          return { id: '', label: clean, error: `Unknown branch "${clean}"` };
         };
 
         const parseBool = (val: string, fallback = false) => {
@@ -696,6 +703,9 @@ export const BuyPhonePage: React.FC = () => {
                 ? `Grade ${gradeRaw.toUpperCase()}`
                 : gradeRaw;
             const parsedStatus = parseStockStatusInput(m.status);
+            const resolvedLoc = resolveBranch(
+              m.defaultlocation || m.defaultlocatiom || m.purchaselocation || m.location || m.branch || ''
+            );
 
             return {
               imei: cleanImei,
@@ -714,9 +724,9 @@ export const BuyPhonePage: React.FC = () => {
               sellingPrice: Number(m.sellingprice || m.sellprice || m.targetsellprice || 0) || 0,
               mrp: Number(m.mrp || 0) || 0,
               wholesalePrice: Number(m.wholesaleprice || 0) || 0,
-              branchId: resolveBranchId(
-                m.defaultlocation || m.defaultlocatiom || m.purchaselocation || m.location || m.branch || ''
-              ),
+              branchId: resolvedLoc.id,
+              defaultLocationRaw: resolvedLoc.label,
+              locationError: resolvedLoc.error,
               batteryHealthPercent: parsedBat,
               companyWarranty: m.companywarranty || m.warranty || '',
               conditionChecklist: checksObj,
@@ -736,7 +746,17 @@ export const BuyPhonePage: React.FC = () => {
           return;
         }
         setBulkRows(mapped);
-        showToast(`Parsed ${mapped.length} row(s) from ${file.name}`);
+        const missingLocRows = mapped
+          .map((row, idx) => (row.branchId ? null : `Row ${idx + 1}`))
+          .filter(Boolean);
+        if (missingLocRows.length > 0) {
+          const validNames = activeBranches.map((b) => b.name).join(', ') || 'configured branches';
+          const msg = `DefaultLocation is missing or invalid in ${missingLocRows.join(', ')}. Select a valid branch (${validNames}) before saving.`;
+          setBulkError(msg);
+          showToast('Some rows are missing DefaultLocation');
+        } else {
+          showToast(`Parsed ${mapped.length} row(s) from ${file.name}`);
+        }
       } catch (err) {
         setBulkError((err as Error).message || 'Failed to parse CSV/Excel file.');
         setBulkRows([]);
@@ -745,14 +765,62 @@ export const BuyPhonePage: React.FC = () => {
     reader.readAsArrayBuffer(file);
   };
 
+  const handleBulkRowBranchChange = (index: number, branchId: string) => {
+    const matched = activeBranches.find((b) => b.id === branchId);
+    setBulkRows((prev) => {
+      const next = prev.map((row, i) =>
+        i === index
+          ? {
+              ...row,
+              branchId: matched ? matched.id : '',
+              defaultLocationRaw: matched ? matched.name : '',
+              locationError: matched ? '' : 'Missing DefaultLocation'
+            }
+          : row
+      );
+      const stillMissing = next.filter((r) => !r.branchId).length;
+      if (stillMissing === 0) setBulkError(null);
+      return next;
+    });
+  };
+
+  const applyDefaultBranchToMissingRows = () => {
+    const targetId = bulkBranchId || defaultBranch;
+    const matched = activeBranches.find((b) => b.id === targetId);
+    if (!matched) {
+      showToast('Select a valid Default Purchase Location first.');
+      return;
+    }
+    setBulkRows((prev) =>
+      prev.map((row) =>
+        row.branchId
+          ? row
+          : { ...row, branchId: matched.id, defaultLocationRaw: matched.name, locationError: '' }
+      )
+    );
+    setBulkError(null);
+    showToast(`Applied "${matched.name}" to all rows missing DefaultLocation.`);
+  };
+
   const handleSaveBulkImport = async () => {
     if (!bulkRows.length) return;
+    const missingRows = bulkRows
+      .map((row, idx) => (!row.branchId || row.locationError ? `Row ${idx + 1}` : null))
+      .filter(Boolean);
+    if (missingRows.length > 0) {
+      const validNames = activeBranches.map((b) => b.name).join(', ') || 'configured branches';
+      const msg = `Cannot save: DefaultLocation is required in ${missingRows.join(', ')}. Choose a valid branch (${validNames}).`;
+      setBulkError(msg);
+      showToast(msg);
+      return;
+    }
     setBulkError(null);
     setIsBulkSaving(true);
     try {
       const now = Date.now();
       const mappedDevices: Omit<PhoneDevice, 'id'>[] = bulkRows.map((r) => ({
-        branchId: r.branchId || bulkBranchId || defaultBranch,
+        branchId: r.branchId,
+        DefaultLocation: activeBranches.find((b) => b.id === r.branchId)?.name || r.defaultLocationRaw,
         imei: r.imei,
         imei2: r.imei2,
         brand: r.brand,
@@ -990,12 +1058,22 @@ export const BuyPhonePage: React.FC = () => {
                 <p className="text-xs font-extrabold text-emerald-800">
                   Parsed {bulkRows.length} row(s) — Ready to save into inventory
                 </p>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
+                  {bulkRows.some((r) => !r.branchId || r.locationError) && (
+                    <button
+                      type="button"
+                      onClick={applyDefaultBranchToMissingRows}
+                      className="rounded-xl border border-amber-400 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900 hover:bg-amber-100"
+                    >
+                      Fill Missing DefaultLocation ({activeBranches.find((b) => b.id === bulkBranchId)?.name || 'Selected'})
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
                       setBulkRows([]);
                       setBulkFileName('');
+                      setBulkError(null);
                     }}
                     className="rounded-xl border px-3 py-2 text-xs font-bold text-slate-700"
                   >
@@ -1003,9 +1081,9 @@ export const BuyPhonePage: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    disabled={isBulkSaving}
+                    disabled={isBulkSaving || bulkRows.some((r) => !r.branchId || Boolean(r.locationError))}
                     onClick={handleSaveBulkImport}
-                    className="flex items-center gap-1.5 rounded-xl bg-[#134E35] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#0e3c29] disabled:opacity-60"
+                    className="flex items-center gap-1.5 rounded-xl bg-[#134E35] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#0e3c29] disabled:opacity-50"
                   >
                     {isBulkSaving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                     {isBulkSaving ? 'Saving Imported Mobiles...' : `Save Imported Purchases (${bulkRows.length})`}
@@ -1029,7 +1107,32 @@ export const BuyPhonePage: React.FC = () => {
                       <tr key={`${r.imei}-${i}`} className="odd:bg-white even:bg-slate-50/70">
                         <td className="px-3 py-2 font-mono text-[11px]">{r.imei || <span className="text-rose-600">Missing</span>}</td>
                         <td className="px-3 py-2 font-mono text-[11px]">{r.imei2}</td>
-                        <td className="px-3 py-2 font-semibold">{activeBranches.find((b) => b.id === r.branchId)?.name || r.branchId}</td>
+                        <td className="px-3 py-2">
+                          {r.branchId && !r.locationError ? (
+                            <span className="font-semibold text-[#134E35]">
+                              {activeBranches.find((b) => b.id === r.branchId)?.name || r.defaultLocationRaw}
+                            </span>
+                          ) : (
+                            <div className="flex flex-col gap-1">
+                              <select
+                                aria-label={`Select DefaultLocation for row ${i + 1}`}
+                                value={r.branchId}
+                                onChange={(e) => handleBulkRowBranchChange(i, e.target.value)}
+                                className="rounded-lg border border-rose-400 bg-rose-50 px-2 py-1 text-[11px] font-bold text-rose-800"
+                              >
+                                <option value="">Select Location *</option>
+                                {activeBranches.map((b) => (
+                                  <option key={b.id} value={b.id}>
+                                    {b.name}
+                                  </option>
+                                ))}
+                              </select>
+                              <span className="text-[10px] font-bold text-rose-600">
+                                {r.locationError || 'Required'}
+                              </span>
+                            </div>
+                          )}
+                        </td>
                         <td className="px-3 py-2 font-semibold">{r.brand}</td>
                         <td className="px-3 py-2 font-bold">{r.model}</td>
                         <td className="px-3 py-2">{r.ram}</td>
