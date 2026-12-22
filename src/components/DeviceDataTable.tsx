@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight } from 'lucide-react';
 
 export interface TableColumn<T> {
   id: string;
@@ -32,7 +32,7 @@ export function DeviceDataTable<T>({
   onRowClick,
   defaultSortId,
   defaultSortDir = 'desc',
-  emptyMessage = 'No records matching filters.',
+  emptyMessage = 'No devices found.',
   defaultPageSize = 15
 }: DeviceDataTableProps<T>) {
   const [sortId, setSortId] = useState<string | undefined>(defaultSortId);
@@ -78,48 +78,47 @@ export function DeviceDataTable<T>({
 
   if (items.length === 0) {
     return (
-      <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm font-semibold text-slate-500 shadow-sm">
+      <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center text-sm font-medium text-slate-400">
         {emptyMessage}
       </div>
     );
   }
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-sm">
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[780px] border-separate border-spacing-0 text-left text-xs">
-          <thead className="bg-slate-900 text-white">
+    <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+      <div className="max-h-[68vh] overflow-auto">
+        <table className="w-full min-w-[820px] border-separate border-spacing-0 text-left text-[13px]">
+          <thead>
             <tr>
               {columns.map((col) => {
                 const active = sortId === col.id;
-                const isSticky = col.stickyLeftPx !== undefined;
+                const isStickyLeft = col.stickyLeftPx !== undefined;
                 const alignCls =
                   col.align === 'right' ? 'text-right' : col.align === 'center' ? 'text-center' : 'text-left';
-                const stickyStyle: React.CSSProperties = {
-                  ...(col.widthPx ? { width: col.widthPx, minWidth: col.widthPx, maxWidth: col.widthPx } : {}),
-                  ...(isSticky ? { position: 'sticky', left: col.stickyLeftPx, zIndex: 20 } : {})
+                const style: React.CSSProperties = {
+                  position: 'sticky',
+                  top: 0,
+                  zIndex: isStickyLeft ? 30 : 20,
+                  ...(isStickyLeft ? { left: col.stickyLeftPx } : {}),
+                  ...(col.widthPx ? { width: col.widthPx, minWidth: col.widthPx, maxWidth: col.widthPx } : {})
                 };
                 return (
                   <th
                     key={col.id}
-                    style={stickyStyle}
+                    style={style}
                     onClick={() => toggleSort(col)}
-                    className={`whitespace-nowrap border-b border-slate-800 bg-slate-900 px-3 py-2.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-100 ${alignCls} ${col.minWidthClass || ''} ${col.sortValue ? 'cursor-pointer select-none hover:bg-slate-800' : ''} ${col.stickyDivider ? 'border-r border-slate-700 shadow-[4px_0_8px_-4px_rgba(15,23,42,0.45)]' : ''}`}
+                    className={`whitespace-nowrap border-b border-slate-200 bg-slate-50/95 px-4 py-3 text-[11px] font-semibold uppercase tracking-wide text-slate-500 backdrop-blur-sm ${alignCls} ${col.minWidthClass || ''} ${col.sortValue ? 'cursor-pointer select-none hover:text-slate-900' : ''} ${col.stickyDivider ? 'border-r border-slate-200/70' : ''}`}
                   >
                     {col.headerRender ? (
                       col.headerRender()
                     ) : (
                       <span className={`inline-flex items-center gap-1 ${col.align === 'right' ? 'justify-end' : ''}`}>
                         {col.label}
-                        {col.sortValue && (
-                          active ? (
-                            sortDir === 'asc' ? (
-                              <ArrowUp className="h-3 w-3 text-emerald-400" />
-                            ) : (
-                              <ArrowDown className="h-3 w-3 text-emerald-400" />
-                            )
+                        {col.sortValue && active && (
+                          sortDir === 'asc' ? (
+                            <ArrowUp className="h-3 w-3 text-[#134E35]" />
                           ) : (
-                            <ArrowUpDown className="h-3 w-3 text-slate-500" />
+                            <ArrowDown className="h-3 w-3 text-[#134E35]" />
                           )
                         )}
                       </span>
@@ -130,52 +129,44 @@ export function DeviceDataTable<T>({
             </tr>
           </thead>
           <tbody>
-            {pageItems.map((row, rowIdx) => {
-              const isEven = rowIdx % 2 === 1;
-              const rowBg = isEven ? 'bg-slate-50' : 'bg-white';
-              return (
-                <tr
-                  key={rowKey(row)}
-                  onClick={onRowClick ? () => onRowClick(row) : undefined}
-                  className={`group ${rowBg} transition-colors ${onRowClick ? 'cursor-pointer hover:bg-emerald-50/70' : 'hover:bg-slate-100/70'}`}
-                >
-                  {columns.map((col) => {
-                    const isSticky = col.stickyLeftPx !== undefined;
-                    const alignCls =
-                      col.align === 'right' ? 'text-right' : col.align === 'center' ? 'text-center' : 'text-left';
-                    const stickyStyle: React.CSSProperties = {
-                      ...(col.widthPx ? { width: col.widthPx, minWidth: col.widthPx, maxWidth: col.widthPx } : {}),
-                      ...(isSticky ? { position: 'sticky', left: col.stickyLeftPx, zIndex: 10 } : {})
-                    };
-                    const stickyBg = isSticky
-                      ? `${rowBg} ${onRowClick ? 'group-hover:bg-emerald-50' : 'group-hover:bg-slate-100'}`
-                      : '';
-                    return (
-                      <td
-                        key={col.id}
-                        style={stickyStyle}
-                        className={`whitespace-nowrap border-b border-slate-100 px-3 py-2.5 font-medium text-slate-800 tabular-nums ${alignCls} ${stickyBg} ${col.stickyDivider ? 'border-r border-slate-200 shadow-[4px_0_8px_-4px_rgba(15,23,42,0.14)]' : ''}`}
-                      >
-                        {col.render(row)}
-                      </td>
-                    );
-                  })}
-                </tr>
-              );
-            })}
+            {pageItems.map((row) => (
+              <tr
+                key={rowKey(row)}
+                onClick={onRowClick ? () => onRowClick(row) : undefined}
+                className={`group bg-white transition-colors ${onRowClick ? 'cursor-pointer hover:bg-slate-50/90' : 'hover:bg-slate-50/60'}`}
+              >
+                {columns.map((col) => {
+                  const isStickyLeft = col.stickyLeftPx !== undefined;
+                  const alignCls =
+                    col.align === 'right' ? 'text-right' : col.align === 'center' ? 'text-center' : 'text-left';
+                  const style: React.CSSProperties = {
+                    ...(col.widthPx ? { width: col.widthPx, minWidth: col.widthPx, maxWidth: col.widthPx } : {}),
+                    ...(isStickyLeft ? { position: 'sticky', left: col.stickyLeftPx, zIndex: 10 } : {})
+                  };
+                  return (
+                    <td
+                      key={col.id}
+                      style={style}
+                      className={`whitespace-nowrap border-b border-slate-100 px-4 py-3 text-slate-800 tabular-nums ${alignCls} ${isStickyLeft ? 'bg-white group-hover:bg-slate-50' : ''} ${col.stickyDivider ? 'border-r border-slate-100' : ''}`}
+                    >
+                      {col.render(row)}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
           </tbody>
         </table>
       </div>
 
-      {/* Compact Pagination Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50/90 px-4 py-2 text-xs">
-        <span className="font-bold tabular-nums text-slate-700">
-          Showing <span className="text-slate-900">{startIdx + 1}–{endIdx}</span> of{' '}
-          <span className="text-slate-900">{totalCount}</span>
+      {/* Minimal Pagination Footer */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-white px-4 py-2.5 text-xs text-slate-500">
+        <span className="tabular-nums">
+          {startIdx + 1}–{endIdx} of <span className="font-semibold text-slate-800">{totalCount}</span>
         </span>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-3">
           <div className="flex items-center gap-1">
-            {[15, 30, 50, 100].map((sz) => (
+            {[15, 30, 50].map((sz) => (
               <button
                 key={sz}
                 type="button"
@@ -183,10 +174,8 @@ export function DeviceDataTable<T>({
                   setPageSize(sz);
                   setPage(0);
                 }}
-                className={`min-h-[28px] rounded-lg border px-2 py-0.5 text-[11px] font-bold transition ${
-                  pageSize === sz
-                    ? 'border-[#134E35] bg-[#134E35] text-white'
-                    : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-100'
+                className={`rounded-lg px-2 py-1 text-[11px] font-medium transition ${
+                  pageSize === sz ? 'bg-[#134E35] text-white' : 'text-slate-500 hover:bg-slate-100 hover:text-slate-800'
                 }`}
               >
                 {sz}
@@ -199,11 +188,11 @@ export function DeviceDataTable<T>({
               disabled={safePage === 0}
               aria-label="Previous page"
               onClick={() => setPage((p) => Math.max(0, p - 1))}
-              className="flex min-h-[28px] items-center rounded-lg border border-slate-300 bg-white px-1.5 py-0.5 text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+              className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-35"
             >
-              <ChevronLeft className="h-4 w-4" />
+              <ChevronLeft className="h-3.5 w-3.5" />
             </button>
-            <span className="px-2 text-[11px] font-bold tabular-nums text-slate-800">
+            <span className="px-2 text-[11px] font-medium tabular-nums text-slate-700">
               {safePage + 1} / {totalPages}
             </span>
             <button
@@ -211,9 +200,9 @@ export function DeviceDataTable<T>({
               disabled={safePage + 1 >= totalPages}
               aria-label="Next page"
               onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
-              className="flex min-h-[28px] items-center rounded-lg border border-slate-300 bg-white px-1.5 py-0.5 text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+              className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-35"
             >
-              <ChevronRight className="h-4 w-4" />
+              <ChevronRight className="h-3.5 w-3.5" />
             </button>
           </div>
         </div>
