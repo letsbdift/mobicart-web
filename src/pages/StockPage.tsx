@@ -176,7 +176,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
 
   // Three main tabs: Stock Overview, Branch Transfers, Label Studio
   const [mainTab, setMainTab] = useState<MainTab>(initialTab === 'labels' ? 'labels' : 'overview');
-  const [focusSendTick, setFocusSendTick] = useState(0);
+  const [focusSendTick] = useState(0);
 
   // Real inventory records from Firestore (no dummy data, no duplicates)
   const allDbDevices = useMemo(
@@ -890,36 +890,12 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
         />
       )}
 
-      {/* Minimal Header (hide Stock Overview export buttons on Label Studio) */}
+      {/* Minimal Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Stock &amp; Labels</h1>
-        {mainTab !== 'labels' && (
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() =>
-                exportStockStandardCsv(
-                  selectedDevices.length > 0 ? selectedDevices : filteredDevices,
-                  undefined,
-                  branchName
-                )
-              }
-              className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
-            >
-              <Download className="h-3.5 w-3.5" /> CSV
-            </button>
-            <button
-              type="button"
-              onClick={() => exportReadyStockXlsx(selectedDevices.length > 0 ? selectedDevices : filteredDevices)}
-              className="flex items-center gap-1.5 rounded-xl bg-[#134E35] px-3.5 py-2 text-xs font-medium text-white transition hover:bg-[#0e3c29]"
-            >
-              <FileSpreadsheet className="h-3.5 w-3.5" /> Excel
-            </button>
-          </div>
-        )}
       </div>
 
-      {/* Three Main Tabs + Primary + New Transfer Button */}
+      {/* Three Main Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-slate-200/80 bg-slate-100/80 p-1">
           <button
@@ -955,19 +931,6 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
             Label Studio
           </button>
         </div>
-
-        {mainTab === 'overview' && (
-          <button
-            type="button"
-            onClick={() => {
-              setMainTab('transfers');
-              setFocusSendTick((t) => t + 1);
-            }}
-            className="inline-flex min-h-0 items-center gap-1.5 rounded-xl bg-[#134E35] px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#0e3c29]"
-          >
-            <Plus className="h-3.5 w-3.5" /> New Transfer
-          </button>
-        )}
       </div>
 
       {mainTab === 'transfers' ? (
