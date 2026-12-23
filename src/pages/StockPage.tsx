@@ -3,6 +3,8 @@ import {
   AlertTriangle,
   ArrowRightLeft,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Download,
   Edit3,
@@ -249,6 +251,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
   const [showWarranty, setShowWarranty] = useState(false);
   const [imeiDisplayMode, setImeiDisplayMode] = useState<ImeiDisplayMode>('full');
   const [labelCopies, setLabelCopies] = useState(1);
+  const [labelPreviewIdx, setLabelPreviewIdx] = useState(0);
 
   useEffect(() => {
     try {
@@ -1500,8 +1503,15 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
             );
           };
 
+          const safePreviewIdx =
+            selectedLabelDevices.length > 0
+              ? Math.min(labelPreviewIdx, selectedLabelDevices.length - 1)
+              : 0;
+          const activePreviewDev =
+            selectedLabelDevices.length > 0 ? selectedLabelDevices[safePreviewIdx] : null;
+
           return (
-            <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+            <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
               {labelScannerOpen && (
                 <BarcodeScannerModal
                   title="Scan IMEI to Add to Label List"
@@ -1510,14 +1520,103 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                 />
               )}
 
-              {/* Controls & Device Picker */}
-              <div className="space-y-4 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm lg:col-span-1">
-                <h2 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
-                  <Tag className="h-4 w-4 text-[#134E35]" /> Label Designer
-                </h2>
+              {/* LEFT COLUMN: Top Live Sticker Preview (Single Sticker Only) + Bottom Label Designer */}
+              <div className="space-y-4 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm lg:col-span-5">
+                {/* 1. Top — Live Sticker Preview */}
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
+                      <Tag className="h-4 w-4 text-[#134E35]" /> Live Sticker Preview
+                    </h2>
+                    <div className="flex items-center gap-1.5">
+                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                        {sizeLabel}
+                      </span>
+                      {safeCopies > 1 && (
+                        <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-[#134E35] ring-1 ring-inset ring-emerald-200/80 tabular-nums">
+                          ×{safeCopies} copies
+                        </span>
+                      )}
+                    </div>
+                  </div>
 
-                {/* Sticker Size Selector */}
-                <div className="space-y-1.5">
+                  <div className="flex flex-col items-center justify-center gap-2.5 rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 px-4 py-5">
+                    {!activePreviewDev ? (
+                      <>
+                        <span className="rounded-full bg-white px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-500 ring-1 ring-slate-200">
+                          Sample Preview
+                        </span>
+                        {renderStickerCard(
+                          {
+                            key: 'sample-preview-sticker',
+                            brand: 'Apple',
+                            model: 'iPhone 15',
+                            ram: '8 GB',
+                            storage: '128 GB',
+                            color: 'Black',
+                            grade: 'Grade A',
+                            batteryHealthPercent: 94,
+                            companyWarranty: '6M Warranty',
+                            targetSellPrice: 48500,
+                            imei: '356789110001234'
+                          },
+                          true
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        {renderStickerCard({
+                          key: activePreviewDev.id,
+                          brand: activePreviewDev.brand || activePreviewDev.Brand,
+                          model: activePreviewDev.model || activePreviewDev.Model,
+                          ram: activePreviewDev.ram || activePreviewDev.RAM,
+                          storage: activePreviewDev.storage || activePreviewDev.Storage,
+                          color: activePreviewDev.color || activePreviewDev.Color,
+                          grade: activePreviewDev.grade || activePreviewDev.Grade,
+                          batteryHealthPercent: activePreviewDev.batteryHealthPercent,
+                          companyWarranty: activePreviewDev.companyWarranty || activePreviewDev.CompanyWarranty,
+                          targetSellPrice: activePreviewDev.targetSellPrice,
+                          imei: activePreviewDev.imei || activePreviewDev.IMEI1
+                        })}
+
+                        {selectedLabelDevices.length > 1 && (
+                          <div className="flex items-center gap-2 pt-1">
+                            <button
+                              type="button"
+                              aria-label="Previous sticker preview"
+                              onClick={() =>
+                                setLabelPreviewIdx((prev) =>
+                                  prev <= 0 ? selectedLabelDevices.length - 1 : prev - 1
+                                )
+                              }
+                              className="flex h-7 w-7 min-h-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 transition hover:bg-slate-100"
+                            >
+                              <ChevronLeft className="h-4 w-4" />
+                            </button>
+                            <span className="min-w-[44px] text-center text-[11px] font-bold text-slate-700 tabular-nums">
+                              {safePreviewIdx + 1} / {selectedLabelDevices.length}
+                            </span>
+                            <button
+                              type="button"
+                              aria-label="Next sticker preview"
+                              onClick={() =>
+                                setLabelPreviewIdx((prev) =>
+                                  prev >= selectedLabelDevices.length - 1 ? 0 : prev + 1
+                                )
+                              }
+                              className="flex h-7 w-7 min-h-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 transition hover:bg-slate-100"
+                            >
+                              <ChevronRight className="h-4 w-4" />
+                            </button>
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {/* 2. Bottom — Label Designer Controls */}
+                <div className="space-y-1.5 border-t border-slate-100 pt-3">
                   <p className="text-xs font-bold text-slate-700">Label Size</p>
                   <div className="grid grid-cols-2 gap-2">
                     {(
@@ -1694,95 +1793,13 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                   <Printer className="h-4 w-4" />
                   {printButtonText}
                 </button>
-
-                {/* Device Picker */}
-                <div className="space-y-2 border-t border-slate-100 pt-3">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-bold text-slate-700">Select Devices</span>
-                    <div className="flex gap-2 font-bold">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setLabelSelectedIds(Object.fromEntries(labelCandidateDevices.map((d) => [d.id, true])))
-                        }
-                        className="min-h-0 text-[#134E35] hover:underline"
-                      >
-                        All
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setLabelSelectedIds({})}
-                        className="min-h-0 text-slate-500 hover:underline"
-                      >
-                        Clear
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Search + Barcode Scan button */}
-                  <div className="flex items-stretch overflow-hidden rounded-xl border border-slate-200 bg-white focus-within:border-[#134E35] focus-within:ring-1 focus-within:ring-[#134E35]">
-                    <input
-                      value={labelSearch}
-                      onChange={(e) => setLabelSearch(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' && labelSearch.trim()) {
-                          e.preventDefault();
-                          handleLabelScan(labelSearch);
-                        }
-                      }}
-                      placeholder="Search model or IMEI..."
-                      className="min-w-0 flex-1 bg-transparent px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setLabelScannerOpen(true)}
-                      title="Scan IMEI barcode"
-                      aria-label="Scan IMEI barcode"
-                      className="flex min-h-0 shrink-0 items-center gap-1 border-l border-slate-200 px-2.5 text-xs font-semibold text-[#134E35] hover:bg-emerald-50"
-                    >
-                      <QrCode className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-
-                  <div className="max-h-72 space-y-1.5 overflow-y-auto pr-1">
-                    {labelCandidateDevices.map((d) => (
-                      <label
-                        key={d.id}
-                        className={`flex cursor-pointer items-center gap-2 rounded-xl border p-2 text-xs transition ${
-                          labelSelectedIds[d.id] ? 'border-[#134E35] bg-emerald-50/60' : 'border-slate-200 hover:bg-slate-50'
-                        }`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={Boolean(labelSelectedIds[d.id])}
-                          onChange={(e) => setLabelSelectedIds((prev) => ({ ...prev, [d.id]: e.target.checked }))}
-                          className="h-4 w-4 accent-[#134E35]"
-                        />
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate font-bold text-slate-900">
-                            {formatBrandModelLabel(d.brand || d.Brand, d.model || d.Model)}
-                          </p>
-                          <p className="font-mono text-[10px] text-slate-500">{d.imei || d.IMEI1}</p>
-                        </div>
-                        <span className="shrink-0 font-bold text-[#134E35]">{formatCurrency(d.targetSellPrice)}</span>
-                      </label>
-                    ))}
-                  </div>
-                </div>
               </div>
 
-              {/* Live Thermal Sticker Preview */}
-              <div className="space-y-4 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm lg:col-span-2">
+              {/* RIGHT COLUMN: Select Devices (Full Height) */}
+              <div className="flex flex-col space-y-3 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm lg:col-span-7">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                  <h2 className="text-sm font-extrabold text-slate-900">
-                    Live Sticker Preview ({labelSize === '38x25' ? '38 × 25 mm' : '50 × 25 mm'})
-                  </h2>
+                  <h2 className="text-sm font-extrabold text-slate-900">Select Devices</h2>
                   <div className="flex items-center gap-2">
-                    {safeCopies > 1 && (
-                      <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-[#134E35] ring-1 ring-inset ring-emerald-200/80 tabular-nums">
-                        ×{safeCopies} copies
-                      </span>
-                    )}
                     <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600 tabular-nums">
                       {selectedLabelDevices.length} selected
                     </span>
@@ -1797,50 +1814,130 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                   </div>
                 </div>
 
-                {selectedLabelDevices.length === 0 ? (
-                  <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 p-10">
-                    <span className="rounded-full bg-white px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-500 ring-1 ring-slate-200">
-                      Sample Preview
+                {/* Search + Barcode Scan button + All / Clear */}
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex min-w-0 flex-1 items-stretch overflow-hidden rounded-xl border border-slate-200 bg-white focus-within:border-[#134E35] focus-within:ring-1 focus-within:ring-[#134E35]">
+                    <span className="flex items-center pl-3 text-slate-400">
+                      <Search className="h-3.5 w-3.5" />
                     </span>
-                    {renderStickerCard(
-                      {
-                        key: 'sample-preview-sticker',
-                        brand: 'Apple',
-                        model: 'iPhone 15',
-                        ram: '8 GB',
-                        storage: '128 GB',
-                        color: 'Black',
-                        grade: 'Grade A',
-                        batteryHealthPercent: 94,
-                        companyWarranty: '6M Warranty',
-                        targetSellPrice: 48500,
-                        imei: '356789110001234'
-                      },
-                      true
+                    <input
+                      value={labelSearch}
+                      onChange={(e) => setLabelSearch(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && labelSearch.trim()) {
+                          e.preventDefault();
+                          handleLabelScan(labelSearch);
+                        }
+                      }}
+                      placeholder="Search model or scan IMEI..."
+                      className="min-w-0 flex-1 bg-transparent px-2.5 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none"
+                    />
+                    {labelSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setLabelSearch('')}
+                        aria-label="Clear device search"
+                        className="min-h-0 px-2 text-slate-400 hover:text-slate-700"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
                     )}
-                    <p className="max-w-sm text-center text-xs text-slate-500">
-                      Toggle options on the left to test your layout, then select or scan devices to print.
-                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setLabelScannerOpen(true)}
+                      title="Scan IMEI barcode"
+                      aria-label="Scan IMEI barcode"
+                      className="flex min-h-0 shrink-0 items-center gap-1 border-l border-slate-200 px-3 text-xs font-semibold text-[#134E35] hover:bg-emerald-50"
+                    >
+                      <QrCode className="h-3.5 w-3.5" />
+                      <span className="hidden sm:inline">Scan</span>
+                    </button>
                   </div>
-                ) : (
-                  <div className="flex flex-wrap gap-4">
-                    {selectedLabelDevices.map((d) =>
-                      renderStickerCard({
-                        key: d.id,
-                        brand: d.brand || d.Brand,
-                        model: d.model || d.Model,
-                        ram: d.ram || d.RAM,
-                        storage: d.storage || d.Storage,
-                        color: d.color || d.Color,
-                        grade: d.grade || d.Grade,
-                        batteryHealthPercent: d.batteryHealthPercent,
-                        companyWarranty: d.companyWarranty || d.CompanyWarranty,
-                        targetSellPrice: d.targetSellPrice,
-                        imei: d.imei || d.IMEI1
-                      })
-                    )}
+
+                  <div className="flex shrink-0 items-center gap-2 px-1 text-xs font-bold">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLabelSelectedIds(Object.fromEntries(labelCandidateDevices.map((d) => [d.id, true])));
+                        setLabelPreviewIdx(0);
+                      }}
+                      className="min-h-0 text-[#134E35] hover:underline"
+                    >
+                      All
+                    </button>
+                    <span className="text-slate-300">|</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLabelSelectedIds({});
+                        setLabelPreviewIdx(0);
+                      }}
+                      className="min-h-0 text-slate-500 hover:underline"
+                    >
+                      Clear
+                    </button>
                   </div>
-                )}
+                </div>
+
+                {/* Generous Vertical Scrollable Device List */}
+                <div className="max-h-[600px] min-h-[380px] space-y-1.5 overflow-y-auto pr-1">
+                  {labelCandidateDevices.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-10 text-center text-xs text-slate-500">
+                      No devices match your search.
+                    </div>
+                  ) : (
+                    labelCandidateDevices.map((d) => {
+                      const isChecked = Boolean(labelSelectedIds[d.id]);
+                      const fullImei = String(d.imei || d.IMEI1 || '');
+                      return (
+                        <label
+                          key={d.id}
+                          className={`flex cursor-pointer items-center gap-3 rounded-xl border px-3.5 py-2.5 text-xs transition ${
+                            isChecked
+                              ? 'border-[#134E35] bg-emerald-50/55'
+                              : 'border-slate-200/80 bg-white hover:bg-slate-50'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={(e) => {
+                              const checked = e.target.checked;
+                              setLabelSelectedIds((prev) => ({ ...prev, [d.id]: checked }));
+                              if (checked) {
+                                const nextIdx = selectedLabelDevices.length;
+                                if (selectedLabelDevices.length === 0) setLabelPreviewIdx(0);
+                                else setLabelPreviewIdx(nextIdx);
+                              }
+                            }}
+                            className="h-4 w-4 shrink-0 accent-[#134E35]"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate font-bold text-slate-900">
+                              {formatBrandModelLabel(d.brand || d.Brand, d.model || d.Model)}
+                            </p>
+                            <p className="truncate text-[11px] text-slate-500">
+                              {formatConfiguration(d.ram || d.RAM, d.storage || d.Storage, d.color || d.Color)}
+                            </p>
+                          </div>
+                          <div className="shrink-0 text-right">
+                            <p className="font-mono text-[11px] text-slate-500">
+                              {fullImei ? (
+                                <>
+                                  <span>{fullImei.slice(0, -5)}</span>
+                                  <span className="font-bold text-slate-900">{fullImei.slice(-5)}</span>
+                                </>
+                              ) : '—'}
+                            </p>
+                            <p className="text-xs font-bold text-[#134E35] tabular-nums">
+                              {formatCurrency(d.targetSellPrice)}
+                            </p>
+                          </div>
+                        </label>
+                      );
+                    })
+                  )}
+                </div>
               </div>
             </div>
           );
