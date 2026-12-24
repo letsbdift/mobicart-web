@@ -566,7 +566,7 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
   };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5">
+    <div className="page-section space-y-5">
       {scannerOpen && (
         <BarcodeScannerModal
           title="Scan IMEI for Cart"
@@ -738,11 +738,11 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
         </div>
       </div>
 
-      {/* 3-Step Grid */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-5">
-        {/* STEP 1: Add Mobiles To Cart (Left 3 cols) */}
-        <div className="space-y-4 lg:col-span-3">
-          <div className="space-y-4 rounded-2xl bg-white p-5 shadow-sm">
+      {/* 3-Step Split Workspace (62-65% Cart / 35-38% Checkout) */}
+      <div className="sell-workspace">
+        {/* STEP 1: Add Mobiles To Cart */}
+        <div className="min-w-0 space-y-4">
+          <div className="space-y-4 rounded-[20px] border border-[#E2E2E2] bg-white p-5 sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
                 <ShoppingCart className="h-4 w-4 text-[#171717]" /> 1. Add Mobiles To Cart ({cartDevices.length})
@@ -902,10 +902,10 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
           </div>
         </div>
 
-        {/* RIGHT SIDE (2 cols): Step 2 (Customer/Dealer Details) + Step 3 (Cart Summary & Checkout) */}
-        <div className="space-y-4 lg:col-span-2">
+        {/* RIGHT SIDE: Step 2 (Customer/Dealer Details) + Step 3 (Sticky Cart Summary & Checkout) */}
+        <div className="min-w-0 space-y-4 lg:sticky lg:top-[76px]">
           {/* STEP 2: Customer Details OR Dealer Details */}
-          <div className="space-y-3 rounded-2xl bg-white p-5 shadow-sm">
+          <div className="space-y-3 rounded-[20px] border border-[#E2E2E2] bg-white p-5">
             <h2 className="text-sm font-extrabold text-slate-900">
               {isBulkSale ? '2. Dealer Details' : '2. Customer Details'}
             </h2>
@@ -1003,7 +1003,7 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
           </div>
 
           {/* STEP 3: Cart Summary & Checkout */}
-          <div className="space-y-4 rounded-2xl bg-white p-5 shadow-sm">
+          <div className="space-y-4 rounded-[20px] border border-[#E2E2E2] bg-white p-5">
             <h2 className="text-sm font-extrabold text-slate-900">3. Cart Summary &amp; Checkout</h2>
 
             <div className="grid grid-cols-3 gap-2">

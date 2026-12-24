@@ -43,7 +43,7 @@ export const AdminGovernancePage: React.FC<{ section: 'points' | 'audit' | 'gove
     const myEntries = rewardLedger.filter((r) => r.staffId === currentUser?.id);
     const balance = myEntries.reduce((a, r) => a + r.points, 0);
     return (
-      <div className="mx-auto max-w-5xl space-y-5">
+      <div className="page-section space-y-5">
         <h1 className="flex items-center gap-2 text-xl font-extrabold text-slate-900">
           <Award className="h-5 w-5 text-[#171717]" /> Staff Profit-Linked Incentives
         </h1>
@@ -115,7 +115,7 @@ export const AdminGovernancePage: React.FC<{ section: 'points' | 'audit' | 'gove
       .filter((l) => severityFilter === 'All' || l.severity === severityFilter)
       .sort((a, b) => b.timestamp - a.timestamp);
     return (
-      <div className="mx-auto max-w-6xl space-y-5">
+      <div className="page-section space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h1 className="flex items-center gap-2 text-xl font-extrabold text-slate-900">
             <Activity className="h-5 w-5 text-[#171717]" /> Immutable Audit Trail ({logs.length})
@@ -162,7 +162,7 @@ export const AdminGovernancePage: React.FC<{ section: 'points' | 'audit' | 'gove
   const allRoles = roles.length ? roles : DEFAULT_ROLES;
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div className="page-section space-y-6">
       <h1 className="flex items-center gap-2 text-xl font-extrabold text-slate-900">
         <Shield className="h-5 w-5 text-[#171717]" /> User Management, RBAC &amp; Store Governance
       </h1>
@@ -173,7 +173,7 @@ export const AdminGovernancePage: React.FC<{ section: 'points' | 'audit' | 'gove
           <h2 className="text-[13px] font-semibold text-[#171717]">Staff Users &amp; Admin Approval Queue ({users.length})</h2>
         </div>
         <div className="overflow-x-auto">
-          <table className="mc-table min-w-[700px]">
+          <table className="mc-table min-w-[660px] lg:min-w-0">
             <thead>
               <tr>
                 <th>User</th>

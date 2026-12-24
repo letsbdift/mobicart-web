@@ -14,6 +14,8 @@ import {
   LogOut,
   Menu,
   Package,
+  PanelLeftClose,
+  PanelLeftOpen,
   RefreshCw,
   Shield,
   ShoppingBag,
@@ -92,6 +94,24 @@ export const Layout: React.FC<{
   } = useMobiCart();
 
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('mobicart_sidebar_collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const toggleSidebarCollapsed = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('mobicart_sidebar_collapsed', next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
   const [notifOpen, setNotifOpen] = useState(false);
   const [broadcastTitle, setBroadcastTitle] = useState('');
   const [broadcastBody, setBroadcastBody] = useState('');
@@ -134,29 +154,59 @@ export const Layout: React.FC<{
 
   const branchLocked = activeRole.branchRestriction !== 'ALL_BRANCHES' && currentUser?.branchId && currentUser.branchId !== 'ALL';
 
-  const SidebarContent = () => (
-    <div className="flex h-full flex-col justify-between bg-[#F7F7F7] p-4 border-r border-[#E6E6E6]">
-      <div>
-        <div className="mb-6 flex items-center gap-2.5 px-2">
-          <img src="./mobicart-logo.jpg" alt="MobiCart" className="h-9 w-9 rounded-xl object-cover grayscale-[20%]" />
-          <div className="min-w-0">
-            <p className="truncate text-sm font-extrabold tracking-tight text-[#171717]">{shopConfig.shopName || 'MobiCart'}</p>
-            <p className="truncate text-[11px] font-medium text-[#646464]">
-              {activeRole.name} {currentUser?.isCashHandler ? '• Cash Handler' : ''}
-            </p>
+  const SidebarContent = ({ collapsed = false }: { collapsed?: boolean }) => (
+    <div className={`flex h-full flex-col justify-between border-r border-[#E6E6E6] bg-[#F7F7F7] transition-all duration-200 ${collapsed ? 'px-2.5 py-4' : 'p-3.5'}`}>
+      <div className="min-w-0">
+        <div className={`mb-5 flex items-center ${collapsed ? 'justify-center' : 'justify-between gap-2 px-1.5'}`}>
+          <div className="flex min-w-0 items-center gap-2.5">
+            <img src="./mobicart-logo.jpg" alt="MobiCart" className="h-9 w-9 shrink-0 rounded-xl object-cover grayscale-[20%]" />
+            {!collapsed && (
+              <div className="min-w-0">
+                <p className="truncate text-sm font-extrabold tracking-tight text-[#171717]">{shopConfig.shopName || 'MobiCart'}</p>
+                <p className="truncate text-[11px] font-medium text-[#646464]">
+                  {activeRole.name} {currentUser?.isCashHandler ? '• Cash Handler' : ''}
+                </p>
+              </div>
+            )}
           </div>
+          {!collapsed && (
+            <button
+              type="button"
+              onClick={toggleSidebarCollapsed}
+              title="Collapse sidebar"
+              aria-label="Collapse sidebar"
+              className="hidden min-h-0 h-7 w-7 shrink-0 items-center justify-center rounded-full text-[#646464] hover:bg-[#E5E5E5] hover:text-[#171717] lg:inline-flex"
+            >
+              <PanelLeftClose className="h-4 w-4" />
+            </button>
+          )}
         </div>
+        {collapsed && (
+          <div className="mb-3 flex justify-center">
+            <button
+              type="button"
+              onClick={toggleSidebarCollapsed}
+              title="Expand sidebar"
+              aria-label="Expand sidebar"
+              className="hidden min-h-0 h-8 w-8 items-center justify-center rounded-full bg-[#EBEBEB] text-[#525252] hover:bg-[#DFDFDF] hover:text-[#171717] lg:inline-flex"
+            >
+              <PanelLeftOpen className="h-4 w-4" />
+            </button>
+          </div>
+        )}
         <nav className="space-y-1">
           {visibleNav.map((item) => {
             const active = activeRoute === item.id;
             return (
               <button
                 key={item.id}
+                title={collapsed ? item.label : undefined}
+                aria-label={item.label}
                 onClick={() => {
                   onNavigate(item.id);
                   setMobileOpen(false);
                 }}
-                className={`group flex min-h-0 w-full items-center gap-3 rounded-full px-2 py-1.5 text-left text-[13px] transition ${
+                className={`group relative flex min-h-0 w-full items-center ${collapsed ? 'justify-center px-0 py-1' : 'gap-2.5 px-1.5 py-1.5'} rounded-full text-left text-[13px] transition ${
                   active
                     ? 'font-bold text-[#171717]'
                     : 'font-medium text-[#525252] hover:bg-[#ECECEC] hover:text-[#171717]'
@@ -171,16 +221,19 @@ export const Layout: React.FC<{
                 >
                   {item.icon}
                 </span>
-                <span className="truncate">{item.label}</span>
-                {item.id === 'governance' && isAdmin && pendingUsers.length > 0 && (
+                {!collapsed && <span className="truncate">{item.label}</span>}
+                {!collapsed && item.id === 'governance' && isAdmin && pendingUsers.length > 0 && (
                   <span className="ml-auto rounded-full bg-[#ECE4CF] px-2 py-0.5 text-[10px] font-bold text-[#524014]">
                     {pendingUsers.length}
                   </span>
                 )}
-                {item.id === 'sell' && isAdmin && pendingOverrides.length > 0 && (
+                {!collapsed && item.id === 'sell' && isAdmin && pendingOverrides.length > 0 && (
                   <span className="ml-auto rounded-full bg-[#EBD9D9] px-2 py-0.5 text-[10px] font-bold text-[#6B2121]">
                     {pendingOverrides.length}
                   </span>
+                )}
+                {collapsed && ((item.id === 'governance' && isAdmin && pendingUsers.length > 0) || (item.id === 'sell' && isAdmin && pendingOverrides.length > 0)) && (
+                  <span className="absolute right-1.5 top-1 h-2 w-2 rounded-full bg-[#9B3131]" />
                 )}
               </button>
             );
@@ -188,40 +241,50 @@ export const Layout: React.FC<{
         </nav>
       </div>
       <div className="border-t border-[#E2E2E2] pt-3">
-        <div className="mb-2 px-2">
-          <p className="truncate text-xs font-bold text-[#171717]">{currentUser?.name}</p>
-          <p className="truncate text-[11px] text-[#646464]">{currentUser?.email}</p>
-        </div>
+        {!collapsed && (
+          <div className="mb-2 px-2">
+            <p className="truncate text-xs font-bold text-[#171717]">{currentUser?.name}</p>
+            <p className="truncate text-[11px] text-[#646464]">{currentUser?.email}</p>
+          </div>
+        )}
         <button
           onClick={() => logout()}
-          className="flex min-h-0 w-full items-center gap-2 rounded-full px-3 py-2 text-xs font-semibold text-[#9B3131] hover:bg-[#EBD9D9]/60"
+          title={collapsed ? 'Sign Out' : undefined}
+          aria-label="Sign Out"
+          className={`flex min-h-0 w-full items-center ${collapsed ? 'justify-center px-0' : 'gap-2 px-3'} rounded-full py-2 text-xs font-semibold text-[#9B3131] hover:bg-[#EBD9D9]/60`}
         >
-          <LogOut className="h-4 w-4" /> Sign Out
+          <LogOut className="h-4 w-4 shrink-0" /> {!collapsed && 'Sign Out'}
         </button>
       </div>
     </div>
   );
 
   return (
-    <div className="flex min-h-screen bg-[#F7F7F7] text-[#171717]">
-      {/* Desktop Sidebar */}
-      <aside className="no-print hidden w-64 shrink-0 lg:block">
-        <SidebarContent />
+    <div className="flex min-h-dvh w-full bg-[#F7F7F7] text-[#171717]">
+      {/* Desktop Sidebar (232px expanded / 72px collapsed) */}
+      <aside
+        className={`no-print hidden shrink-0 transition-[width] duration-200 lg:block ${
+          sidebarCollapsed ? 'w-[72px]' : 'w-[232px]'
+        }`}
+      >
+        <div className="sticky top-0 h-dvh overflow-y-auto overflow-x-hidden">
+          <SidebarContent collapsed={sidebarCollapsed} />
+        </div>
       </aside>
 
       {/* Mobile Drawer */}
       {mobileOpen && (
         <div className="no-print fixed inset-0 z-50 flex lg:hidden">
-          <div className="w-72 bg-[#F7F7F7] shadow-2xl">
-            <SidebarContent />
+          <div className="h-dvh w-72 overflow-y-auto bg-[#F7F7F7] shadow-2xl">
+            <SidebarContent collapsed={false} />
           </div>
           <div className="flex-1 bg-black/40" onClick={() => setMobileOpen(false)} />
         </div>
       )}
 
-      <div className="flex flex-1 flex-col min-w-0">
-        {/* Topbar */}
-        <header className="no-print sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-[#E6E6E6] bg-[#F7F7F7]/90 px-4 py-2.5 backdrop-blur">
+      <div className="main-workspace flex flex-col">
+        {/* Topbar (60px height) */}
+        <header className="no-print sticky top-0 z-30 flex h-[60px] shrink-0 items-center justify-between gap-3 border-b border-[#E6E6E6] bg-[#F7F7F7]/90 px-4 sm:px-6 lg:px-7 backdrop-blur">
           <div className="flex items-center gap-2.5">
             <button onClick={() => setMobileOpen(true)} className="min-h-0 rounded-full p-2 hover:bg-[#E5E5E5] lg:hidden">
               <Menu className="h-5 w-5 text-[#171717]" />
@@ -291,7 +354,7 @@ export const Layout: React.FC<{
           </div>
         </header>
 
-        <main className="flex-1 p-4 pb-24 md:p-6 lg:pb-6">{children}</main>
+        <main className="page-container flex-1 px-4 py-5 pb-24 sm:px-6 lg:px-7 lg:py-6 lg:pb-8 xl:px-8">{children}</main>
 
         {/* Mobile Sticky Bottom Navigation Bar (Retains Transaction History as top-level tab) */}
         <nav className="no-print fixed bottom-0 inset-x-0 z-30 flex items-center justify-around border-t border-[#E2E2E2] bg-[#F7F7F7]/95 py-1.5 backdrop-blur lg:hidden">

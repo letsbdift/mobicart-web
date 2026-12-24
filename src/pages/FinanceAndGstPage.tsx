@@ -64,7 +64,7 @@ export const FinanceAndGstPage: React.FC<{ section: 'cash_register' | 'dues' | '
     const liveDrawer = Math.max(0, openingFloat + cashSales - pettyExpenses - confirmedDeps);
 
     return (
-      <div className="mx-auto max-w-5xl space-y-5">
+      <div className="page-section space-y-5">
         <h1 className="flex items-center gap-2 text-xl font-extrabold text-slate-900">
           <Wallet className="h-5 w-5 text-[#171717]" /> Cash Register &amp; Custody (DEP-)
         </h1>
@@ -140,7 +140,7 @@ export const FinanceAndGstPage: React.FC<{ section: 'cash_register' | 'dues' | '
         .reduce((a, d) => a + d.amount, 0);
 
     return (
-      <div className="mx-auto max-w-5xl space-y-5">
+      <div className="page-section space-y-5">
         <h1 className="flex items-center gap-2 text-xl font-extrabold text-slate-900">
           <CreditCard className="h-5 w-5 text-[#171717]" /> Customer Receivables, Buyback Payables &amp; Dues
         </h1>
@@ -214,7 +214,7 @@ export const FinanceAndGstPage: React.FC<{ section: 'cash_register' | 'dues' | '
 
   if (section === 'kyc') {
     return (
-      <div className="mx-auto max-w-6xl space-y-5">
+      <div className="page-section space-y-5">
         <div className="flex items-center justify-between">
           <h1 className="flex items-center gap-2 text-xl font-extrabold text-slate-900">
             <FileCheck2 className="h-5 w-5 text-[#171717]" /> KYC Compliance Register ({devices.length})
@@ -225,7 +225,7 @@ export const FinanceAndGstPage: React.FC<{ section: 'cash_register' | 'dues' | '
         </div>
         <div className="mc-table-shell">
           <div className="overflow-x-auto">
-            <table className="mc-table min-w-[780px]">
+            <table className="mc-table min-w-[720px] xl:min-w-0">
               <thead>
                 <tr>
                   <th>Date</th>
@@ -325,7 +325,7 @@ export const FinanceAndGstPage: React.FC<{ section: 'cash_register' | 'dues' | '
 
   if (section === 'vendors_po') {
     return (
-      <div className="mx-auto max-w-6xl space-y-5">
+      <div className="page-section space-y-5">
         <h1 className="flex items-center gap-2 text-xl font-extrabold text-slate-900">
           <Truck className="h-5 w-5 text-[#171717]" /> Vendors, Dealers &amp; Purchase Orders (PO-)
         </h1>
@@ -427,7 +427,7 @@ export const FinanceAndGstPage: React.FC<{ section: 'cash_register' | 'dues' | '
   const isLocked = gstPeriodLocks.some((l) => l.period === gstPeriod);
 
   return (
-    <div className="mx-auto max-w-5xl space-y-5">
+    <div className="page-section space-y-5">
       <h1 className="flex items-center gap-2 text-xl font-extrabold text-slate-900">
         <FileSpreadsheet className="h-5 w-5 text-[#171717]" /> Indian GST Compliance (GSTR-1 / GSTR-3B / GSTR-2B)
       </h1>

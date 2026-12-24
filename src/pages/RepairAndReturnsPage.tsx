@@ -32,7 +32,7 @@ export const RepairAndReturnsPage: React.FC<{ initialTab?: 'repair' | 'returns' 
   const [lotUnits, setLotUnits] = useState('');
 
   return (
-    <div className="mx-auto max-w-7xl space-y-5">
+    <div className="page-section space-y-5">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Service Desk</h1>
         <p className="mt-0.5 text-xs text-slate-500">Inventory repair &amp; walk-in customer service.</p>

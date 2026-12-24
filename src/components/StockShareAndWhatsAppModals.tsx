@@ -545,7 +545,7 @@ export const BulkDealerShareModal: React.FC<{
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-      <div className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl space-y-4">
+      <div className="modal-lg max-h-[90dvh] overflow-y-auto rounded-[22px] bg-white p-5 shadow-2xl space-y-4">
         <div className="flex items-center justify-between border-b pb-2.5">
           <div>
             <h3 className="text-base font-extrabold text-slate-900">
@@ -597,7 +597,7 @@ export const BulkDealerShareModal: React.FC<{
         </div>
 
         <div className="mc-table-shell">
-          <div className="max-h-56 overflow-auto">
+          <div className="max-h-[45dvh] overflow-auto">
             <table className="mc-table mc-table--compact">
               <thead>
                 <tr>

@@ -217,7 +217,7 @@ export const BuybackAndDiagnosticsPage: React.FC<{
   };
 
   return (
-    <div className="mx-auto max-w-4xl space-y-5">
+    <div className="page-section space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="flex items-center gap-2 text-xl font-extrabold text-slate-900">
           {flowMode === 'new' ? (

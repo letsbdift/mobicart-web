@@ -582,8 +582,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
         id: 'select',
         label: '',
         align: 'center',
-        widthPx: 44,
-        stickyLeftPx: 0,
+        colWidth: '40px',
         headerRender: () => (
           <input
             type="checkbox"
@@ -618,6 +617,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
       {
         id: 'device',
         label: 'Device',
+        colWidth: '17%',
         sortValue: (d) => {
           const b = normalizeBrandCase(d.brand || d.Brand);
           const m = formatCleanModelName(b, d.model || d.Model);
@@ -638,6 +638,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
       {
         id: 'configuration',
         label: 'Configuration',
+        colWidth: '12%',
         sortValue: (d) => formatConfiguration(d.ram || d.RAM, d.storage || d.Storage, d.color || d.Color),
         render: (d) => (
           <span className="text-[13px] text-[#525252]">
@@ -648,6 +649,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
       {
         id: 'imei',
         label: 'IMEI',
+        colWidth: '13%',
         sortValue: (d) => d.imei || d.IMEI1 || '',
         render: (d) => {
           const fullImei = d.imei || d.IMEI1 || '';
@@ -684,6 +686,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
       {
         id: 'grade',
         label: 'Grade',
+        colWidth: '6%',
         sortValue: (d) => d.grade || d.Grade || '',
         render: (d) => <span className="text-[13px] font-medium text-[#3F3F3F]">{d.grade || d.Grade || '—'}</span>
       }
@@ -694,6 +697,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
         id: 'buyPrice',
         label: 'Total Cost',
         align: 'right',
+        colWidth: '9%',
         sortValue: (d) => (Number(d.buyPrice ?? d.BuyingPrice ?? 0) || 0) + (Number(d.repairCost ?? 0) || 0),
         render: (d) => {
           const buy = Number(d.buyPrice ?? d.BuyingPrice ?? 0) || 0;
@@ -736,6 +740,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
       id: 'sellPrice',
       label: 'Sell Price',
       align: 'right',
+      colWidth: '9%',
       sortValue: (d) => Number(d.targetSellPrice ?? d.SellingPrice ?? 0) || 0,
       render: (d) => {
         const v = Number(d.targetSellPrice ?? d.SellingPrice ?? 0) || 0;
@@ -761,6 +766,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
         id: 'pnl',
         label: 'P&L',
         align: 'right',
+        colWidth: '8%',
         sortValue: (d) => {
           const p = computeDevicePnl(d);
           return p.value === null ? Number.NEGATIVE_INFINITY : p.value;
@@ -792,6 +798,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
       {
         id: 'status',
         label: 'Status',
+        colWidth: '10%',
         sortValue: (d) => getDisplayStatus(d).label,
         render: (d) => {
           const st = getDisplayStatus(d);
@@ -818,6 +825,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
       {
         id: 'location',
         label: 'Location',
+        colWidth: '9%',
         sortValue: (d) => resolveLocation(d),
         render: (d) => <span className="text-[13px] text-[#525252]">{resolveLocation(d)}</span>
       },
@@ -825,6 +833,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
         id: 'actions',
         label: 'Actions',
         align: 'right',
+        colWidth: '164px',
         render: (dev) => (
           <div className="inline-flex items-center justify-end gap-0.5" onClick={(e) => e.stopPropagation()}>
             <button
@@ -896,7 +905,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
   const labelPreviewHeightPx = 138;
 
   return (
-    <div className="mx-auto max-w-7xl space-y-5">
+    <div className="page-section space-y-5">
       {scannerOpen && (
         <BarcodeScannerModal
           title="Scan IMEI 1 or IMEI 2"

@@ -1193,7 +1193,7 @@ export const BranchTransfersTab: React.FC<BranchTransfersTabProps> = ({
           </div>
         ) : historyOpen && (
           <div className="overflow-x-auto border-t border-[#D8D8D8]">
-            <table className="mc-table min-w-[720px]">
+            <table className="mc-table min-w-[700px] lg:min-w-0">
                 <thead>
                   <tr>
                     <th>Transfer ID</th>

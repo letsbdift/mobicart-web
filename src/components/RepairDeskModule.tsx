@@ -465,7 +465,7 @@ export const RepairDeskModule: React.FC = () => {
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="mc-table min-w-[820px]">
+                <table className="mc-table min-w-[780px] xl:min-w-0">
                   <thead>
                     <tr>
                       <th>Ticket ID</th>
@@ -584,7 +584,7 @@ export const RepairDeskModule: React.FC = () => {
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="mc-table min-w-[820px]">
+                <table className="mc-table min-w-[780px] xl:min-w-0">
                   <thead>
                     <tr>
                       <th>Ticket ID</th>

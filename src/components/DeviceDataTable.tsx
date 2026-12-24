@@ -30,6 +30,7 @@ export interface TableColumn<T> {
   render: (row: T) => React.ReactNode;
   minWidthClass?: string;
   widthPx?: number;
+  colWidth?: string;
   stickyLeftPx?: number;
   stickyDivider?: boolean;
   headerRender?: () => React.ReactNode;
@@ -46,6 +47,7 @@ interface DeviceDataTableProps<T> {
   defaultPageSize?: number;
   compact?: boolean;
   isRowSelected?: (row: T) => boolean;
+  tableMinWidthClass?: string;
 }
 
 export function DeviceDataTable<T>({
@@ -58,7 +60,8 @@ export function DeviceDataTable<T>({
   emptyMessage = 'No devices found.',
   defaultPageSize = 15,
   compact = false,
-  isRowSelected
+  isRowSelected,
+  tableMinWidthClass = 'min-w-[820px] xl:min-w-0'
 }: DeviceDataTableProps<T>) {
   const [sortId, setSortId] = useState<string | undefined>(defaultSortId);
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>(defaultSortDir);
@@ -112,27 +115,29 @@ export function DeviceDataTable<T>({
   return (
     <div className="mc-table-shell">
       <div className="mc-table-scroll">
-        <table className={`mc-table min-w-[920px] ${compact ? 'mc-table--compact' : ''}`}>
+        <table className={`mc-table w-full ${tableMinWidthClass} ${compact ? 'mc-table--compact' : ''}`}>
+          {columns.some((c) => c.colWidth) && (
+            <colgroup>
+              {columns.map((col) => (
+                <col key={col.id} style={col.colWidth ? { width: col.colWidth } : undefined} />
+              ))}
+            </colgroup>
+          )}
           <thead>
             <tr>
               {columns.map((col) => {
                 const active = sortId === col.id;
-                const isStickyLeft = col.stickyLeftPx !== undefined;
                 const alignCls =
                   col.align === 'right' ? 'text-right' : col.align === 'center' ? 'text-center' : 'text-left';
                 const style: React.CSSProperties = {
-                  position: 'sticky',
-                  top: 0,
-                  zIndex: isStickyLeft ? 30 : 20,
-                  ...(isStickyLeft ? { left: col.stickyLeftPx } : {}),
-                  ...(col.widthPx ? { width: col.widthPx, minWidth: col.widthPx, maxWidth: col.widthPx } : {})
+                  ...(col.widthPx ? { width: col.widthPx } : {})
                 };
                 return (
                   <th
                     key={col.id}
                     style={style}
                     onClick={() => toggleSort(col)}
-                    className={`${alignCls} ${col.minWidthClass || ''} ${col.sortValue ? 'cursor-pointer select-none hover:text-[#171717]' : ''} ${col.stickyDivider ? 'border-r border-[#D8D8D8]' : ''}`}
+                    className={`${alignCls} ${col.minWidthClass || ''} ${col.sortValue ? 'cursor-pointer select-none hover:text-[#171717]' : ''}`}
                   >
                     {col.headerRender ? (
                       col.headerRender()
@@ -167,23 +172,16 @@ export function DeviceDataTable<T>({
                   className={`group ${selected ? 'mc-row-selected' : ''} ${onRowClick ? 'cursor-pointer' : ''}`}
                 >
                   {columns.map((col) => {
-                    const isStickyLeft = col.stickyLeftPx !== undefined;
                     const alignCls =
                       col.align === 'right' ? 'text-right' : col.align === 'center' ? 'text-center' : 'text-left';
-                    const stickyBg = isStickyLeft
-                      ? selected
-                        ? 'bg-[#DEDEDE] group-hover:bg-[#D8D8D8]'
-                        : 'bg-[#EBEBEB] group-hover:bg-[#E2E2E2]'
-                      : '';
                     const style: React.CSSProperties = {
-                      ...(col.widthPx ? { width: col.widthPx, minWidth: col.widthPx, maxWidth: col.widthPx } : {}),
-                      ...(isStickyLeft ? { position: 'sticky', left: col.stickyLeftPx, zIndex: 10 } : {})
+                      ...(col.widthPx ? { width: col.widthPx } : {})
                     };
                     return (
                       <td
                         key={col.id}
                         style={style}
-                        className={`whitespace-nowrap mc-num ${alignCls} ${stickyBg} ${col.stickyDivider ? 'border-r border-[#D8D8D8]' : ''}`}
+                        className={`mc-num ${alignCls}`}
                       >
                         {col.render(row)}
                       </td>

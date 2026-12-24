@@ -945,7 +945,7 @@ export const BuyPhonePage: React.FC = () => {
   const activeSlotMeta = activePhotoSlot ? ALL_PHOTO_SLOTS.find((s) => s.key === activePhotoSlot) : null;
 
   return (
-    <div className="mx-auto max-w-4xl space-y-5">
+    <div className="page-section space-y-5">
       {scannerTarget && (
         <BarcodeScannerModal
           title={scannerTarget === 'imei2' ? 'Scan IMEI 2 Barcode' : 'Scan IMEI 1 Barcode'}
@@ -1094,7 +1094,7 @@ export const BuyPhonePage: React.FC = () => {
               </div>
 
               <div className="mc-table-shell">
-                <div className="max-h-72 overflow-auto">
+                <div className="overflow-x-auto">
                   <table className="mc-table mc-table--compact whitespace-nowrap">
                     <thead>
                       <tr>
@@ -1165,12 +1165,12 @@ export const BuyPhonePage: React.FC = () => {
           )}
         </div>
       ) : (
-        <div className="space-y-4">
+        <div className="buy-mobile-layout">
           {/* 1. IMEI Scan, Location & Specifications */}
-          <div className="space-y-3 rounded-2xl bg-white p-5 shadow-sm">
-            <h2 className="text-sm font-extrabold text-slate-900">1. IMEI Scan, Purchase Location &amp; Specifications</h2>
+          <div className="space-y-4 rounded-[20px] border border-[#E2E2E2] bg-white p-5 sm:p-6">
+            <h2 className="text-sm font-extrabold text-[#171717]">1. IMEI Scan, Purchase Location &amp; Specifications</h2>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="purchase-fields-grid">
               <div
                 className={`flex items-stretch overflow-hidden rounded-xl border bg-white focus-within:ring-1 ${
                   imeiLookup.state === 'invalid'
@@ -1321,8 +1321,8 @@ export const BuyPhonePage: React.FC = () => {
               </p>
             )}
 
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-              <select value={brand} onChange={(e) => setBrand(e.target.value)} className="rounded-xl border px-3 py-2 text-sm">
+            <div className="purchase-fields-grid">
+              <select value={brand} onChange={(e) => setBrand(e.target.value)} className="h-11 rounded-xl border px-3 text-sm">
                 {brand && !BRANDS.includes(brand) && <option value={brand}>{brand}</option>}
                 {BRANDS.map((b) => <option key={b}>{b}</option>)}
               </select>
@@ -1353,7 +1353,7 @@ export const BuyPhonePage: React.FC = () => {
             </div>
 
             {/* Buying, Selling & Wholesale Price Inputs */}
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="purchase-fields-grid">
               <div>
                 <label className="mb-1 block text-xs font-bold text-slate-700">Buying Price (₹) *</label>
                 <input
@@ -1414,7 +1414,7 @@ export const BuyPhonePage: React.FC = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2 text-xs font-semibold sm:grid-cols-3">
+              <div className="grid grid-cols-2 gap-2.5 text-xs font-semibold sm:grid-cols-3 xl:grid-cols-4">
                 {CONDITION_CHECK_ITEMS.map((item) => (
                   <label
                     key={item}
@@ -1474,17 +1474,17 @@ export const BuyPhonePage: React.FC = () => {
           </div>
 
           {/* 2. Photos */}
-          <div className="space-y-3 rounded-2xl bg-white p-5 shadow-sm">
-            <h2 className="text-sm font-extrabold text-slate-900">2. Photos</h2>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="space-y-3 rounded-[20px] border border-[#E2E2E2] bg-white p-5 sm:p-6">
+            <h2 className="text-sm font-extrabold text-[#171717]">2. Photos</h2>
+            <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
               {DEVICE_PHOTO_SLOTS.map(renderPhotoSlotCard)}
             </div>
           </div>
 
           {/* 3. Seller KYC & Reminders */}
-          <div className="space-y-3 rounded-2xl bg-white p-5 shadow-sm">
-            <h2 className="text-sm font-extrabold text-slate-900">3. Seller KYC &amp; Reminders</h2>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="space-y-4 rounded-[20px] border border-[#E2E2E2] bg-white p-5 sm:p-6">
+            <h2 className="text-sm font-extrabold text-[#171717]">3. Seller KYC &amp; Reminders</h2>
+            <div className="purchase-fields-grid">
               <input value={customerName} onChange={(e) => setCustomerName(e.target.value)} placeholder="Seller Full Name *" className="rounded-xl border px-3 py-2 text-sm" />
               <input value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} placeholder="Contact Number *" className="rounded-xl border px-3 py-2 text-sm" />
               <input value={customerAddress} onChange={(e) => setCustomerAddress(e.target.value)} placeholder="Address" className="rounded-xl border px-3 py-2 text-sm" />

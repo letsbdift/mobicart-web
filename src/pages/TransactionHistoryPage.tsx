@@ -82,7 +82,7 @@ export const TransactionHistoryPage: React.FC = () => {
   }, [transactions, typeFilter, dateFilter, search]);
 
   return (
-    <div className="mx-auto max-w-5xl space-y-5">
+    <div className="page-section space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="flex items-center gap-2 text-xl font-extrabold text-slate-900">
           <Receipt className="h-5 w-5 text-[#171717]" /> Transaction History ({filtered.length})

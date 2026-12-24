@@ -107,7 +107,7 @@ export const DashboardPage: React.FC<{
   const maxBar = Math.max(1, ...weeklyBars.map((b) => Math.max(b.curr, b.prev)));
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5">
+    <div className="page-section space-y-6">
       {/* Minimal ServiceBay-style Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 px-1">
         <div>
@@ -163,95 +163,94 @@ export const DashboardPage: React.FC<{
           </div>
         </div>
 
+        <div className="dashboard-kpi-grid">
+          <button
+            type="button"
+            onClick={() => onNavigate('sold')}
+            className="flex min-h-0 flex-col justify-between rounded-[20px] border border-[#E2E2E2] bg-[#EFEFEF] p-5 text-left transition hover:bg-[#E7E7E7]"
+          >
+            <div className="flex items-center gap-2 text-xs font-semibold text-[#333333]">
+              <ShoppingBag className="h-4 w-4 text-[#171717]" />
+              <span className="truncate">Total Sales</span>
+            </div>
+            <p className="metric-value mt-3 truncate text-[#171717]">
+              {isSeller ? `${soldUnits} Sold` : formatCurrency(totalSales)}
+            </p>
+            <div className="mt-3 flex items-center justify-between gap-2 text-[11px]">
+              <span className="text-[#646464]">Completed revenue</span>
+              <span className="rounded-full bg-[#CDE8CF] px-2.5 py-0.5 font-semibold text-[#234E29] mc-num">
+                {soldUnits} sold
+              </span>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('buy')}
+            className="flex min-h-0 flex-col justify-between rounded-[20px] border border-[#E2E2E2] bg-[#EFEFEF] p-5 text-left transition hover:bg-[#E7E7E7]"
+          >
+            <div className="flex items-center gap-2 text-xs font-semibold text-[#333333]">
+              <Package className="h-4 w-4 text-[#171717]" />
+              <span className="truncate">Total Buy</span>
+            </div>
+            <p className="metric-value mt-3 truncate text-[#171717]">
+              {isAdmin ? formatCurrency(totalBuy) : `${buyUnits} Bought`}
+            </p>
+            <div className="mt-3 flex items-center justify-between gap-2 text-[11px]">
+              <span className="text-[#646464]">Purchases</span>
+              <span className="rounded-full bg-[#D4D4D4] px-2.5 py-0.5 font-semibold text-[#333333] mc-num">
+                {buyUnits} unit{buyUnits === 1 ? '' : 's'}
+              </span>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('stock', { stockTab: 'floor' })}
+            className="flex min-h-0 flex-col justify-between rounded-[20px] border border-[#E2E2E2] bg-[#EFEFEF] p-5 text-left transition hover:bg-[#E7E7E7]"
+          >
+            <div className="flex items-center gap-2 text-xs font-semibold text-[#333333]">
+              <Wrench className="h-4 w-4 text-[#171717]" />
+              <span className="truncate">Pipeline Value</span>
+            </div>
+            <p className="metric-value mt-3 truncate text-[#171717]">
+              {isAdmin ? formatCurrency(pipelineRepairValue) : `${repairPipelineDevices.length} Units`}
+            </p>
+            <div className="mt-3 flex items-center justify-between gap-2 text-[11px]">
+              <span className="text-[#646464]">Under repair</span>
+              <span className="rounded-full bg-[#D4D4D4] px-2.5 py-0.5 font-semibold text-[#333333] mc-num">
+                {repairPipelineDevices.length} unit{repairPipelineDevices.length === 1 ? '' : 's'}
+              </span>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('dues')}
+            className="flex min-h-0 flex-col justify-between rounded-[20px] border border-[#E2E2E2] bg-[#EFEFEF] p-5 text-left transition hover:bg-[#E7E7E7]"
+          >
+            <div className="flex items-center gap-2 text-xs font-semibold text-[#333333]">
+              <ArrowDownLeft className="h-4 w-4 text-[#171717]" />
+              <span className="truncate">Cash Receivable</span>
+            </div>
+            <p className={`metric-value mt-3 truncate ${cashReceivable > 0 ? 'mc-loss' : 'text-[#171717]'}`}>
+              {formatCurrency(cashReceivable)}
+            </p>
+            <div className="mt-3 flex items-center justify-between gap-2 text-[11px]">
+              <span className="text-[#646464]">Pending dues</span>
+              <span className={`rounded-full px-2.5 py-0.5 font-semibold ${cashReceivable > 0 ? 'bg-[#EBD9D9] text-[#6B2121]' : 'bg-[#CDE8CF] text-[#234E29]'}`}>
+                {cashReceivable > 0 ? 'Due' : 'Clear'}
+              </span>
+            </div>
+          </button>
+        </div>
+
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-          {/* 4 KPI Cards (2×2 grid matching ServiceBay) */}
-          <div className="grid grid-cols-2 gap-3.5 lg:col-span-7">
-            <button
-              type="button"
-              onClick={() => onNavigate('sold')}
-              className="flex min-h-0 flex-col justify-between rounded-[22px] border border-[#E2E2E2] bg-[#EFEFEF] p-4.5 p-5 text-left transition hover:bg-[#E7E7E7]"
-            >
-              <div className="flex items-center gap-2 text-xs font-semibold text-[#333333]">
-                <ShoppingBag className="h-4 w-4 text-[#171717]" />
-                <span className="truncate">Total Sales</span>
-              </div>
-              <p className="mt-3 truncate text-[22px] sm:text-[26px] leading-[1.15] font-bold mc-num text-[#171717]">
-                {isSeller ? `${soldUnits} Sold` : formatCurrency(totalSales)}
-              </p>
-              <div className="mt-3 flex items-center justify-between gap-2 text-[11px]">
-                <span className="text-[#646464]">Completed revenue</span>
-                <span className="rounded-full bg-[#CDE8CF] px-2 py-0.5 font-semibold text-[#234E29] mc-num">
-                  {soldUnits} sold
-                </span>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onNavigate('buy')}
-              className="flex min-h-0 flex-col justify-between rounded-[22px] border border-[#E2E2E2] bg-[#EFEFEF] p-5 text-left transition hover:bg-[#E7E7E7]"
-            >
-              <div className="flex items-center gap-2 text-xs font-semibold text-[#333333]">
-                <Package className="h-4 w-4 text-[#171717]" />
-                <span className="truncate">Total Buy</span>
-              </div>
-              <p className="mt-3 truncate text-[22px] sm:text-[26px] leading-[1.15] font-bold mc-num text-[#171717]">
-                {isAdmin ? formatCurrency(totalBuy) : `${buyUnits} Bought`}
-              </p>
-              <div className="mt-3 flex items-center justify-between gap-2 text-[11px]">
-                <span className="text-[#646464]">Purchases</span>
-                <span className="rounded-full bg-[#D4D4D4] px-2 py-0.5 font-semibold text-[#333333] mc-num">
-                  {buyUnits} unit{buyUnits === 1 ? '' : 's'}
-                </span>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onNavigate('stock', { stockTab: 'floor' })}
-              className="flex min-h-0 flex-col justify-between rounded-[22px] border border-[#E2E2E2] bg-[#EFEFEF] p-5 text-left transition hover:bg-[#E7E7E7]"
-            >
-              <div className="flex items-center gap-2 text-xs font-semibold text-[#333333]">
-                <Wrench className="h-4 w-4 text-[#171717]" />
-                <span className="truncate">Pipeline Value</span>
-              </div>
-              <p className="mt-3 truncate text-[22px] sm:text-[26px] leading-[1.15] font-bold mc-num text-[#171717]">
-                {isAdmin ? formatCurrency(pipelineRepairValue) : `${repairPipelineDevices.length} Units`}
-              </p>
-              <div className="mt-3 flex items-center justify-between gap-2 text-[11px]">
-                <span className="text-[#646464]">Under repair</span>
-                <span className="rounded-full bg-[#D4D4D4] px-2 py-0.5 font-semibold text-[#333333] mc-num">
-                  {repairPipelineDevices.length} unit{repairPipelineDevices.length === 1 ? '' : 's'}
-                </span>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onNavigate('dues')}
-              className="flex min-h-0 flex-col justify-between rounded-[22px] border border-[#E2E2E2] bg-[#EFEFEF] p-5 text-left transition hover:bg-[#E7E7E7]"
-            >
-              <div className="flex items-center gap-2 text-xs font-semibold text-[#333333]">
-                <ArrowDownLeft className="h-4 w-4 text-[#171717]" />
-                <span className="truncate">Cash Receivable</span>
-              </div>
-              <p className={`mt-3 truncate text-[22px] sm:text-[26px] leading-[1.15] font-bold mc-num ${cashReceivable > 0 ? 'mc-loss' : 'text-[#171717]'}`}>
-                {formatCurrency(cashReceivable)}
-              </p>
-              <div className="mt-3 flex items-center justify-between gap-2 text-[11px]">
-                <span className="text-[#646464]">Pending dues</span>
-                <span className={`rounded-full px-2 py-0.5 font-semibold ${cashReceivable > 0 ? 'bg-[#EBD9D9] text-[#6B2121]' : 'bg-[#CDE8CF] text-[#234E29]'}`}>
-                  {cashReceivable > 0 ? 'Due' : 'Clear'}
-                </span>
-              </div>
-            </button>
-          </div>
-
           {/* Status Overview Donut Chart (ServiceBay signature monochrome ring) */}
-          <div className="flex flex-col justify-between rounded-[22px] border border-[#E2E2E2] bg-[#EFEFEF] p-5 lg:col-span-5">
+          <div className="flex flex-col justify-between rounded-[20px] border border-[#E2E2E2] bg-[#EFEFEF] p-5 lg:col-span-5">
             <h2 className="text-sm font-bold text-[#171717]">Status Overview</h2>
-            <div className="my-3 flex flex-wrap items-center justify-around gap-4">
-              <svg width="136" height="136" viewBox="0 0 136 136" className="-rotate-90 shrink-0" aria-label="Stock status breakdown">
+            <div className="my-4 flex flex-wrap items-center justify-around gap-6">
+              <svg width="156" height="156" viewBox="0 0 136 136" className="-rotate-90 shrink-0" aria-label="Stock status breakdown">
                 <circle cx="68" cy="68" r={donutRadius} fill="none" stroke="#DCDCDC" strokeWidth="22" />
                 <circle
                   cx="68"
@@ -284,64 +283,64 @@ export const DashboardPage: React.FC<{
                   strokeDashoffset={-(soldDash + repairDash)}
                 />
               </svg>
-              <div className="space-y-2.5 text-xs">
-                <div className="flex items-center justify-between gap-6">
+              <div className="space-y-3 text-xs">
+                <div className="flex items-center justify-between gap-8">
                   <span className="flex items-center gap-2 font-medium text-[#333333]">
                     <span className="h-2.5 w-2.5 rounded-full bg-[#1E1E1E]" /> Ready to Sell
                   </span>
-                  <span className="font-bold text-[#171717] mc-num">{readyCount}</span>
+                  <span className="text-sm font-bold text-[#171717] mc-num">{readyCount}</span>
                 </div>
-                <div className="flex items-center justify-between gap-6">
+                <div className="flex items-center justify-between gap-8">
                   <span className="flex items-center gap-2 font-medium text-[#333333]">
                     <span className="h-2.5 w-2.5 rounded-full bg-[#8A8A8A]" /> In Repair
                   </span>
-                  <span className="font-bold text-[#171717] mc-num">{repairCount}</span>
+                  <span className="text-sm font-bold text-[#171717] mc-num">{repairCount}</span>
                 </div>
-                <div className="flex items-center justify-between gap-6">
+                <div className="flex items-center justify-between gap-8">
                   <span className="flex items-center gap-2 font-medium text-[#333333]">
                     <span className="h-2.5 w-2.5 rounded-full bg-[#C4C4C4]" /> Sold
                   </span>
-                  <span className="font-bold text-[#171717] mc-num">{soldAllCount}</span>
+                  <span className="text-sm font-bold text-[#171717] mc-num">{soldAllCount}</span>
                 </div>
               </div>
             </div>
             <p className="text-[11px] text-[#646464]">{activeStock.length} active device(s) in current branch view</p>
           </div>
-        </div>
 
-        {/* Monochrome Weekly Sales Comparison Chart */}
-        <div className="rounded-[22px] border border-[#E2E2E2] bg-[#EFEFEF] p-5">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-bold text-[#171717]">
-              {isSeller ? 'Weekly Units Sold' : 'Weekly Sales'}
-            </h2>
-            <div className="flex items-center gap-4 text-[11px] font-medium text-[#525252]">
-              <span className="flex items-center gap-1.5">
-                <span className="h-2.5 w-2.5 rounded-full bg-[#222222]" /> This Week
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span className="h-2.5 w-2.5 rounded-full bg-[#B5B5B5]" /> Last Week
-              </span>
-            </div>
-          </div>
-          <div className="grid grid-cols-7 gap-2 border-b border-dashed border-[#CCCCCC] pb-2 pt-2">
-            {weeklyBars.map((bar) => (
-              <div key={bar.label} className="flex flex-col items-center gap-2">
-                <div className="flex h-28 items-end gap-1.5">
-                  <div
-                    title={`This week (${bar.label}): ${isSeller ? bar.curr : formatCurrency(bar.curr)}`}
-                    style={{ height: `${Math.max(4, Math.round((bar.curr / maxBar) * 100))}%` }}
-                    className="w-3 rounded-t-full bg-[#222222] transition-all"
-                  />
-                  <div
-                    title={`Last week (${bar.label}): ${isSeller ? bar.prev : formatCurrency(bar.prev)}`}
-                    style={{ height: `${Math.max(4, Math.round((bar.prev / maxBar) * 100))}%` }}
-                    className="w-3 rounded-t-full bg-[#BDBDBD] transition-all"
-                  />
-                </div>
-                <span className="text-[11px] font-medium text-[#525252]">{bar.label}</span>
+          {/* Monochrome Weekly Sales Comparison Chart */}
+          <div className="flex flex-col justify-between rounded-[20px] border border-[#E2E2E2] bg-[#EFEFEF] p-5 lg:col-span-7">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-bold text-[#171717]">
+                {isSeller ? 'Weekly Units Sold' : 'Weekly Sales'}
+              </h2>
+              <div className="flex items-center gap-4 text-[11px] font-medium text-[#525252]">
+                <span className="flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-full bg-[#222222]" /> This Week
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-full bg-[#B5B5B5]" /> Last Week
+                </span>
               </div>
-            ))}
+            </div>
+            <div className="grid grid-cols-7 gap-3 border-b border-dashed border-[#CCCCCC] pb-2 pt-2">
+              {weeklyBars.map((bar) => (
+                <div key={bar.label} className="flex flex-col items-center gap-2">
+                  <div className="flex h-48 items-end gap-2">
+                    <div
+                      title={`This week (${bar.label}): ${isSeller ? bar.curr : formatCurrency(bar.curr)}`}
+                      style={{ height: `${Math.max(4, Math.round((bar.curr / maxBar) * 100))}%` }}
+                      className="w-3.5 rounded-t-full bg-[#222222] transition-all sm:w-4"
+                    />
+                    <div
+                      title={`Last week (${bar.label}): ${isSeller ? bar.prev : formatCurrency(bar.prev)}`}
+                      style={{ height: `${Math.max(4, Math.round((bar.prev / maxBar) * 100))}%` }}
+                      className="w-3.5 rounded-t-full bg-[#BDBDBD] transition-all sm:w-4"
+                    />
+                  </div>
+                  <span className="text-xs font-medium text-[#525252]">{bar.label}</span>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       </div>

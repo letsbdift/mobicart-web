@@ -328,8 +328,7 @@ export const SoldPage: React.FC = () => {
       {
         id: 'date',
         label: 'Sale Date',
-        widthPx: 112,
-        stickyLeftPx: 0,
+        colWidth: '9%',
         sortValue: (r) => r.saleTxn.timestamp || 0,
         render: (r) => (
           <div>
@@ -340,9 +339,7 @@ export const SoldPage: React.FC = () => {
       {
         id: 'device',
         label: 'Device',
-        widthPx: 240,
-        stickyLeftPx: 112,
-        stickyDivider: true,
+        colWidth: '18%',
         sortValue: (r) => formatBrandModelLabel(r.dev.brand || r.dev.Brand, r.dev.model || r.dev.Model),
         render: (r) => {
           const title = formatBrandModelLabel(r.dev.brand || r.dev.Brand, r.dev.model || r.dev.Model);
@@ -362,6 +359,7 @@ export const SoldPage: React.FC = () => {
       {
         id: 'imei',
         label: 'IMEI',
+        colWidth: '13%',
         sortValue: (r) => r.dev.imei || r.dev.IMEI1 || '',
         render: (r) => {
           const fullImei = r.dev.imei || r.dev.IMEI1 || '';
@@ -398,6 +396,7 @@ export const SoldPage: React.FC = () => {
       {
         id: 'customer',
         label: 'Customer',
+        colWidth: '13%',
         sortValue: (r) => r.saleTxn.partyName || '',
         render: (r) => (
           <div className="max-w-[175px]">
@@ -409,6 +408,7 @@ export const SoldPage: React.FC = () => {
       {
         id: 'invoice',
         label: 'Invoice Number',
+        colWidth: '12%',
         sortValue: (r) => r.saleTxn.invoiceNumber || '',
         render: (r) => (
           <span className="font-mono text-[12.5px] font-medium text-[#3F3F3F] mc-num">{r.saleTxn.invoiceNumber || '—'}</span>
@@ -418,6 +418,7 @@ export const SoldPage: React.FC = () => {
         id: 'sell',
         label: 'Selling Price',
         align: 'right',
+        colWidth: '9%',
         sortValue: (r) => r.saleTxn.amount || 0,
         render: (r) => (
           <span className="text-[14px] font-medium text-[#171717] mc-num">
@@ -429,6 +430,7 @@ export const SoldPage: React.FC = () => {
         id: 'due',
         label: 'Outstanding Due',
         align: 'right',
+        colWidth: '9%',
         sortValue: (r) => r.due,
         render: (r) => (
           <span className={`text-[13px] font-semibold mc-num ${r.due > 0.01 ? 'mc-loss' : 'text-[#737373]'}`}>
@@ -439,6 +441,7 @@ export const SoldPage: React.FC = () => {
       {
         id: 'status',
         label: 'Payment Status',
+        colWidth: '9%',
         sortValue: (r) => r.paymentStatus,
         render: (r) => {
           const badge = getPaymentStatusBadge(r.paymentStatus);
@@ -454,6 +457,7 @@ export const SoldPage: React.FC = () => {
         id: 'actions',
         label: 'Actions',
         align: 'right',
+        colWidth: '140px',
         render: (rec) => (
           <div className="inline-flex items-center justify-end gap-0.5" onClick={(e) => e.stopPropagation()}>
             <button
@@ -505,7 +509,7 @@ export const SoldPage: React.FC = () => {
   }, [selected, soldRecords]);
 
   return (
-    <div className="mx-auto max-w-7xl space-y-5">
+    <div className="page-section space-y-5">
       {/* Minimal Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
