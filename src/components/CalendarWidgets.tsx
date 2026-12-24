@@ -50,38 +50,40 @@ export const DateRangeFilterBar: React.FC<{
   ];
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <span className="flex items-center gap-1 text-xs font-semibold text-slate-500">
+    <div className="flex flex-wrap items-center gap-1.5">
+      <span className="mr-0.5 flex items-center gap-1 text-xs font-semibold text-[#646464]">
         <Calendar className="h-3.5 w-3.5" /> Date:
       </span>
-      {presets.map((p) => (
-        <button
-          key={p.key}
-          type="button"
-          onClick={() => onChange({ ...value, preset: p.key })}
-          className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
-            value.preset === p.key
-              ? 'bg-[#134E35] text-white'
-              : 'border border-slate-200 bg-white text-slate-700 hover:bg-emerald-50'
-          }`}
-        >
-          {p.label}
-        </button>
-      ))}
+      <div className="inline-flex flex-wrap items-center gap-0.5 rounded-full border border-[#DCDCDC] bg-[#EBEBEB] p-1">
+        {presets.map((p) => (
+          <button
+            key={p.key}
+            type="button"
+            onClick={() => onChange({ ...value, preset: p.key })}
+            className={`min-h-0 rounded-full px-3 py-1 text-xs font-semibold transition ${
+              value.preset === p.key
+                ? 'bg-[#171717] text-white'
+                : 'text-[#525252] hover:bg-[#DFDFDF] hover:text-[#171717]'
+            }`}
+          >
+            {p.label}
+          </button>
+        ))}
+      </div>
       {value.preset === 'custom' && (
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           <input
             type="date"
             value={value.customStart}
             onChange={(e) => onChange({ ...value, customStart: e.target.value })}
-            className="rounded-lg border px-2 py-1 text-xs"
+            className="rounded-full border border-[#D4D4D4] bg-white px-3 py-1 text-xs text-[#171717]"
           />
-          <span className="text-xs text-slate-400">to</span>
+          <span className="text-xs text-[#646464]">to</span>
           <input
             type="date"
             value={value.customEnd}
             onChange={(e) => onChange({ ...value, customEnd: e.target.value })}
-            className="rounded-lg border px-2 py-1 text-xs"
+            className="rounded-full border border-[#D4D4D4] bg-white px-3 py-1 text-xs text-[#171717]"
           />
         </div>
       )}

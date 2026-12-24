@@ -21,7 +21,7 @@ import { DeviceStatus, LedgerEntry, PhoneDevice, Transaction, TransactionType } 
 import { DateFilterValue, DatePreset, matchesDateFilter } from '../components/CalendarWidgets';
 import { formatCurrency, formatDate, formatDateTime } from '../services/gstAndMath';
 import { exportSaleInvoicePdf, printSaleInvoiceDirectly, shareWhatsAppText } from '../services/exporters';
-import { DeviceDataTable, TableColumn } from '../components/DeviceDataTable';
+import { DeviceDataTable, DeviceThumb, TableColumn } from '../components/DeviceDataTable';
 import { LightboxState, PhotoGallerySection, PhotoLightboxModal } from '../components/PhotoGalleryLightbox';
 import {
   formatBrandModelLabel,
@@ -57,19 +57,19 @@ const COMPACT_DATE_PRESETS: { key: DatePreset; label: string }[] = [
 function getPaymentStatusBadge(status: PaymentStatusLabel): { className: string; dotClass: string } {
   if (status === 'Paid') {
     return {
-      className: 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200/80',
-      dotClass: 'bg-emerald-500'
+      className: 'bg-[#DCE8E2] text-[#1A4A33]',
+      dotClass: 'bg-[#2C7250]'
     };
   }
   if (status === 'Partial') {
     return {
-      className: 'bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-200/80',
-      dotClass: 'bg-amber-500'
+      className: 'bg-[#ECE4CF] text-[#524014]',
+      dotClass: 'bg-[#917121]'
     };
   }
   return {
-    className: 'bg-rose-50 text-rose-700 ring-1 ring-inset ring-rose-200/80',
-    dotClass: 'bg-rose-500'
+    className: 'bg-[#EBD9D9] text-[#6B2121]',
+    dotClass: 'bg-[#9B3131]'
   };
 }
 
@@ -333,27 +333,31 @@ export const SoldPage: React.FC = () => {
         sortValue: (r) => r.saleTxn.timestamp || 0,
         render: (r) => (
           <div>
-            <p className="text-xs font-medium text-slate-900">{formatDate(r.saleTxn.timestamp)}</p>
+            <p className="text-[13px] font-medium text-[#171717] mc-num">{formatDate(r.saleTxn.timestamp)}</p>
           </div>
         )
       },
       {
         id: 'device',
         label: 'Device',
-        widthPx: 215,
+        widthPx: 240,
         stickyLeftPx: 112,
         stickyDivider: true,
         sortValue: (r) => formatBrandModelLabel(r.dev.brand || r.dev.Brand, r.dev.model || r.dev.Model),
-        render: (r) => (
-          <div className="max-w-[190px]">
-            <p className="truncate text-[13px] font-semibold text-slate-900">
-              {formatBrandModelLabel(r.dev.brand || r.dev.Brand, r.dev.model || r.dev.Model)}
-            </p>
-            <p className="truncate text-[11px] text-slate-500">
-              {formatConfiguration(r.dev.ram || r.dev.RAM, r.dev.storage || r.dev.Storage, r.dev.color || r.dev.Color)}
-            </p>
-          </div>
-        )
+        render: (r) => {
+          const title = formatBrandModelLabel(r.dev.brand || r.dev.Brand, r.dev.model || r.dev.Model);
+          return (
+            <div className="flex max-w-[220px] items-center gap-2.5">
+              <DeviceThumb photoUrl={r.dev.devicePhotoUrls?.[0]} alt={title} />
+              <div className="min-w-0">
+                <p className="truncate text-[13.5px] font-medium text-[#171717]">{title}</p>
+                <p className="truncate text-[11.5px] text-[#646464]">
+                  {formatConfiguration(r.dev.ram || r.dev.RAM, r.dev.storage || r.dev.Storage, r.dev.color || r.dev.Color)}
+                </p>
+              </div>
+            </div>
+          );
+        }
       },
       {
         id: 'imei',
@@ -364,13 +368,13 @@ export const SoldPage: React.FC = () => {
           const parts = splitMaskedImei(fullImei);
           const isCopied = copiedKey === `tbl-${r.dev.id}`;
           return (
-            <div className="inline-flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-              <span className="font-mono text-[12px] tracking-tight text-slate-500">
+            <div className="inline-flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+              <span className="font-mono text-[12.5px] tracking-tight text-[#646464] mc-num">
                 {parts ? (
                   <>
                     <span>{parts.prefix}</span>
-                    <span className="text-slate-400">{parts.mask}</span>
-                    <span className="font-bold text-slate-900">{parts.tail}</span>
+                    <span className="text-[#9A9A9A]">{parts.mask}</span>
+                    <span className="font-semibold text-[#171717]">{parts.tail}</span>
                   </>
                 ) : (
                   '—'
@@ -382,9 +386,9 @@ export const SoldPage: React.FC = () => {
                   onClick={() => handleCopyImei(`tbl-${r.dev.id}`, fullImei)}
                   title="Copy IMEI"
                   aria-label="Copy IMEI"
-                  className="min-h-0 rounded-md p-1 text-slate-400 transition hover:bg-slate-100 hover:text-[#134E35]"
+                  className="mc-action-btn !h-7 !w-7"
                 >
-                  {isCopied ? <Check className="h-3.5 w-3.5 text-[#134E35]" /> : <Copy className="h-3.5 w-3.5" />}
+                  {isCopied ? <Check className="h-3.5 w-3.5 mc-profit" /> : <Copy className="h-3.5 w-3.5" />}
                 </button>
               )}
             </div>
@@ -397,8 +401,8 @@ export const SoldPage: React.FC = () => {
         sortValue: (r) => r.saleTxn.partyName || '',
         render: (r) => (
           <div className="max-w-[175px]">
-            <p className="truncate text-xs font-medium text-slate-900">{r.saleTxn.partyName || 'Walk-in Customer'}</p>
-            <p className="truncate font-mono text-[11px] text-slate-500">{r.saleTxn.partyPhone || '—'}</p>
+            <p className="truncate text-[13px] font-medium text-[#171717]">{r.saleTxn.partyName || 'Walk-in Customer'}</p>
+            <p className="truncate font-mono text-[11.5px] text-[#646464] mc-num">{r.saleTxn.partyPhone || '—'}</p>
           </div>
         )
       },
@@ -407,7 +411,7 @@ export const SoldPage: React.FC = () => {
         label: 'Invoice Number',
         sortValue: (r) => r.saleTxn.invoiceNumber || '',
         render: (r) => (
-          <span className="font-mono text-xs font-semibold text-slate-800">{r.saleTxn.invoiceNumber || '—'}</span>
+          <span className="font-mono text-[12.5px] font-medium text-[#3F3F3F] mc-num">{r.saleTxn.invoiceNumber || '—'}</span>
         )
       },
       {
@@ -416,7 +420,7 @@ export const SoldPage: React.FC = () => {
         align: 'right',
         sortValue: (r) => r.saleTxn.amount || 0,
         render: (r) => (
-          <span className="text-[13px] font-semibold text-slate-900 tabular-nums">
+          <span className="text-[14px] font-medium text-[#171717] mc-num">
             {formatCurrency(r.saleTxn.amount || 0)}
           </span>
         )
@@ -427,7 +431,7 @@ export const SoldPage: React.FC = () => {
         align: 'right',
         sortValue: (r) => r.due,
         render: (r) => (
-          <span className={`text-xs font-semibold tabular-nums ${r.due > 0.01 ? 'text-rose-600' : 'text-slate-400'}`}>
+          <span className={`text-[13px] font-semibold mc-num ${r.due > 0.01 ? 'mc-loss' : 'text-[#737373]'}`}>
             {formatCurrency(r.due)}
           </span>
         )
@@ -439,7 +443,7 @@ export const SoldPage: React.FC = () => {
         render: (r) => {
           const badge = getPaymentStatusBadge(r.paymentStatus);
           return (
-            <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${badge.className}`}>
+            <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11.5px] font-medium ${badge.className}`}>
               <span className={`h-1.5 w-1.5 rounded-full ${badge.dotClass}`} />
               {r.paymentStatus}
             </span>
@@ -451,13 +455,13 @@ export const SoldPage: React.FC = () => {
         label: 'Actions',
         align: 'right',
         render: (rec) => (
-          <div className="inline-flex items-center gap-0.5" onClick={(e) => e.stopPropagation()}>
+          <div className="inline-flex items-center justify-end gap-0.5" onClick={(e) => e.stopPropagation()}>
             <button
               type="button"
               onClick={() => setSelected(rec)}
               title="Transaction Details"
               aria-label="Transaction Details"
-              className="min-h-0 rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-900"
+              className="mc-action-btn"
             >
               <Eye className="h-4 w-4" />
             </button>
@@ -466,7 +470,7 @@ export const SoldPage: React.FC = () => {
               onClick={() => setPreviewRec(rec)}
               title="Preview Invoice"
               aria-label="Preview Invoice"
-              className="min-h-0 rounded-lg p-1.5 text-slate-400 transition hover:bg-emerald-50 hover:text-[#134E35]"
+              className="mc-action-btn"
             >
               <FileText className="h-4 w-4" />
             </button>
@@ -475,7 +479,7 @@ export const SoldPage: React.FC = () => {
               onClick={() => exportSaleInvoicePdf(rec.saleTxn, rec.dev, shopConfig, false)}
               title="Download Invoice PDF"
               aria-label="Download Invoice PDF"
-              className="min-h-0 rounded-lg p-1.5 text-slate-400 transition hover:bg-emerald-50 hover:text-[#134E35]"
+              className="mc-action-btn"
             >
               <Download className="h-4 w-4" />
             </button>
@@ -484,7 +488,7 @@ export const SoldPage: React.FC = () => {
               onClick={() => printSaleInvoiceDirectly(rec.saleTxn, rec.dev, shopConfig, false)}
               title="Reprint Invoice"
               aria-label="Reprint Invoice"
-              className="min-h-0 rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-900"
+              className="mc-action-btn"
             >
               <Printer className="h-4 w-4" />
             </button>
@@ -571,10 +575,10 @@ export const SoldPage: React.FC = () => {
       </div>
 
       {/* Organized Filter Toolbar: Compact Date Range + Search + Branch + Advanced Filters */}
-      <div className="space-y-2.5 rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+      <div className="space-y-2.5 rounded-[22px] border border-[#DCDCDC] bg-[#EBEBEB] p-3.5">
         {/* Compact Date Presets */}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="inline-flex flex-wrap items-center gap-1 rounded-full bg-slate-100/90 p-1">
+          <div className="inline-flex flex-wrap items-center gap-1 rounded-full border border-[#DCDCDC] bg-[#E2E2E2] p-1">
             {COMPACT_DATE_PRESETS.map((p) => (
               <button
                 key={p.key}
@@ -582,8 +586,8 @@ export const SoldPage: React.FC = () => {
                 onClick={() => setDateFilter((prev) => ({ ...prev, preset: p.key }))}
                 className={`min-h-0 rounded-full px-3 py-1 text-xs font-semibold transition ${
                   dateFilter.preset === p.key
-                    ? 'bg-[#134E35] text-white shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-[#171717] text-white'
+                    : 'text-[#525252] hover:text-[#171717]'
                 }`}
               >
                 {p.label}
@@ -598,15 +602,15 @@ export const SoldPage: React.FC = () => {
                 aria-label="Start date"
                 value={dateFilter.customStart}
                 onChange={(e) => setDateFilter((prev) => ({ ...prev, customStart: e.target.value }))}
-                className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-800"
+                className="rounded-xl border border-[#D4D4D4] bg-[#F5F5F5] px-2.5 py-1.5 text-xs text-[#171717]"
               />
-              <span className="text-xs text-slate-400">to</span>
+              <span className="text-xs text-[#646464]">to</span>
               <input
                 type="date"
                 aria-label="End date"
                 value={dateFilter.customEnd}
                 onChange={(e) => setDateFilter((prev) => ({ ...prev, customEnd: e.target.value }))}
-                className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-800"
+                className="rounded-xl border border-[#D4D4D4] bg-[#F5F5F5] px-2.5 py-1.5 text-xs text-[#171717]"
               />
             </div>
           )}
@@ -614,20 +618,20 @@ export const SoldPage: React.FC = () => {
 
         {/* Search Bar, Branch Dropdown & Advanced Filters Toggle */}
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex min-w-[220px] flex-1 items-center overflow-hidden rounded-xl border border-slate-200 bg-slate-50/50 px-3 focus-within:border-[#134E35] focus-within:bg-white focus-within:ring-1 focus-within:ring-[#134E35]">
-            <Search className="h-4 w-4 shrink-0 text-slate-400" />
+          <div className="flex min-w-[220px] flex-1 items-center overflow-hidden rounded-full border border-[#D4D4D4] bg-[#F5F5F5] px-3.5 focus-within:border-[#171717] focus-within:bg-white">
+            <Search className="h-4 w-4 shrink-0 text-[#646464]" />
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search IMEI, invoice #, device, or customer..."
-              className="min-w-0 flex-1 bg-transparent px-2.5 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none"
+              className="min-w-0 flex-1 bg-transparent px-2.5 py-2 text-xs text-[#171717] placeholder:text-[#7A7A7A] focus:outline-none"
             />
             {search && (
               <button
                 type="button"
                 onClick={() => setSearch('')}
                 aria-label="Clear search"
-                className="min-h-0 p-0.5 text-slate-400 hover:text-slate-700"
+                className="min-h-0 p-0.5 text-[#646464] hover:text-[#171717]"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -635,13 +639,13 @@ export const SoldPage: React.FC = () => {
           </div>
 
           {branches.length > 1 && (
-            <div className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700">
-              <MapPin className="h-3.5 w-3.5 text-slate-400" />
+            <div className="inline-flex items-center gap-1 rounded-full border border-[#D4D4D4] bg-[#F5F5F5] px-3.5 py-2 text-xs font-medium text-[#3F3F3F]">
+              <MapPin className="h-3.5 w-3.5 text-[#646464]" />
               <select
                 aria-label="Filter by branch"
                 value={branchFilter}
                 onChange={(e) => setBranchFilter(e.target.value)}
-                className="bg-transparent text-xs font-medium text-slate-700 focus:outline-none"
+                className="bg-transparent text-xs font-medium text-[#171717] focus:outline-none"
               >
                 <option value="ALL">All Branches</option>
                 {branches.map((b) => (
@@ -656,10 +660,10 @@ export const SoldPage: React.FC = () => {
           <button
             type="button"
             onClick={() => setFiltersOpen((v) => !v)}
-            className={`inline-flex min-h-0 items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-medium transition ${
+            className={`inline-flex min-h-0 items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-medium transition ${
               filtersOpen || activeAdvancedCount > 0
-                ? 'border-[#134E35] bg-emerald-50 text-[#134E35]'
-                : 'border-slate-200 bg-white text-slate-600 hover:text-slate-900'
+                ? 'border-[#171717] bg-[#171717] text-white'
+                : 'border-[#D4D4D4] bg-[#F5F5F5] text-[#3F3F3F] hover:bg-[#E0E0E0] hover:text-[#171717]'
             }`}
           >
             <SlidersHorizontal className="h-3.5 w-3.5" />
@@ -670,7 +674,7 @@ export const SoldPage: React.FC = () => {
             <button
               type="button"
               onClick={clearFilters}
-              className="min-h-0 px-2 text-xs font-medium text-slate-500 hover:text-slate-900"
+              className="min-h-0 px-2 text-xs font-medium text-[#646464] hover:text-[#171717]"
             >
               Clear
             </button>
@@ -679,12 +683,12 @@ export const SoldPage: React.FC = () => {
 
         {/* Collapsible Advanced Filters */}
         {filtersOpen && (
-          <div className="grid grid-cols-1 gap-2.5 border-t border-slate-100 pt-2.5 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-2.5 border-t border-[#D8D8D8] pt-2.5 sm:grid-cols-3">
             <select
               aria-label="Filter by payment status"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as 'All' | PaymentStatusLabel)}
-              className="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs text-slate-700 focus:bg-white focus:outline-none"
+              className="rounded-xl border border-[#D4D4D4] bg-[#F5F5F5] px-3 py-2 text-xs text-[#171717] focus:bg-white focus:outline-none"
             >
               <option value="All">All Payment Statuses</option>
               <option value="Paid">Paid</option>
@@ -695,7 +699,7 @@ export const SoldPage: React.FC = () => {
               aria-label="Filter by payment mode"
               value={modeFilter}
               onChange={(e) => setModeFilter(e.target.value)}
-              className="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs text-slate-700 focus:bg-white focus:outline-none"
+              className="rounded-xl border border-[#D4D4D4] bg-[#F5F5F5] px-3 py-2 text-xs text-[#171717] focus:bg-white focus:outline-none"
             >
               <option value="All">All Payment Modes</option>
               {paymentModeOptions.map((m) => (
@@ -708,7 +712,7 @@ export const SoldPage: React.FC = () => {
               aria-label="Filter by sale channel"
               value={channelFilter}
               onChange={(e) => setChannelFilter(e.target.value as 'All' | 'Customer' | 'Dealer')}
-              className="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs text-slate-700 focus:bg-white focus:outline-none"
+              className="rounded-xl border border-[#D4D4D4] bg-[#F5F5F5] px-3 py-2 text-xs text-[#171717] focus:bg-white focus:outline-none"
             >
               <option value="All">All Channels</option>
               <option value="Customer">Customer Sale</option>
@@ -1113,33 +1117,37 @@ export const SoldPage: React.FC = () => {
                   </div>
                 </div>
 
-                <table className="my-3.5 w-full text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-slate-200 text-[10px] uppercase tracking-wider text-slate-400">
-                      <th className="py-2 font-semibold">Item</th>
-                      <th className="py-2 font-semibold">IMEI</th>
-                      <th className="py-2 text-right font-semibold">Amount</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr className="border-b border-slate-100">
-                      <td className="py-2.5 pr-2">
-                        <p className="font-semibold text-slate-900">
-                          {formatBrandModelLabel(previewRec.dev.brand || previewRec.dev.Brand, previewRec.dev.model || previewRec.dev.Model)}
-                        </p>
-                        <p className="text-[11px] text-slate-500">
-                          {formatConfiguration(previewRec.dev.ram || previewRec.dev.RAM, previewRec.dev.storage || previewRec.dev.Storage, previewRec.dev.color || previewRec.dev.Color)}
-                        </p>
-                      </td>
-                      <td className="py-2.5 pr-2 font-mono text-[11px] text-slate-700">
-                        {previewRec.dev.imei || previewRec.dev.IMEI1 || '—'}
-                      </td>
-                      <td className="py-2.5 text-right font-semibold text-slate-900 tabular-nums">
-                        {formatCurrency(previewRec.saleTxn.amount + (previewRec.saleTxn.discount || 0))}
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
+                <div className="mc-table-shell my-3.5">
+                  <div className="overflow-x-auto">
+                    <table className="mc-table mc-table--compact">
+                      <thead>
+                        <tr>
+                          <th>Item</th>
+                          <th>IMEI</th>
+                          <th className="text-right">Amount</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr>
+                          <td>
+                            <p className="font-medium text-[#171717]">
+                              {formatBrandModelLabel(previewRec.dev.brand || previewRec.dev.Brand, previewRec.dev.model || previewRec.dev.Model)}
+                            </p>
+                            <p className="text-[11.5px] text-[#646464]">
+                              {formatConfiguration(previewRec.dev.ram || previewRec.dev.RAM, previewRec.dev.storage || previewRec.dev.Storage, previewRec.dev.color || previewRec.dev.Color)}
+                            </p>
+                          </td>
+                          <td className="font-mono text-[12px] text-[#525252] mc-num">
+                            {previewRec.dev.imei || previewRec.dev.IMEI1 || '—'}
+                          </td>
+                          <td className="text-right font-semibold text-[#171717] mc-num">
+                            {formatCurrency(previewRec.saleTxn.amount + (previewRec.saleTxn.discount || 0))}
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
 
                 <div className="ml-auto w-full max-w-[230px] space-y-1.5 text-xs">
                   {Number(previewRec.saleTxn.discount || 0) > 0 && (

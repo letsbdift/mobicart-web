@@ -105,22 +105,59 @@ export const ReportsPage: React.FC = () => {
 
       {/* P&L Statement + Collection Split */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <div className="rounded-2xl bg-white p-5 shadow-sm">
-          <h2 className="mb-3 text-sm font-extrabold text-slate-900">Profit &amp; Loss (P&amp;L) Statement</h2>
-          <div className="space-y-2 text-sm">
-            <div className="flex justify-between"><span>Gross Revenue</span><span className="font-bold">{formatCurrency(grossRevenue)}</span></div>
-            <div className="flex justify-between text-rose-600"><span>Less: Discounts</span><span>-{formatCurrency(totalDiscounts)}</span></div>
-            <div className="flex justify-between border-t pt-2 font-bold"><span>Net Revenue</span><span>{formatCurrency(netRevenue)}</span></div>
-            <div className="flex justify-between text-slate-600"><span>Less: Cost of Goods Sold (COGS)</span><span>-{formatCurrency(cogs)}</span></div>
-            <div className="flex justify-between border-t pt-2 font-bold text-emerald-800"><span>Gross Profit</span><span>{formatCurrency(grossProfit)}</span></div>
-            <div className="flex justify-between text-rose-600"><span>Less: Operating Expenses ({filteredExpenses.length})</span><span>-{formatCurrency(operatingExpenses)}</span></div>
-            <div className="flex justify-between border-t pt-2 text-base font-extrabold text-[#134E35]">
-              <span>Net Operating Income</span><span>{formatCurrency(netOperatingIncome)}</span>
-            </div>
-            <div className="mt-2 flex items-center justify-between rounded-xl bg-emerald-50 px-3 py-2 text-xs font-bold text-[#134E35]">
-              <span>Cumulative All-Time Net Profit ({cumulativeMarginPct.toFixed(1)}% Margin)</span>
-              <span>{formatCurrency(cumulativeNetProfit)}</span>
-            </div>
+        <div className="mc-table-shell">
+          <div className="border-b border-[#D8D8D8] bg-[#E3E3E3] px-4 py-3">
+            <h2 className="text-[13px] font-semibold text-[#171717]">Profit &amp; Loss (P&amp;L) Statement</h2>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="mc-table mc-table--compact">
+              <thead>
+                <tr>
+                  <th>Line Item</th>
+                  <th className="text-right">Amount</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Gross Revenue</td>
+                  <td className="text-right font-medium text-[#171717] mc-num">{formatCurrency(grossRevenue)}</td>
+                </tr>
+                <tr>
+                  <td className="text-[#525252]">Less: Discounts</td>
+                  <td className="text-right font-medium mc-loss mc-num">-{formatCurrency(totalDiscounts)}</td>
+                </tr>
+                <tr>
+                  <td className="font-semibold text-[#171717]">Net Revenue</td>
+                  <td className="text-right font-semibold text-[#171717] mc-num">{formatCurrency(netRevenue)}</td>
+                </tr>
+                <tr>
+                  <td className="text-[#525252]">Less: Cost of Goods Sold (COGS)</td>
+                  <td className="text-right font-medium text-[#3F3F3F] mc-num">-{formatCurrency(cogs)}</td>
+                </tr>
+                <tr>
+                  <td className="font-semibold text-[#171717]">Gross Profit</td>
+                  <td className={`text-right font-semibold mc-num ${grossProfit >= 0 ? 'mc-profit' : 'mc-loss'}`}>{formatCurrency(grossProfit)}</td>
+                </tr>
+                <tr>
+                  <td className="text-[#525252]">Less: Operating Expenses ({filteredExpenses.length})</td>
+                  <td className="text-right font-medium mc-loss mc-num">-{formatCurrency(operatingExpenses)}</td>
+                </tr>
+                <tr className="!bg-[#E3E3E3]">
+                  <td className="text-[14px] font-semibold text-[#171717]">Net Operating Income</td>
+                  <td className={`text-right text-[14.5px] font-semibold mc-num ${netOperatingIncome >= 0 ? 'mc-profit' : 'mc-loss'}`}>
+                    {formatCurrency(netOperatingIncome)}
+                  </td>
+                </tr>
+                <tr>
+                  <td className="text-[12.5px] font-medium text-[#3F3F3F]">
+                    Cumulative All-Time Net Profit ({cumulativeMarginPct.toFixed(1)}% Margin)
+                  </td>
+                  <td className={`text-right font-semibold mc-num ${cumulativeNetProfit >= 0 ? 'mc-profit' : 'mc-loss'}`}>
+                    {formatCurrency(cumulativeNetProfit)}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
           </div>
         </div>
 

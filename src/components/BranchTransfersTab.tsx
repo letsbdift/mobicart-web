@@ -24,6 +24,7 @@ import {
   splitMaskedImei
 } from '../utils/stockDisplay';
 import { BarcodeScannerModal } from './BarcodeWidgets';
+import { DeviceThumb } from './DeviceDataTable';
 
 export interface TransferBatch {
   key: string;
@@ -55,28 +56,28 @@ function getBatchBadge(status: TransferBatch['status']): {
   if (status === 'in_transit') {
     return {
       label: 'In Transit',
-      className: 'bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-200/80',
-      dotClass: 'bg-amber-500'
+      className: 'bg-[#ECE4CF] text-[#524014]',
+      dotClass: 'bg-[#917121]'
     };
   }
   if (status === 'received') {
     return {
       label: 'Received',
-      className: 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200/80',
-      dotClass: 'bg-emerald-500'
+      className: 'bg-[#DCE8E2] text-[#1A4A33]',
+      dotClass: 'bg-[#2C7250]'
     };
   }
   if (status === 'discrepancy') {
     return {
       label: 'Issue',
-      className: 'bg-rose-50 text-rose-700 ring-1 ring-inset ring-rose-200/80',
-      dotClass: 'bg-rose-500'
+      className: 'bg-[#EBD9D9] text-[#6B2121]',
+      dotClass: 'bg-[#9B3131]'
     };
   }
   return {
     label: 'Cancelled',
-    className: 'bg-slate-100 text-slate-600 ring-1 ring-inset ring-slate-200',
-    dotClass: 'bg-slate-400'
+    className: 'bg-[#DFDFDF] text-[#3B3B3B]',
+    dotClass: 'bg-[#737373]'
   };
 }
 
@@ -807,53 +808,51 @@ export const BranchTransfersTab: React.FC<BranchTransfersTabProps> = ({
           </div>
 
           {/* Selected Devices Table */}
-          <div className="min-h-[260px] flex-1 overflow-x-auto">
+          <div className="min-h-[260px] flex-1 overflow-x-auto bg-[#EBEBEB]">
             {sendDevices.length === 0 ? (
               <div className="flex h-[260px] flex-col items-center justify-center px-6 text-center">
-                <Truck className="mb-2 h-7 w-7 text-slate-300" />
-                <p className="text-xs font-medium text-slate-500">Scan a Ready to Sell IMEI to queue it here</p>
-                <p className="mt-1 text-[11px] text-slate-400">
-                  Press <kbd className="rounded border border-slate-200 bg-slate-100 px-1 py-0.5 font-mono text-[10px]">Enter</kbd> or use a USB barcode scanner for rapid batching.
+                <Truck className="mb-2 h-7 w-7 text-[#9E9E9E]" />
+                <p className="text-xs font-medium text-[#525252]">Scan a Ready to Sell IMEI to queue it here</p>
+                <p className="mt-1 text-[11px] text-[#737373]">
+                  Press <kbd className="rounded border border-[#D4D4D4] bg-[#F5F5F5] px-1 py-0.5 font-mono text-[10px] text-[#171717]">Enter</kbd> or use a USB barcode scanner for rapid batching.
                 </p>
               </div>
             ) : (
-              <table className="w-full border-separate border-spacing-0 text-left text-xs">
+              <table className="mc-table mc-table--compact">
                 <thead>
                   <tr>
-                    <th className="border-b border-slate-200 bg-slate-50/90 px-4 py-2.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                      Model &amp; Config
-                    </th>
-                    <th className="border-b border-slate-200 bg-slate-50/90 px-3 py-2.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                      IMEI
-                    </th>
-                    {!isSeller && (
-                      <th className="border-b border-slate-200 bg-slate-50/90 px-3 py-2.5 text-right text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                        Buy Price
-                      </th>
-                    )}
-                    <th className="w-10 border-b border-slate-200 bg-slate-50/90 px-3 py-2.5 text-right text-[10px] font-semibold uppercase tracking-wider text-slate-500" />
+                    <th>Model &amp; Config</th>
+                    <th>IMEI</th>
+                    {!isSeller && <th className="text-right">Buy Price</th>}
+                    <th className="w-12 text-right" />
                   </tr>
                 </thead>
                 <tbody>
                   {sendDevices.map((d) => {
                     const buy = Number(d.buyPrice ?? d.BuyingPrice ?? 0) || 0;
+                    const title = formatDeviceTitle(d);
                     return (
-                      <tr key={d.id} className="hover:bg-slate-50/80">
-                        <td className="border-b border-slate-100 px-4 py-2.5">
-                          <p className="font-semibold text-slate-900">{formatDeviceTitle(d)}</p>
-                          <p className="text-[11px] text-slate-500">
-                            {formatConfiguration(d.ram || d.RAM, d.storage || d.Storage, d.color || d.Color)}
-                          </p>
+                      <tr key={d.id}>
+                        <td>
+                          <div className="flex items-center gap-2.5">
+                            <DeviceThumb photoUrl={d.devicePhotoUrls?.[0]} alt={title} />
+                            <div className="min-w-0">
+                              <p className="truncate font-medium text-[#171717]">{title}</p>
+                              <p className="truncate text-[11.5px] text-[#646464]">
+                                {formatConfiguration(d.ram || d.RAM, d.storage || d.Storage, d.color || d.Color)}
+                              </p>
+                            </div>
+                          </div>
                         </td>
-                        <td className="whitespace-nowrap border-b border-slate-100 px-3 py-2.5">
+                        <td className="whitespace-nowrap">
                           <MaskedImei imei={d.imei || d.IMEI1} />
                         </td>
                         {!isSeller && (
-                          <td className="whitespace-nowrap border-b border-slate-100 px-3 py-2.5 text-right font-medium text-slate-700 tabular-nums">
+                          <td className="whitespace-nowrap text-right font-medium text-[#3F3F3F] mc-num">
                             {buy > 0 ? formatCurrency(buy) : '—'}
                           </td>
                         )}
-                        <td className="border-b border-slate-100 px-3 py-2.5 text-right">
+                        <td className="text-right">
                           <button
                             type="button"
                             onClick={() => {
@@ -862,7 +861,7 @@ export const BranchTransfersTab: React.FC<BranchTransfersTabProps> = ({
                             }}
                             title="Remove device"
                             aria-label="Remove device"
-                            className="min-h-0 rounded-md p-1 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
+                            className="mc-action-btn !h-8 !w-8"
                           >
                             <X className="h-3.5 w-3.5" />
                           </button>
@@ -1079,67 +1078,61 @@ export const BranchTransfersTab: React.FC<BranchTransfersTabProps> = ({
           </div>
 
           {/* Incoming Devices Table */}
-          <div className="min-h-[260px] flex-1 overflow-x-auto">
+          <div className="min-h-[260px] flex-1 overflow-x-auto bg-[#EBEBEB]">
             {!activeBatch ? (
               <div className="flex h-[260px] flex-col items-center justify-center px-6 text-center">
-                <CheckCircle2 className="mb-2 h-7 w-7 text-slate-300" />
-                <p className="text-xs font-medium text-slate-500">No incoming stock pending receipt</p>
-                <p className="mt-1 text-[11px] text-slate-400">
+                <CheckCircle2 className="mb-2 h-7 w-7 text-[#9E9E9E]" />
+                <p className="text-xs font-medium text-[#525252]">No incoming stock pending receipt</p>
+                <p className="mt-1 text-[11px] text-[#737373]">
                   Dispatched batches headed to this branch will appear here automatically.
                 </p>
               </div>
             ) : (
-              <table className="w-full border-separate border-spacing-0 text-left text-xs">
+              <table className="mc-table mc-table--compact">
                 <thead>
                   <tr>
-                    <th className="border-b border-slate-200 bg-slate-50/90 px-4 py-2.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                      Model &amp; Config
-                    </th>
-                    <th className="border-b border-slate-200 bg-slate-50/90 px-3 py-2.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                      IMEI
-                    </th>
-                    <th className="border-b border-slate-200 bg-slate-50/90 px-3 py-2.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                      From Branch
-                    </th>
-                    <th className="border-b border-slate-200 bg-slate-50/90 px-3 py-2.5 text-right text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                      Status
-                    </th>
+                    <th>Model &amp; Config</th>
+                    <th>IMEI</th>
+                    <th>From Branch</th>
+                    <th className="text-right">Status</th>
                   </tr>
                 </thead>
                 <tbody>
                   {activePendingItems.map((item) => {
                     const isVerified = Boolean(activeVerifiedIds[item.deviceId]);
                     const liveDev = deviceMap.get(item.deviceId);
+                    const title = formatDeviceTitle(liveDev, item.deviceTitle);
                     return (
                       <tr
                         key={item.id}
                         onClick={() => toggleDeviceVerified(activeBatch.key, item.deviceId)}
                         title="Click or scan IMEI to toggle verification"
-                        className={`cursor-pointer transition-colors ${
-                          isVerified ? 'bg-emerald-50/50 hover:bg-emerald-50/80' : 'hover:bg-slate-50/80'
-                        }`}
+                        className={`cursor-pointer ${isVerified ? 'mc-row-selected' : ''}`}
                       >
-                        <td className="border-b border-slate-100 px-4 py-2.5">
-                          <p className="font-semibold text-slate-900">
-                            {formatDeviceTitle(liveDev, item.deviceTitle)}
-                          </p>
-                          <p className="text-[11px] text-slate-500">
-                            {formatItemConfig(item, deviceMap)}
-                          </p>
+                        <td>
+                          <div className="flex items-center gap-2.5">
+                            <DeviceThumb photoUrl={liveDev?.devicePhotoUrls?.[0]} alt={title} />
+                            <div className="min-w-0">
+                              <p className="truncate font-medium text-[#171717]">{title}</p>
+                              <p className="truncate text-[11.5px] text-[#646464]">
+                                {formatItemConfig(item, deviceMap)}
+                              </p>
+                            </div>
+                          </div>
                         </td>
-                        <td className="whitespace-nowrap border-b border-slate-100 px-3 py-2.5">
+                        <td className="whitespace-nowrap">
                           <MaskedImei imei={item.imei} />
                         </td>
-                        <td className="whitespace-nowrap border-b border-slate-100 px-3 py-2.5 text-slate-600">
+                        <td className="whitespace-nowrap text-[#525252]">
                           {activeBatch.fromBranchName}
                         </td>
-                        <td className="whitespace-nowrap border-b border-slate-100 px-3 py-2.5 text-right">
+                        <td className="whitespace-nowrap text-right">
                           {isVerified ? (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200/80">
+                            <span className="inline-flex items-center gap-1 rounded-full bg-[#DCE8E2] px-2.5 py-1 text-[11px] font-medium text-[#1A4A33]">
                               <CheckCircle2 className="h-3 w-3" /> Verified
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-600 ring-1 ring-inset ring-slate-200">
+                            <span className="inline-flex items-center gap-1 rounded-full bg-[#DFDFDF] px-2.5 py-1 text-[11px] font-medium text-[#525252]">
                               Pending
                             </span>
                           )}
@@ -1169,58 +1162,46 @@ export const BranchTransfersTab: React.FC<BranchTransfersTabProps> = ({
       </div>
 
       {/* COMPACT TRANSFER LOG / CANCEL & DISCREPANCY RESOLUTION */}
-      <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+      <div className="mc-table-shell">
         <button
           type="button"
           onClick={() => setHistoryOpen((v) => !v)}
-          className="flex min-h-0 w-full items-center justify-between px-5 py-3 text-left transition hover:bg-slate-50/80"
+          className="flex min-h-0 w-full items-center justify-between bg-[#E3E3E3] px-5 py-3.5 text-left transition hover:bg-[#DCDCDC]"
         >
-          <div className="flex items-center gap-2 text-xs font-semibold text-slate-800">
-            <History className="h-3.5 w-3.5 text-slate-400" />
+          <div className="flex items-center gap-2 text-[13px] font-semibold text-[#171717]">
+            <History className="h-4 w-4 text-[#646464]" />
             <span>Transfer History &amp; Actions</span>
-            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600 tabular-nums">
+            <span className="rounded-full bg-[#D5D5D5] px-2.5 py-0.5 text-[11px] font-semibold text-[#3F3F3F] mc-num">
               {batches.length}
             </span>
             {issueCount > 0 && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-700 ring-1 ring-inset ring-rose-200">
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#EBD9D9] px-2.5 py-0.5 text-[11px] font-semibold text-[#6B2121]">
                 <AlertTriangle className="h-3 w-3" /> {issueCount} issue{issueCount === 1 ? '' : 's'}
               </span>
             )}
           </div>
           {batches.length > 0 && (historyOpen ? (
-            <ChevronUp className="h-4 w-4 text-slate-400" />
+            <ChevronUp className="h-4 w-4 text-[#646464]" />
           ) : (
-            <ChevronDown className="h-4 w-4 text-slate-400" />
+            <ChevronDown className="h-4 w-4 text-[#646464]" />
           ))}
         </button>
 
         {batches.length === 0 ? (
-          <div className="border-t border-slate-100 px-5 py-6 text-center text-xs text-slate-400">
+          <div className="border-t border-[#D8D8D8] px-5 py-6 text-center text-xs text-[#646464]">
             No transfers recorded yet.
           </div>
         ) : historyOpen && (
-          <div className="overflow-x-auto border-t border-slate-100">
-            <table className="w-full min-w-[720px] border-separate border-spacing-0 text-left text-xs">
+          <div className="overflow-x-auto border-t border-[#D8D8D8]">
+            <table className="mc-table min-w-[720px]">
                 <thead>
                   <tr>
-                    <th className="border-b border-slate-200 bg-slate-50/90 px-4 py-2.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                      Transfer ID
-                    </th>
-                    <th className="border-b border-slate-200 bg-slate-50/90 px-3 py-2.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                      Route
-                    </th>
-                    <th className="border-b border-slate-200 bg-slate-50/90 px-3 py-2.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                      Units
-                    </th>
-                    <th className="border-b border-slate-200 bg-slate-50/90 px-3 py-2.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                      Sent By / Date
-                    </th>
-                    <th className="border-b border-slate-200 bg-slate-50/90 px-3 py-2.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                      Status
-                    </th>
-                    <th className="border-b border-slate-200 bg-slate-50/90 px-4 py-2.5 text-right text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                      Actions
-                    </th>
+                    <th>Transfer ID</th>
+                    <th>Route</th>
+                    <th>Units</th>
+                    <th>Sent By / Date</th>
+                    <th>Status</th>
+                    <th className="text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1229,39 +1210,39 @@ export const BranchTransfersTab: React.FC<BranchTransfersTabProps> = ({
                     const discrepancyItems = b.items.filter((i) => i.status === 'discrepancy');
                     return (
                       <React.Fragment key={b.key}>
-                        <tr className="hover:bg-slate-50/70">
-                          <td className="whitespace-nowrap border-b border-slate-100 px-4 py-2.5 font-mono font-bold text-slate-900">
+                        <tr>
+                          <td className="whitespace-nowrap font-mono text-[13px] font-semibold text-[#171717] mc-num">
                             {b.displayCode}
                           </td>
-                          <td className="whitespace-nowrap border-b border-slate-100 px-3 py-2.5 text-slate-700">
+                          <td className="whitespace-nowrap text-[#525252]">
                             <span className="inline-flex items-center gap-1">
                               {b.fromBranchName}
-                              <ArrowRight className="h-3 w-3 text-slate-400" />
-                              <span className="font-semibold text-slate-900">{b.toBranchName}</span>
+                              <ArrowRight className="h-3 w-3 text-[#737373]" />
+                              <span className="font-medium text-[#171717]">{b.toBranchName}</span>
                             </span>
                           </td>
-                          <td className="whitespace-nowrap border-b border-slate-100 px-3 py-2.5 tabular-nums">
-                            <span className="font-semibold text-slate-800">{b.unitCount}</span>
+                          <td className="whitespace-nowrap mc-num">
+                            <span className="font-medium text-[#171717]">{b.unitCount}</span>
                             {!isSeller && b.totalBuyValue > 0 && (
-                              <span className="ml-1 text-slate-500">· {formatCurrency(b.totalBuyValue)}</span>
+                              <span className="ml-1 text-[#646464]">· {formatCurrency(b.totalBuyValue)}</span>
                             )}
                           </td>
-                          <td className="whitespace-nowrap border-b border-slate-100 px-3 py-2.5">
-                            <span className="font-medium text-slate-800">{b.transferredBy}</span>
-                            <span className="block text-[11px] text-slate-500">{formatDateTime(b.timestamp)}</span>
+                          <td className="whitespace-nowrap">
+                            <span className="font-medium text-[#171717]">{b.transferredBy}</span>
+                            <span className="block text-[11.5px] text-[#646464] mc-num">{formatDateTime(b.timestamp)}</span>
                           </td>
-                          <td className="whitespace-nowrap border-b border-slate-100 px-3 py-2.5">
-                            <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${badge.className}`}>
+                          <td className="whitespace-nowrap">
+                            <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium ${badge.className}`}>
                               <span className={`h-1.5 w-1.5 rounded-full ${badge.dotClass}`} />
                               {badge.label}
                             </span>
                           </td>
-                          <td className="whitespace-nowrap border-b border-slate-100 px-4 py-2.5 text-right">
+                          <td className="whitespace-nowrap text-right">
                             {b.status === 'in_transit' && confirmCancelKey !== b.key && (
                               <button
                                 type="button"
                                 onClick={() => setConfirmCancelKey(b.key)}
-                                className="min-h-0 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-100"
+                                className="min-h-0 rounded-full border border-[#CFCFCF] bg-[#F5F5F5] px-3 py-1.5 text-[11.5px] font-semibold text-[#6B2121] transition hover:bg-[#EBD9D9]"
                               >
                                 Cancel
                               </button>
@@ -1283,35 +1264,35 @@ export const BranchTransfersTab: React.FC<BranchTransfersTabProps> = ({
                                       setActionBusyId(null);
                                     }
                                   }}
-                                  className="min-h-0 rounded-md bg-rose-600 px-2 py-1 text-[11px] font-semibold text-white"
+                                  className="min-h-0 rounded-full bg-[#9B3131] px-2.5 py-1 text-[11px] font-semibold text-white"
                                 >
                                   Confirm
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => setConfirmCancelKey(null)}
-                                  className="min-h-0 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-600"
+                                  className="min-h-0 rounded-full border border-[#CFCFCF] bg-[#F5F5F5] px-2.5 py-1 text-[11px] text-[#3F3F3F]"
                                 >
                                   Keep
                                 </button>
                               </span>
                             )}
                             {b.status !== 'in_transit' && b.receivedBy && (
-                              <span className="text-[11px] text-slate-500">
+                              <span className="text-[12px] text-[#646464]">
                                 {b.receivedBy}
                               </span>
                             )}
                           </td>
                         </tr>
                         {discrepancyItems.map((item) => (
-                          <tr key={item.id} className="bg-rose-50/40">
-                            <td colSpan={6} className="border-b border-rose-100 px-6 py-2">
-                              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                                <span className="inline-flex items-center gap-2 text-rose-800">
-                                  <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-600" />
+                          <tr key={item.id} className="!bg-[#EDE5E5]">
+                            <td colSpan={6} className="px-6 py-2.5">
+                              <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                                <span className="inline-flex items-center gap-2 text-[#6B2121]">
+                                  <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[#9B3131]" />
                                   <strong>{formatDeviceTitle(deviceMap.get(item.deviceId), item.deviceTitle)}</strong>
                                   <MaskedImei imei={item.imei} />
-                                  <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-semibold text-rose-700">
+                                  <span className="rounded-full bg-[#EBD9D9] px-2.5 py-0.5 text-[10.5px] font-semibold text-[#6B2121]">
                                     Missing / Discrepancy
                                   </span>
                                 </span>
@@ -1330,7 +1311,7 @@ export const BranchTransfersTab: React.FC<BranchTransfersTabProps> = ({
                                         setActionBusyId(null);
                                       }
                                     }}
-                                    className="min-h-0 rounded-md border border-slate-200 bg-white px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-50"
+                                    className="min-h-0 rounded-full border border-[#CFCFCF] bg-[#F5F5F5] px-3 py-1 font-semibold text-[#171717] hover:bg-white"
                                   >
                                     Found at Sender
                                   </button>
@@ -1348,7 +1329,7 @@ export const BranchTransfersTab: React.FC<BranchTransfersTabProps> = ({
                                         setActionBusyId(null);
                                       }
                                     }}
-                                    className="min-h-0 rounded-md bg-[#134E35] px-2.5 py-1 font-semibold text-white hover:bg-[#0e3c29]"
+                                    className="min-h-0 rounded-full bg-[#171717] px-3 py-1 font-semibold text-white hover:bg-[#2A2A2A]"
                                   >
                                     Confirm Received
                                   </button>

@@ -22,6 +22,7 @@ import {
   X
 } from 'lucide-react';
 import { useMobiCart } from '../context/MobiCartContext';
+import { DeviceThumb } from './DeviceDataTable';
 import { DeviceGrade, DeviceStatus, PaymentMode, PhoneDevice, RepairTicket } from '../types/models';
 import { formatCurrency, formatDate, formatDateTime } from '../services/gstAndMath';
 import { shareWhatsAppText } from '../services/exporters';
@@ -53,51 +54,51 @@ function isInventoryTicket(t: RepairTicket): boolean {
 
 function getInventoryStageBadge(t: RepairTicket): { label: string; cls: string; dot: string } {
   if (t.stage === 'Awaiting Cost Approval' || t.costApprovalStatus === 'pending') {
-    return { label: 'Awaiting Cost Approval', cls: 'bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-200/80', dot: 'bg-amber-500' };
+    return { label: 'Awaiting Cost Approval', cls: 'bg-[#ECE4CF] text-[#524014]', dot: 'bg-[#917121]' };
   }
   if (t.stage === 'Rejected' || t.costApprovalStatus === 'rejected') {
-    return { label: 'Cost Rejected', cls: 'bg-rose-50 text-rose-700 ring-1 ring-inset ring-rose-200/80', dot: 'bg-rose-500' };
+    return { label: 'Cost Rejected', cls: 'bg-[#EBD9D9] text-[#6B2121]', dot: 'bg-[#9B3131]' };
   }
   if (t.stage === 'Repairing') {
-    return { label: 'In Repair', cls: 'bg-sky-50 text-sky-700 ring-1 ring-inset ring-sky-200/80', dot: 'bg-sky-500' };
+    return { label: 'In Repair', cls: 'bg-[#DCE3EC] text-[#1E2E42]', dot: 'bg-[#3C5878]' };
   }
   if (t.stage === 'Ready' || t.stage === 'Delivered') {
-    return { label: 'Ready to Sell', cls: 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200/80', dot: 'bg-emerald-500' };
+    return { label: 'Ready to Sell', cls: 'bg-[#DCE8E2] text-[#1A4A33]', dot: 'bg-[#2C7250]' };
   }
   if (t.stage === 'Diagnosed') {
     return {
       label: t.costApprovalStatus === 'approved' ? 'Approved · Ready' : 'Diagnosed',
-      cls: 'bg-indigo-50 text-indigo-700 ring-1 ring-inset ring-indigo-200/80',
-      dot: 'bg-indigo-500'
+      cls: 'bg-[#E2DFEA] text-[#332B4A]',
+      dot: 'bg-[#635687]'
     };
   }
-  return { label: 'Awaiting Diagnosis', cls: 'bg-slate-100 text-slate-700 ring-1 ring-inset ring-slate-200', dot: 'bg-slate-400' };
+  return { label: 'Awaiting Diagnosis', cls: 'bg-[#DFDFDF] text-[#3B3B3B]', dot: 'bg-[#737373]' };
 }
 
 function getServiceStageBadge(t: RepairTicket): { label: string; cls: string; dot: string } {
   if (t.stage === 'Delivered') {
-    return { label: 'Delivered', cls: 'bg-slate-100 text-slate-600 ring-1 ring-inset ring-slate-200', dot: 'bg-slate-400' };
+    return { label: 'Delivered', cls: 'bg-[#DFDFDF] text-[#3B3B3B]', dot: 'bg-[#737373]' };
   }
   if (t.stage === 'Ready') {
-    return { label: 'Ready for Pickup', cls: 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200/80', dot: 'bg-emerald-500' };
+    return { label: 'Ready for Pickup', cls: 'bg-[#DCE8E2] text-[#1A4A33]', dot: 'bg-[#2C7250]' };
   }
   if (t.stage === 'Repairing') {
-    return { label: 'In Repair', cls: 'bg-sky-50 text-sky-700 ring-1 ring-inset ring-sky-200/80', dot: 'bg-sky-500' };
+    return { label: 'In Repair', cls: 'bg-[#DCE3EC] text-[#1E2E42]', dot: 'bg-[#3C5878]' };
   }
   if (t.stage === 'Diagnosed') {
-    return { label: 'Diagnosed', cls: 'bg-indigo-50 text-indigo-700 ring-1 ring-inset ring-indigo-200/80', dot: 'bg-indigo-500' };
+    return { label: 'Diagnosed', cls: 'bg-[#E2DFEA] text-[#332B4A]', dot: 'bg-[#635687]' };
   }
-  return { label: 'New', cls: 'bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-200/80', dot: 'bg-amber-500' };
+  return { label: 'New', cls: 'bg-[#ECE4CF] text-[#524014]', dot: 'bg-[#917121]' };
 }
 
 function MaskedImei({ imei }: { imei?: string }) {
   const parts = splitMaskedImei(imei);
-  if (!parts) return <span className="font-mono text-xs text-slate-400">—</span>;
+  if (!parts) return <span className="font-mono text-xs text-[#737373]">—</span>;
   return (
-    <span className="font-mono text-[12px] tracking-tight text-slate-500">
+    <span className="font-mono text-[12.5px] tracking-tight text-[#646464] mc-num">
       <span>{parts.prefix}</span>
-      <span className="text-slate-400">{parts.mask}</span>
-      <span className="font-bold text-slate-900">{parts.tail}</span>
+      <span className="text-[#9A9A9A]">{parts.mask}</span>
+      <span className="font-semibold text-[#171717]">{parts.tail}</span>
     </span>
   );
 }
@@ -457,25 +458,25 @@ export const RepairDeskModule: React.FC = () => {
           </div>
 
           {/* Inventory Repair Table */}
-          <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+          <div className="mc-table-shell">
             {filteredInv.length === 0 ? (
-              <div className="p-12 text-center text-xs text-slate-500">
+              <div className="p-12 text-center text-xs text-[#646464]">
                 No inventory repair tickets yet. Devices marked <strong>Under Repair</strong> during purchase automatically appear here.
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[820px] border-separate border-spacing-0 text-left text-xs">
+                <table className="mc-table min-w-[820px]">
                   <thead>
                     <tr>
-                      <th className="border-b border-slate-200 bg-slate-50/95 px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Ticket ID</th>
-                      <th className="border-b border-slate-200 bg-slate-50/95 px-3 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Device</th>
-                      <th className="border-b border-slate-200 bg-slate-50/95 px-3 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">IMEI</th>
-                      <th className="border-b border-slate-200 bg-slate-50/95 px-3 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Purchase Ref</th>
-                      <th className="border-b border-slate-200 bg-slate-50/95 px-3 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-slate-500">Orig. Cost</th>
-                      <th className="border-b border-slate-200 bg-slate-50/95 px-3 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-slate-500">Repair Cost</th>
-                      <th className="border-b border-slate-200 bg-slate-50/95 px-3 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-slate-500">Revised Cost</th>
-                      <th className="border-b border-slate-200 bg-slate-50/95 px-3 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Status</th>
-                      <th className="border-b border-slate-200 bg-slate-50/95 px-4 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-slate-500">Action</th>
+                      <th>Ticket ID</th>
+                      <th>Device</th>
+                      <th>IMEI</th>
+                      <th>Purchase Ref</th>
+                      <th className="text-right">Orig. Cost</th>
+                      <th className="text-right">Repair Cost</th>
+                      <th className="text-right">Revised Cost</th>
+                      <th>Status</th>
+                      <th className="text-right">Action</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -484,48 +485,54 @@ export const RepairDeskModule: React.FC = () => {
                       const orig = Number(t.originalPurchaseCost ?? 0) || 0;
                       const rep = Number(t.actualRepairExpenses ?? t.estimatedExtraCost ?? t.totalCharge ?? 0) || 0;
                       const rev = orig + rep;
+                      const title = getServiceTicketTitle(t);
                       return (
                         <tr
                           key={t.id}
                           onClick={() => openInvDrawer(t)}
-                          className="cursor-pointer bg-white transition hover:bg-slate-50/90"
+                          className="cursor-pointer"
                         >
-                          <td className="whitespace-nowrap border-b border-slate-100 px-4 py-3 font-mono font-bold text-[#134E35]">
+                          <td className="whitespace-nowrap font-mono text-[13px] font-semibold text-[#171717] mc-num">
                             {t.ticketNumber}
                           </td>
-                          <td className="border-b border-slate-100 px-3 py-3">
-                            <p className="font-semibold text-slate-900">{getServiceTicketTitle(t)}</p>
-                            <p className="text-[11px] text-slate-500">{formatConfiguration(t.ram, t.storage, t.color)}</p>
+                          <td>
+                            <div className="flex items-center gap-2.5">
+                              <DeviceThumb photoUrl={t.devicePhotoUrls?.[0]} alt={title} />
+                              <div className="min-w-0">
+                                <p className="truncate font-medium text-[#171717]">{title}</p>
+                                <p className="truncate text-[11.5px] text-[#646464]">{formatConfiguration(t.ram, t.storage, t.color)}</p>
+                              </div>
+                            </div>
                           </td>
-                          <td className="whitespace-nowrap border-b border-slate-100 px-3 py-3">
+                          <td className="whitespace-nowrap">
                             <MaskedImei imei={t.imei} />
                           </td>
-                          <td className="whitespace-nowrap border-b border-slate-100 px-3 py-3 font-mono text-[11px] text-slate-600">
+                          <td className="whitespace-nowrap font-mono text-[12px] text-[#646464] mc-num">
                             {t.purchaseId || '—'}
                           </td>
-                          <td className="whitespace-nowrap border-b border-slate-100 px-3 py-3 text-right text-slate-700 tabular-nums">
+                          <td className="whitespace-nowrap text-right text-[#3F3F3F] mc-num">
                             {formatCurrency(orig)}
                           </td>
-                          <td className="whitespace-nowrap border-b border-slate-100 px-3 py-3 text-right font-medium text-amber-800 tabular-nums">
+                          <td className="whitespace-nowrap text-right font-medium text-[#525252] mc-num">
                             {formatCurrency(rep)}
                           </td>
-                          <td className="whitespace-nowrap border-b border-slate-100 px-3 py-3 text-right font-semibold text-slate-900 tabular-nums">
+                          <td className="whitespace-nowrap text-right font-semibold text-[#171717] mc-num">
                             {formatCurrency(rev)}
                           </td>
-                          <td className="whitespace-nowrap border-b border-slate-100 px-3 py-3">
-                            <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${badge.cls}`}>
+                          <td className="whitespace-nowrap">
+                            <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11.5px] font-medium ${badge.cls}`}>
                               <span className={`h-1.5 w-1.5 rounded-full ${badge.dot}`} />
                               {badge.label}
                             </span>
                           </td>
-                          <td className="whitespace-nowrap border-b border-slate-100 px-4 py-3 text-right">
+                          <td className="whitespace-nowrap text-right">
                             <button
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
                                 openInvDrawer(t);
                               }}
-                              className="min-h-0 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                              className="min-h-0 rounded-full border border-[#CFCFCF] bg-[#F5F5F5] px-3.5 py-1.5 text-[11.5px] font-semibold text-[#171717] transition hover:bg-[#171717] hover:text-white"
                             >
                               {t.stage === 'Awaiting Cost Approval' && isAdmin ? 'Review' : 'Open'}
                             </button>
@@ -570,77 +577,83 @@ export const RepairDeskModule: React.FC = () => {
           </div>
 
           {/* Customer Service Table */}
-          <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+          <div className="mc-table-shell">
             {filteredSrv.length === 0 ? (
-              <div className="p-12 text-center text-xs text-slate-500">
+              <div className="p-12 text-center text-xs text-[#646464]">
                 No walk-in customer service tickets yet. Click <strong>+ New Service Ticket</strong> to create one.
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[820px] border-separate border-spacing-0 text-left text-xs">
+                <table className="mc-table min-w-[820px]">
                   <thead>
                     <tr>
-                      <th className="border-b border-slate-200 bg-slate-50/95 px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Ticket ID</th>
-                      <th className="border-b border-slate-200 bg-slate-50/95 px-3 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Customer</th>
-                      <th className="border-b border-slate-200 bg-slate-50/95 px-3 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Device</th>
-                      <th className="border-b border-slate-200 bg-slate-50/95 px-3 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">IMEI</th>
-                      <th className="border-b border-slate-200 bg-slate-50/95 px-3 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Reported Problem</th>
-                      <th className="border-b border-slate-200 bg-slate-50/95 px-3 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-slate-500">Charge</th>
-                      <th className="border-b border-slate-200 bg-slate-50/95 px-3 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-slate-500">Balance</th>
-                      <th className="border-b border-slate-200 bg-slate-50/95 px-3 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Status</th>
-                      <th className="border-b border-slate-200 bg-slate-50/95 px-4 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-slate-500">Action</th>
+                      <th>Ticket ID</th>
+                      <th>Customer</th>
+                      <th>Device</th>
+                      <th>IMEI</th>
+                      <th>Reported Problem</th>
+                      <th className="text-right">Charge</th>
+                      <th className="text-right">Balance</th>
+                      <th>Status</th>
+                      <th className="text-right">Action</th>
                     </tr>
                   </thead>
                   <tbody>
                     {filteredSrv.map((t) => {
                       const badge = getServiceStageBadge(t);
                       const totals = getServiceInvoiceTotals(t);
+                      const title = getServiceTicketTitle(t);
                       return (
                         <tr
                           key={t.id}
                           onClick={() => openSrvDrawer(t)}
-                          className="cursor-pointer bg-white transition hover:bg-slate-50/90"
+                          className="cursor-pointer"
                         >
-                          <td className="whitespace-nowrap border-b border-slate-100 px-4 py-3 font-mono font-bold text-[#134E35]">
+                          <td className="whitespace-nowrap font-mono text-[13px] font-semibold text-[#171717] mc-num">
                             {t.ticketNumber}
                             {t.serviceInvoiceNumber && (
-                              <span className="block text-[10px] font-normal text-slate-400">{t.serviceInvoiceNumber}</span>
+                              <span className="block text-[11px] font-normal text-[#646464]">{t.serviceInvoiceNumber}</span>
                             )}
                           </td>
-                          <td className="border-b border-slate-100 px-3 py-3">
-                            <p className="font-semibold text-slate-900">{t.customerName}</p>
-                            <p className="font-mono text-[11px] text-slate-500">{t.customerPhone || '—'}</p>
+                          <td>
+                            <p className="font-medium text-[#171717]">{t.customerName}</p>
+                            <p className="font-mono text-[11.5px] text-[#646464] mc-num">{t.customerPhone || '—'}</p>
                           </td>
-                          <td className="border-b border-slate-100 px-3 py-3">
-                            <p className="font-semibold text-slate-900">{getServiceTicketTitle(t)}</p>
-                            <p className="text-[11px] text-slate-500">{formatConfiguration(t.ram, t.storage, t.color)}</p>
+                          <td>
+                            <div className="flex items-center gap-2.5">
+                              <DeviceThumb photoUrl={t.devicePhotoUrls?.[0]} alt={title} />
+                              <div className="min-w-0">
+                                <p className="truncate font-medium text-[#171717]">{title}</p>
+                                <p className="truncate text-[11.5px] text-[#646464]">{formatConfiguration(t.ram, t.storage, t.color)}</p>
+                              </div>
+                            </div>
                           </td>
-                          <td className="whitespace-nowrap border-b border-slate-100 px-3 py-3">
+                          <td className="whitespace-nowrap">
                             <MaskedImei imei={t.imei} />
                           </td>
-                          <td className="max-w-[180px] truncate border-b border-slate-100 px-3 py-3 text-slate-600">
+                          <td className="max-w-[180px] truncate text-[#525252]">
                             {t.issueDescription || '—'}
                           </td>
-                          <td className="whitespace-nowrap border-b border-slate-100 px-3 py-3 text-right font-semibold text-slate-900 tabular-nums">
+                          <td className="whitespace-nowrap text-right font-medium text-[#171717] mc-num">
                             {totals.total > 0 ? formatCurrency(totals.total) : '—'}
                           </td>
-                          <td className={`whitespace-nowrap border-b border-slate-100 px-3 py-3 text-right font-semibold tabular-nums ${totals.balance > 0 ? 'text-rose-600' : 'text-slate-400'}`}>
+                          <td className={`whitespace-nowrap text-right font-semibold mc-num ${totals.balance > 0 ? 'mc-loss' : 'text-[#737373]'}`}>
                             {totals.total > 0 ? formatCurrency(totals.balance) : '—'}
                           </td>
-                          <td className="whitespace-nowrap border-b border-slate-100 px-3 py-3">
-                            <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${badge.cls}`}>
+                          <td className="whitespace-nowrap">
+                            <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11.5px] font-medium ${badge.cls}`}>
                               <span className={`h-1.5 w-1.5 rounded-full ${badge.dot}`} />
                               {badge.label}
                             </span>
                           </td>
-                          <td className="whitespace-nowrap border-b border-slate-100 px-4 py-3 text-right">
+                          <td className="whitespace-nowrap text-right">
                             <button
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
                                 openSrvDrawer(t);
                               }}
-                              className="min-h-0 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                              className="min-h-0 rounded-full border border-[#CFCFCF] bg-[#F5F5F5] px-3.5 py-1.5 text-[11.5px] font-semibold text-[#171717] transition hover:bg-[#171717] hover:text-white"
                             >
                               Open
                             </button>

@@ -223,37 +223,59 @@ export const FinanceAndGstPage: React.FC<{ section: 'cash_register' | 'dues' | '
             Export KYC Register PDF
           </button>
         </div>
-        <div className="overflow-x-auto rounded-2xl bg-white shadow-sm">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-emerald-50 text-[#134E35]">
-              <tr><th className="p-3">Date</th><th className="p-3">IMEI</th><th className="p-3">Device</th><th className="p-3">Seller</th><th className="p-3">ID Proof</th><th className="p-3">Photos</th><th className="p-3">Status</th><th className="p-3">Buyer</th></tr>
-            </thead>
-            <tbody className="divide-y">
-              {devices.map((d) => {
-                const photoCount = (d.kycImageUrls?.length || 0) + (d.devicePhotoUrls?.length || 0) + (d.sellerSignatureUrl ? 1 : 0);
-                return (
-                  <tr key={d.id}>
-                    <td className="p-3">{formatDate(d.purchasedAt)}</td>
-                    <td className="p-3 font-mono">{d.imei}</td>
-                    <td className="p-3 font-bold">{d.brand} {d.model}</td>
-                    <td className="p-3">{d.customerName} ({d.customerPhone})</td>
-                    <td className="p-3">{d.kycDocType} {d.kycDocNumber}</td>
-                    <td className="p-3">
-                      <button
-                        type="button"
-                        onClick={() => setKycInspectDev(d)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-[#134E35] hover:bg-emerald-50"
-                      >
-                        <ImageIcon className="h-3.5 w-3.5" /> Inspect ({photoCount})
-                      </button>
-                    </td>
-                    <td className="p-3">{d.kycComplete ? 'Verified' : 'Pending'}</td>
-                    <td className="p-3">{d.soldToCustomerName || '-'}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+        <div className="mc-table-shell">
+          <div className="overflow-x-auto">
+            <table className="mc-table min-w-[780px]">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>IMEI</th>
+                  <th>Device</th>
+                  <th>Seller</th>
+                  <th>ID Proof</th>
+                  <th>Photos</th>
+                  <th>Status</th>
+                  <th>Buyer</th>
+                </tr>
+              </thead>
+              <tbody>
+                {devices.map((d) => {
+                  const photoCount = (d.kycImageUrls?.length || 0) + (d.devicePhotoUrls?.length || 0) + (d.sellerSignatureUrl ? 1 : 0);
+                  return (
+                    <tr key={d.id}>
+                      <td className="whitespace-nowrap mc-num">{formatDate(d.purchasedAt)}</td>
+                      <td className="whitespace-nowrap font-mono text-[12.5px] text-[#525252] mc-num">{d.imei}</td>
+                      <td className="font-medium text-[#171717]">{d.brand} {d.model}</td>
+                      <td className="text-[#3F3F3F]">{d.customerName} ({d.customerPhone})</td>
+                      <td className="text-[#525252]">{d.kycDocType} {d.kycDocNumber}</td>
+                      <td>
+                        <button
+                          type="button"
+                          onClick={() => setKycInspectDev(d)}
+                          className="inline-flex min-h-0 items-center gap-1.5 rounded-full border border-[#CFCFCF] bg-[#F5F5F5] px-3 py-1.5 text-[11.5px] font-semibold text-[#171717] transition hover:bg-[#171717] hover:text-white"
+                        >
+                          <ImageIcon className="h-3.5 w-3.5" /> Inspect ({photoCount})
+                        </button>
+                      </td>
+                      <td>
+                        <span
+                          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11.5px] font-medium ${
+                            d.kycComplete
+                              ? 'bg-[#DCE8E2] text-[#1A4A33]'
+                              : 'bg-[#ECE4CF] text-[#524014]'
+                          }`}
+                        >
+                          <span className={`h-1.5 w-1.5 rounded-full ${d.kycComplete ? 'bg-[#2C7250]' : 'bg-[#917121]'}`} />
+                          {d.kycComplete ? 'Verified' : 'Pending'}
+                        </span>
+                      </td>
+                      <td className="text-[#525252]">{d.soldToCustomerName || '—'}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
 
         {kycInspectDev && (() => {

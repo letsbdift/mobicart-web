@@ -1093,69 +1093,73 @@ export const BuyPhonePage: React.FC = () => {
                 </div>
               </div>
 
-              <div className="max-h-72 overflow-x-auto overflow-y-auto rounded-xl border">
-                <table className="w-full whitespace-nowrap text-left text-xs">
-                  <thead className="bg-slate-900 text-[11px] text-white">
-                    <tr>
-                      {STANDARD_STOCK_HEADERS.map((h) => (
-                        <th key={h} className="px-3 py-2">
-                          {h}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {bulkRows.map((r, i) => (
-                      <tr key={`${r.imei}-${i}`} className="odd:bg-white even:bg-slate-50/70">
-                        <td className="px-3 py-2 font-mono text-[11px]">{r.imei || <span className="text-rose-600">Missing</span>}</td>
-                        <td className="px-3 py-2 font-mono text-[11px]">{r.imei2}</td>
-                        <td className="px-3 py-2">
-                          {r.branchId && !r.locationError ? (
-                            <span className="font-semibold text-[#134E35]">
-                              {activeBranches.find((b) => b.id === r.branchId)?.name || r.defaultLocationRaw}
-                            </span>
-                          ) : (
-                            <div className="flex flex-col gap-1">
-                              <select
-                                aria-label={`Select DefaultLocation for row ${i + 1}`}
-                                value={r.branchId}
-                                onChange={(e) => handleBulkRowBranchChange(i, e.target.value)}
-                                className="rounded-lg border border-rose-400 bg-rose-50 px-2 py-1 text-[11px] font-bold text-rose-800"
-                              >
-                                <option value="">Select Location *</option>
-                                {activeBranches.map((b) => (
-                                  <option key={b.id} value={b.id}>
-                                    {b.name}
-                                  </option>
-                                ))}
-                              </select>
-                              <span className="text-[10px] font-bold text-rose-600">
-                                {r.locationError || 'Required'}
-                              </span>
-                            </div>
-                          )}
-                        </td>
-                        <td className="px-3 py-2 font-semibold">{r.brand}</td>
-                        <td className="px-3 py-2 font-bold">{r.model}</td>
-                        <td className="px-3 py-2">{r.ram}</td>
-                        <td className="px-3 py-2">{r.storage}</td>
-                        <td className="px-3 py-2">{r.color}</td>
-                        <td className="px-3 py-2">{r.grade}</td>
-                        <td className="px-3 py-2 font-semibold text-[#134E35]">{r.statusLabel}</td>
-                        <td className="px-3 py-2 text-right tabular-nums">{r.buyPrice}</td>
-                        <td className="px-3 py-2 text-right font-bold text-[#134E35] tabular-nums">
-                          {r.sellingPrice || Math.round(r.buyPrice * 1.22)}
-                        </td>
-                        <td className="px-3 py-2 text-right tabular-nums">{r.wholesalePrice}</td>
-                        <td className="px-3 py-2 text-right tabular-nums">{r.batteryHealthPercent ?? ''}</td>
-                        <td className="px-3 py-2">{r.companyWarranty}</td>
-                        <td className="px-3 py-2">{r.sellerName}</td>
-                        <td className="px-3 py-2">{r.sellerPhone}</td>
-                        <td className="px-3 py-2">{r.notes}</td>
+              <div className="mc-table-shell">
+                <div className="max-h-72 overflow-auto">
+                  <table className="mc-table mc-table--compact whitespace-nowrap">
+                    <thead>
+                      <tr>
+                        {STANDARD_STOCK_HEADERS.map((h) => (
+                          <th key={h}>{h}</th>
+                        ))}
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {bulkRows.map((r, i) => (
+                        <tr key={`${r.imei}-${i}`}>
+                          <td className="font-mono text-[12px] mc-num">{r.imei || <span className="mc-loss">Missing</span>}</td>
+                          <td className="font-mono text-[12px] text-[#646464] mc-num">{r.imei2}</td>
+                          <td>
+                            {r.branchId && !r.locationError ? (
+                              <span className="font-medium text-[#171717]">
+                                {activeBranches.find((b) => b.id === r.branchId)?.name || r.defaultLocationRaw}
+                              </span>
+                            ) : (
+                              <div className="flex flex-col gap-1">
+                                <select
+                                  aria-label={`Select DefaultLocation for row ${i + 1}`}
+                                  value={r.branchId}
+                                  onChange={(e) => handleBulkRowBranchChange(i, e.target.value)}
+                                  className="rounded-lg border border-[#9B3131] bg-[#EBD9D9] px-2 py-1 text-[11px] font-semibold text-[#6B2121]"
+                                >
+                                  <option value="">Select Location *</option>
+                                  {activeBranches.map((b) => (
+                                    <option key={b.id} value={b.id}>
+                                      {b.name}
+                                    </option>
+                                  ))}
+                                </select>
+                                <span className="text-[10px] font-semibold mc-loss">
+                                  {r.locationError || 'Required'}
+                                </span>
+                              </div>
+                            )}
+                          </td>
+                          <td className="font-medium">{r.brand}</td>
+                          <td className="font-semibold">{r.model}</td>
+                          <td className="text-[#525252]">{r.ram}</td>
+                          <td className="text-[#525252]">{r.storage}</td>
+                          <td className="text-[#525252]">{r.color}</td>
+                          <td className="text-[#525252]">{r.grade}</td>
+                          <td>
+                            <span className="inline-flex rounded-full bg-[#DCE8E2] px-2.5 py-0.5 text-[11px] font-medium text-[#1A4A33]">
+                              {r.statusLabel}
+                            </span>
+                          </td>
+                          <td className="text-right mc-num">{r.buyPrice}</td>
+                          <td className="text-right font-semibold text-[#171717] mc-num">
+                            {r.sellingPrice || Math.round(r.buyPrice * 1.22)}
+                          </td>
+                          <td className="text-right mc-num">{r.wholesalePrice}</td>
+                          <td className="text-right mc-num">{r.batteryHealthPercent ?? ''}</td>
+                          <td className="text-[#525252]">{r.companyWarranty}</td>
+                          <td className="text-[#525252]">{r.sellerName}</td>
+                          <td className="font-mono text-[#525252] mc-num">{r.sellerPhone}</td>
+                          <td className="text-[#646464]">{r.notes}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             </div>
           )}

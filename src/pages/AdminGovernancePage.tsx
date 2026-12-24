@@ -73,16 +73,38 @@ export const AdminGovernancePage: React.FC<{ section: 'points' | 'audit' | 'gove
           ))}
         </div>
 
-        <div className="space-y-2 rounded-2xl bg-white p-4 shadow-sm text-xs">
-          <h2 className="font-extrabold">Points Ledger</h2>
-          {myEntries.map((e) => (
-            <div key={e.id} className="flex justify-between border-b py-2 last:border-0">
-              <span>{e.description} ({e.invoiceNumber})</span>
-              <span className={`font-bold ${e.points >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
-                {e.points >= 0 ? `+${e.points}` : e.points} pts
-              </span>
-            </div>
-          ))}
+        <div className="mc-table-shell">
+          <div className="border-b border-[#D8D8D8] bg-[#E3E3E3] px-4 py-3">
+            <h2 className="text-[13px] font-semibold text-[#171717]">Points Ledger</h2>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="mc-table mc-table--compact">
+              <thead>
+                <tr>
+                  <th>Description</th>
+                  <th>Invoice</th>
+                  <th className="text-right">Points</th>
+                </tr>
+              </thead>
+              <tbody>
+                {myEntries.length === 0 ? (
+                  <tr>
+                    <td colSpan={3} className="text-center text-[#646464]">No points entries yet.</td>
+                  </tr>
+                ) : (
+                  myEntries.map((e) => (
+                    <tr key={e.id}>
+                      <td>{e.description}</td>
+                      <td className="font-mono text-[12px] text-[#646464] mc-num">{e.invoiceNumber || '—'}</td>
+                      <td className={`text-right font-semibold mc-num ${e.points >= 0 ? 'mc-profit' : 'mc-loss'}`}>
+                        {e.points >= 0 ? `+${e.points}` : e.points} pts
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
     );
@@ -146,49 +168,88 @@ export const AdminGovernancePage: React.FC<{ section: 'points' | 'audit' | 'gove
       </h1>
 
       {/* Users & Approval Queue */}
-      <div className="space-y-3 rounded-2xl bg-white p-5 shadow-sm text-xs">
-        <h2 className="text-sm font-extrabold">Staff Users &amp; Admin Approval Queue ({users.length})</h2>
-        {users.map((u) => (
-          <div key={u.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3">
-            <div>
-              <p className="font-extrabold text-slate-900">{u.name} ({u.role}) {u.isCashHandler ? '• Cash Handler' : ''}</p>
-              <p className="text-slate-500">{u.email} • Branch: {u.branchId || 'Unassigned'} • Status: <strong>{u.status}</strong></p>
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {(u.status || '').toLowerCase() === 'pending' && (
-                <>
-                  <button onClick={() => approveUserAccount(u, u.role || 'Seller', branches[0]?.id || 'branch-kora', false)} className="rounded-lg bg-emerald-600 px-2.5 py-1 font-bold text-white">Approve</button>
-                  <button onClick={() => approveUserAccount(u, 'Cashier', branches[0]?.id || 'branch-kora', true)} className="rounded-lg bg-indigo-600 px-2.5 py-1 font-bold text-white">Approve as Cash Handler</button>
-                </>
-              )}
-              {u.status === 'approved' && (
-                <button
-                  onClick={async () => {
-                    try {
-                      await toggleUserStatus(u, 'disabled');
-                    } catch (err) {
-                      showToast((err as Error).message);
-                    }
-                  }}
-                  className="rounded-lg border border-rose-300 px-2.5 py-1 font-bold text-rose-700"
-                >
-                  Deactivate
-                </button>
-              )}
-              {isSuperAdmin && u.id !== currentUser?.id && u.status === 'approved' && (
-                <button
-                  onClick={async () => {
-                    await transferSuperAdmin(u);
-                    showToast(`Transferred Super Admin authority to ${u.name}`);
-                  }}
-                  className="rounded-lg bg-amber-100 px-2.5 py-1 font-bold text-amber-900"
-                >
-                  Transfer Super Admin
-                </button>
-              )}
-            </div>
-          </div>
-        ))}
+      <div className="mc-table-shell">
+        <div className="border-b border-[#D8D8D8] bg-[#E3E3E3] px-4 py-3">
+          <h2 className="text-[13px] font-semibold text-[#171717]">Staff Users &amp; Admin Approval Queue ({users.length})</h2>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="mc-table min-w-[700px]">
+            <thead>
+              <tr>
+                <th>User</th>
+                <th>Role</th>
+                <th>Branch</th>
+                <th>Status</th>
+                <th className="text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {users.map((u) => (
+                <tr key={u.id}>
+                  <td>
+                    <p className="font-medium text-[#171717]">{u.name}</p>
+                    <p className="text-[11.5px] text-[#646464]">{u.email}</p>
+                  </td>
+                  <td>
+                    <span className="text-[#3F3F3F]">{u.role}</span>
+                    {u.isCashHandler && (
+                      <span className="ml-1.5 rounded-full bg-[#DFDFDF] px-2 py-0.5 text-[10.5px] font-medium text-[#3B3B3B]">Cash Handler</span>
+                    )}
+                  </td>
+                  <td className="text-[#525252]">{u.branchId || 'Unassigned'}</td>
+                  <td>
+                    <span
+                      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium capitalize ${
+                        u.status === 'approved'
+                          ? 'bg-[#DCE8E2] text-[#1A4A33]'
+                          : u.status === 'pending'
+                            ? 'bg-[#ECE4CF] text-[#524014]'
+                            : 'bg-[#DFDFDF] text-[#3B3B3B]'
+                      }`}
+                    >
+                      {u.status}
+                    </span>
+                  </td>
+                  <td className="text-right">
+                    <div className="inline-flex flex-wrap justify-end gap-1.5">
+                      {(u.status || '').toLowerCase() === 'pending' && (
+                        <>
+                          <button onClick={() => approveUserAccount(u, u.role || 'Seller', branches[0]?.id || 'branch-kora', false)} className="min-h-0 rounded-full bg-[#171717] px-3 py-1.5 text-[11px] font-semibold text-white">Approve</button>
+                          <button onClick={() => approveUserAccount(u, 'Cashier', branches[0]?.id || 'branch-kora', true)} className="min-h-0 rounded-full border border-[#CFCFCF] bg-[#F5F5F5] px-3 py-1.5 text-[11px] font-semibold text-[#171717]">Approve as Cash Handler</button>
+                        </>
+                      )}
+                      {u.status === 'approved' && (
+                        <button
+                          onClick={async () => {
+                            try {
+                              await toggleUserStatus(u, 'disabled');
+                            } catch (err) {
+                              showToast((err as Error).message);
+                            }
+                          }}
+                          className="min-h-0 rounded-full border border-[#CFCFCF] bg-[#F5F5F5] px-3 py-1.5 text-[11px] font-semibold text-[#6B2121] hover:bg-[#EBD9D9]"
+                        >
+                          Deactivate
+                        </button>
+                      )}
+                      {isSuperAdmin && u.id !== currentUser?.id && u.status === 'approved' && (
+                        <button
+                          onClick={async () => {
+                            await transferSuperAdmin(u);
+                            showToast(`Transferred Super Admin authority to ${u.name}`);
+                          }}
+                          className="min-h-0 rounded-full bg-[#ECE4CF] px-3 py-1.5 text-[11px] font-semibold text-[#524014]"
+                        >
+                          Transfer Super Admin
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
 
       {/* Role Financial & Module Toggles */}
@@ -248,9 +309,32 @@ export const AdminGovernancePage: React.FC<{ section: 'points' | 'audit' | 'gove
               Add Branch
             </button>
           </div>
-          {branches.map((b) => (
-            <div key={b.id} className="rounded-xl bg-slate-50 px-3 py-2 font-semibold">{b.name} ({b.code || b.id})</div>
-          ))}
+          <div className="mc-table-shell">
+            <div className="overflow-x-auto">
+              <table className="mc-table mc-table--compact">
+                <thead>
+                  <tr>
+                    <th>Branch Name</th>
+                    <th>Code</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {branches.map((b) => (
+                    <tr key={b.id}>
+                      <td className="font-medium text-[#171717]">{b.name}</td>
+                      <td className="font-mono text-[12px] text-[#646464] mc-num">{b.code || b.id}</td>
+                      <td>
+                        <span className="inline-flex rounded-full bg-[#DCE8E2] px-2.5 py-0.5 text-[11px] font-medium text-[#1A4A33]">
+                          {b.isActive === false ? 'Inactive' : 'Active'}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
         </div>
       </div>
     </div>

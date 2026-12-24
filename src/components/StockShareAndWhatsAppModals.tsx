@@ -229,9 +229,9 @@ export const WhatsAppRecipientModal: React.FC<{
                 className="w-full rounded-xl border py-2 pl-8 pr-3 text-xs"
               />
             </div>
-            <div className="max-h-48 overflow-y-auto divide-y divide-slate-100 rounded-xl border">
+            <div className="max-h-48 overflow-y-auto divide-y divide-[#D8D8D8] rounded-[18px] border border-[#DCDCDC] bg-[#EBEBEB]">
               {filteredDirectory.length === 0 ? (
-                <p className="p-3 text-center text-xs text-slate-500">
+                <p className="p-3 text-center text-xs text-[#646464]">
                   No contacts matched. Switch to &ldquo;Manual Phone Entry&rdquo; above.
                 </p>
               ) : (
@@ -245,19 +245,19 @@ export const WhatsAppRecipientModal: React.FC<{
                         setSelectedDigits(c.digits);
                         setSelectedName(c.name);
                       }}
-                      className={`flex w-full items-center justify-between px-3 py-2 text-left text-xs ${
-                        chosen ? 'bg-emerald-50' : 'hover:bg-slate-50'
+                      className={`flex min-h-0 w-full items-center justify-between px-3.5 py-2.5 text-left text-xs transition ${
+                        chosen ? 'bg-[#DEDEDE]' : 'hover:bg-[#E2E2E2]'
                       }`}
                     >
                       <div className="min-w-0">
-                        <p className="truncate font-bold text-slate-900">{c.name}</p>
-                        <p className="text-[11px] text-slate-500 tabular-nums">{c.phone}</p>
+                        <p className="truncate font-semibold text-[#171717]">{c.name}</p>
+                        <p className="text-[11px] text-[#646464] mc-num">{c.phone}</p>
                       </div>
                       <span
-                        className={`ml-2 shrink-0 rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                        className={`ml-2 shrink-0 rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold ${
                           c.kind === 'Dealer'
-                            ? 'bg-indigo-100 text-indigo-800'
-                            : 'bg-emerald-100 text-emerald-800'
+                            ? 'bg-[#ECE4CF] text-[#524014]'
+                            : 'bg-[#DCE8E2] text-[#1A4A33]'
                         }`}
                       >
                         {c.kind}
@@ -596,37 +596,41 @@ export const BulkDealerShareModal: React.FC<{
           </div>
         </div>
 
-        <div className="max-h-56 overflow-x-auto overflow-y-auto rounded-xl border">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-900 text-[11px] text-white">
-              <tr>
-                <th className="px-3 py-2">IMEI</th>
-                <th className="px-3 py-2">Model</th>
-                <th className="px-3 py-2">Specs</th>
-                <th className="px-3 py-2">Grade</th>
-                <th className="px-3 py-2 text-right">Wholesale</th>
-                <th className="px-3 py-2 text-right">Retail</th>
-                <th className="px-3 py-2 text-right">Margin</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {devices.map((d) => {
-                const ws = resolveWholesalePrice(d);
-                const rt = Math.round(d.targetSellPrice || 0);
-                return (
-                  <tr key={d.id}>
-                    <td className="px-3 py-2 tabular-nums">{d.imei}</td>
-                    <td className="px-3 py-2 font-bold">{d.brand} {d.model}</td>
-                    <td className="px-3 py-2">{d.storage}/{d.ram}</td>
-                    <td className="px-3 py-2">{d.grade}</td>
-                    <td className="px-3 py-2 text-right font-bold text-[#134E35] tabular-nums">{formatCurrency(ws)}</td>
-                    <td className="px-3 py-2 text-right tabular-nums">{formatCurrency(rt)}</td>
-                    <td className="px-3 py-2 text-right text-emerald-700 tabular-nums">{formatCurrency(Math.max(0, rt - ws))}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+        <div className="mc-table-shell">
+          <div className="max-h-56 overflow-auto">
+            <table className="mc-table mc-table--compact">
+              <thead>
+                <tr>
+                  <th>IMEI</th>
+                  <th>Model</th>
+                  <th>Specs</th>
+                  <th>Grade</th>
+                  <th className="text-right">Wholesale</th>
+                  <th className="text-right">Retail</th>
+                  <th className="text-right">Margin</th>
+                </tr>
+              </thead>
+              <tbody>
+                {devices.map((d) => {
+                  const ws = resolveWholesalePrice(d);
+                  const rt = Math.round(d.targetSellPrice || 0);
+                  return (
+                    <tr key={d.id}>
+                      <td className="font-mono text-[12px] text-[#525252] mc-num">{d.imei}</td>
+                      <td className="font-medium text-[#171717]">{d.brand} {d.model}</td>
+                      <td className="text-[#525252]">{d.storage}/{d.ram}</td>
+                      <td className="text-[#525252]">{d.grade}</td>
+                      <td className="text-right font-medium text-[#3F3F3F] mc-num">{formatCurrency(ws)}</td>
+                      <td className="text-right font-medium text-[#171717] mc-num">{formatCurrency(rt)}</td>
+                      <td className={`text-right font-semibold mc-num ${rt - ws >= 0 ? 'mc-profit' : 'mc-loss'}`}>
+                        {formatCurrency(Math.max(0, rt - ws))}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
 
         <div className="rounded-xl bg-slate-50 p-3 text-[11px] text-slate-600 space-y-1">

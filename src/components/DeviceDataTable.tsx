@@ -1,5 +1,26 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Smartphone } from 'lucide-react';
+
+export const DeviceThumb: React.FC<{ photoUrl?: string; alt?: string }> = ({ photoUrl, alt = 'Device' }) => {
+  const [failed, setFailed] = useState(false);
+  const cleanUrl = (photoUrl || '').trim();
+  const valid = Boolean(cleanUrl && !cleanUrl.startsWith('file://') && !failed);
+  return (
+    <span className="mc-device-thumb" aria-hidden="true">
+      {valid ? (
+        <img
+          src={cleanUrl}
+          alt={alt}
+          loading="lazy"
+          onError={() => setFailed(true)}
+          className="h-full w-full object-cover"
+        />
+      ) : (
+        <Smartphone className="h-4 w-4 text-[#646464]" />
+      )}
+    </span>
+  );
+};
 
 export interface TableColumn<T> {
   id: string;
@@ -23,6 +44,7 @@ interface DeviceDataTableProps<T> {
   defaultSortDir?: 'asc' | 'desc';
   emptyMessage?: string;
   defaultPageSize?: number;
+  compact?: boolean;
   isRowSelected?: (row: T) => boolean;
 }
 
@@ -35,6 +57,7 @@ export function DeviceDataTable<T>({
   defaultSortDir = 'desc',
   emptyMessage = 'No devices found.',
   defaultPageSize = 15,
+  compact = false,
   isRowSelected
 }: DeviceDataTableProps<T>) {
   const [sortId, setSortId] = useState<string | undefined>(defaultSortId);
@@ -80,16 +103,16 @@ export function DeviceDataTable<T>({
 
   if (items.length === 0) {
     return (
-      <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center text-sm font-medium text-slate-400">
+      <div className="mc-table-shell px-6 py-14 text-center text-sm font-medium text-[#646464]">
         {emptyMessage}
       </div>
     );
   }
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-      <div className="max-h-[68vh] overflow-auto">
-        <table className="w-full min-w-[920px] border-separate border-spacing-0 text-left text-[13px]">
+    <div className="mc-table-shell">
+      <div className="mc-table-scroll">
+        <table className={`mc-table min-w-[920px] ${compact ? 'mc-table--compact' : ''}`}>
           <thead>
             <tr>
               {columns.map((col) => {
@@ -109,18 +132,22 @@ export function DeviceDataTable<T>({
                     key={col.id}
                     style={style}
                     onClick={() => toggleSort(col)}
-                    className={`whitespace-nowrap border-b border-slate-200 bg-slate-50/95 px-4 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 backdrop-blur-sm ${alignCls} ${col.minWidthClass || ''} ${col.sortValue ? 'cursor-pointer select-none hover:text-slate-900' : ''} ${col.stickyDivider ? 'border-r border-slate-200/80' : ''}`}
+                    className={`${alignCls} ${col.minWidthClass || ''} ${col.sortValue ? 'cursor-pointer select-none hover:text-[#171717]' : ''} ${col.stickyDivider ? 'border-r border-[#D8D8D8]' : ''}`}
                   >
                     {col.headerRender ? (
                       col.headerRender()
                     ) : (
-                      <span className={`inline-flex items-center gap-1 ${col.align === 'right' ? 'justify-end' : ''}`}>
+                      <span className={`inline-flex items-center gap-1.5 ${col.align === 'right' ? 'justify-end' : ''}`}>
                         {col.label}
-                        {col.sortValue && active && (
-                          sortDir === 'asc' ? (
-                            <ArrowUp className="h-3 w-3 text-[#134E35]" />
+                        {col.sortValue && (
+                          active ? (
+                            sortDir === 'asc' ? (
+                              <ArrowUp className="h-3.5 w-3.5 text-[#171717]" />
+                            ) : (
+                              <ArrowDown className="h-3.5 w-3.5 text-[#171717]" />
+                            )
                           ) : (
-                            <ArrowDown className="h-3 w-3 text-[#134E35]" />
+                            <ArrowUpDown className="h-3 w-3 text-[#8E8E8E]" />
                           )
                         )}
                       </span>
@@ -137,12 +164,17 @@ export function DeviceDataTable<T>({
                 <tr
                   key={rowKey(row)}
                   onClick={onRowClick ? () => onRowClick(row) : undefined}
-                  className={`group transition-colors ${selected ? 'bg-emerald-50/55 hover:bg-emerald-50/80' : 'bg-white hover:bg-slate-50/90'} ${onRowClick ? 'cursor-pointer' : ''}`}
+                  className={`group ${selected ? 'mc-row-selected' : ''} ${onRowClick ? 'cursor-pointer' : ''}`}
                 >
                   {columns.map((col) => {
                     const isStickyLeft = col.stickyLeftPx !== undefined;
                     const alignCls =
                       col.align === 'right' ? 'text-right' : col.align === 'center' ? 'text-center' : 'text-left';
+                    const stickyBg = isStickyLeft
+                      ? selected
+                        ? 'bg-[#DEDEDE] group-hover:bg-[#D8D8D8]'
+                        : 'bg-[#EBEBEB] group-hover:bg-[#E2E2E2]'
+                      : '';
                     const style: React.CSSProperties = {
                       ...(col.widthPx ? { width: col.widthPx, minWidth: col.widthPx, maxWidth: col.widthPx } : {}),
                       ...(isStickyLeft ? { position: 'sticky', left: col.stickyLeftPx, zIndex: 10 } : {})
@@ -151,7 +183,7 @@ export function DeviceDataTable<T>({
                       <td
                         key={col.id}
                         style={style}
-                        className={`whitespace-nowrap border-b border-slate-200/70 px-4 py-3.5 text-slate-800 tabular-nums ${alignCls} ${isStickyLeft ? (selected ? 'bg-emerald-50/95 group-hover:bg-emerald-50' : 'bg-white group-hover:bg-slate-50') : ''} ${col.stickyDivider ? 'border-r border-slate-200/70' : ''}`}
+                        className={`whitespace-nowrap mc-num ${alignCls} ${stickyBg} ${col.stickyDivider ? 'border-r border-[#D8D8D8]' : ''}`}
                       >
                         {col.render(row)}
                       </td>
@@ -164,13 +196,14 @@ export function DeviceDataTable<T>({
         </table>
       </div>
 
-      {/* Minimal Pagination Footer */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-white px-4 py-2.5 text-xs text-slate-500">
-        <span className="tabular-nums">
-          {startIdx + 1}–{endIdx} of <span className="font-semibold text-slate-800">{totalCount}</span>
+      {/* Compact Monochrome Pagination Footer */}
+      <div className="mc-table-footer flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs text-[#646464]">
+        <span className="mc-num">
+          Showing <span className="font-semibold text-[#171717]">{startIdx + 1}–{endIdx}</span> of{' '}
+          <span className="font-semibold text-[#171717]">{totalCount}</span>
         </span>
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="inline-flex items-center gap-1 rounded-full bg-[#DFDFDF] p-0.5">
             {[15, 30, 50].map((sz) => (
               <button
                 key={sz}
@@ -179,8 +212,8 @@ export function DeviceDataTable<T>({
                   setPageSize(sz);
                   setPage(0);
                 }}
-                className={`rounded-lg px-2 py-1 text-[11px] font-medium transition ${
-                  pageSize === sz ? 'bg-[#134E35] text-white' : 'text-slate-500 hover:bg-slate-100 hover:text-slate-800'
+                className={`min-h-0 rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                  pageSize === sz ? 'bg-[#171717] text-white' : 'text-[#525252] hover:text-[#171717]'
                 }`}
               >
                 {sz}
@@ -193,11 +226,11 @@ export function DeviceDataTable<T>({
               disabled={safePage === 0}
               aria-label="Previous page"
               onClick={() => setPage((p) => Math.max(0, p - 1))}
-              className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-35"
+              className="flex h-8 w-8 min-h-0 items-center justify-center rounded-full border border-[#CFCFCF] bg-[#EBEBEB] text-[#171717] transition hover:bg-[#DEDEDE] disabled:cursor-not-allowed disabled:opacity-35"
             >
               <ChevronLeft className="h-3.5 w-3.5" />
             </button>
-            <span className="px-2 text-[11px] font-medium tabular-nums text-slate-700">
+            <span className="rounded-full bg-[#DCDCDC] px-3 py-1 text-[11px] font-semibold text-[#171717] mc-num">
               {safePage + 1} / {totalPages}
             </span>
             <button
@@ -205,7 +238,7 @@ export function DeviceDataTable<T>({
               disabled={safePage + 1 >= totalPages}
               aria-label="Next page"
               onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
-              className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-35"
+              className="flex h-8 w-8 min-h-0 items-center justify-center rounded-full border border-[#CFCFCF] bg-[#EBEBEB] text-[#171717] transition hover:bg-[#DEDEDE] disabled:cursor-not-allowed disabled:opacity-35"
             >
               <ChevronRight className="h-3.5 w-3.5" />
             </button>

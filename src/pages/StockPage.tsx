@@ -46,7 +46,7 @@ import {
   splitMaskedImei
 } from '../utils/stockDisplay';
 import { BarcodeScannerModal, BarcodeSvg } from '../components/BarcodeWidgets';
-import { DeviceDataTable, TableColumn } from '../components/DeviceDataTable';
+import { DeviceDataTable, DeviceThumb, TableColumn } from '../components/DeviceDataTable';
 import { LightboxState, PhotoGallerySection, PhotoLightboxModal } from '../components/PhotoGalleryLightbox';
 import { BulkDealerShareModal, SingleCustomerSharePreviewModal } from '../components/StockShareAndWhatsAppModals';
 import {
@@ -81,49 +81,49 @@ function getDisplayStatus(d: PhoneDevice): { label: string; badgeClass: string; 
   if (d.status === DeviceStatus.SOLD) {
     return {
       label: 'Sold',
-      badgeClass: 'bg-sky-50 text-sky-700 ring-1 ring-inset ring-sky-200/80',
-      dotClass: 'bg-sky-500'
+      badgeClass: 'bg-[#DCE3EC] text-[#1E2E42]',
+      dotClass: 'bg-[#3C5878]'
     };
   }
   if (d.status === DeviceStatus.IN_REPAIR) {
     return {
       label: 'Under Repair',
-      badgeClass: 'bg-orange-50 text-orange-700 ring-1 ring-inset ring-orange-200/80',
-      dotClass: 'bg-orange-500'
+      badgeClass: 'bg-[#EDE0D4] text-[#5B3516]',
+      dotClass: 'bg-[#945824]'
     };
   }
   if (d.status === DeviceStatus.RESERVED) {
     return {
       label: 'Reserved',
-      badgeClass: 'bg-slate-100 text-slate-700 ring-1 ring-inset ring-slate-200',
-      dotClass: 'bg-slate-400'
+      badgeClass: 'bg-[#DFDFDF] text-[#3B3B3B]',
+      dotClass: 'bg-[#737373]'
     };
   }
   if (d.status === DeviceStatus.IN_TRANSIT) {
     return {
       label: 'In Transit',
-      badgeClass: 'bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-200/80',
-      dotClass: 'bg-amber-500'
+      badgeClass: 'bg-[#ECE4CF] text-[#524014]',
+      dotClass: 'bg-[#917121]'
     };
   }
   if (d.discrepancyFlag) {
     return {
       label: 'Missing / Discrepancy',
-      badgeClass: 'bg-rose-50 text-rose-700 ring-1 ring-inset ring-rose-200/80',
-      dotClass: 'bg-rose-500'
+      badgeClass: 'bg-[#EBD9D9] text-[#6B2121]',
+      dotClass: 'bg-[#9B3131]'
     };
   }
   if (isDealerRelatedDevice(d) && !isReadyToSellDevice(d)) {
     return {
       label: 'Dealer',
-      badgeClass: 'bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-200/80',
-      dotClass: 'bg-amber-500'
+      badgeClass: 'bg-[#ECE4CF] text-[#524014]',
+      dotClass: 'bg-[#917121]'
     };
   }
   return {
     label: 'Ready to Sell',
-    badgeClass: 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200/80',
-    dotClass: 'bg-emerald-500'
+    badgeClass: 'bg-[#DCE8E2] text-[#1A4A33]',
+    dotClass: 'bg-[#2C7250]'
   };
 }
 
@@ -591,7 +591,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
             onChange={toggleSelectAllFiltered}
             aria-label="Select all devices"
             title="Select all"
-            className="h-4 w-4 cursor-pointer rounded accent-[#134E35]"
+            className="h-4 w-4 cursor-pointer rounded accent-[#171717]"
           />
         ),
         render: (d) => (
@@ -610,7 +610,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                 setSelectedRowIds((prev) => ({ ...prev, [d.id]: e.target.checked }));
               }}
               aria-label={`Select ${normalizeBrandCase(d.brand || d.Brand)} ${formatCleanModelName(d.brand || d.Brand, d.model || d.Model)}`}
-              className="h-4 w-4 cursor-pointer rounded accent-[#134E35]"
+              className="h-4 w-4 cursor-pointer rounded accent-[#171717]"
             />
           </div>
         )
@@ -628,8 +628,9 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
           const cleanModel = formatCleanModelName(cleanBrand, d.model || d.Model);
           const sideBySide = [cleanBrand, cleanModel !== '—' ? cleanModel : ''].filter(Boolean).join(' ') || '—';
           return (
-            <div className="max-w-[220px]">
-              <p className="truncate font-semibold text-slate-900">{sideBySide}</p>
+            <div className="flex max-w-[240px] items-center gap-3">
+              <DeviceThumb photoUrl={d.devicePhotoUrls?.[0]} alt={sideBySide} />
+              <p className="truncate text-[14px] font-medium text-[#171717]">{sideBySide}</p>
             </div>
           );
         }
@@ -639,7 +640,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
         label: 'Configuration',
         sortValue: (d) => formatConfiguration(d.ram || d.RAM, d.storage || d.Storage, d.color || d.Color),
         render: (d) => (
-          <span className="text-[12px] text-slate-600">
+          <span className="text-[13px] text-[#525252]">
             {formatConfiguration(d.ram || d.RAM, d.storage || d.Storage, d.color || d.Color)}
           </span>
         )
@@ -653,13 +654,13 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
           const parts = splitMaskedImei(fullImei);
           const isCopied = copiedId === d.id;
           return (
-            <div className="inline-flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-              <span className="font-mono text-[12px] tracking-tight text-slate-500">
+            <div className="inline-flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+              <span className="font-mono text-[12.5px] tracking-tight text-[#646464] mc-num">
                 {parts ? (
                   <>
                     <span>{parts.prefix}</span>
-                    <span className="text-slate-400">{parts.mask}</span>
-                    <span className="font-bold text-slate-900">{parts.tail}</span>
+                    <span className="text-[#9A9A9A]">{parts.mask}</span>
+                    <span className="font-semibold text-[#171717]">{parts.tail}</span>
                   </>
                 ) : (
                   '—'
@@ -671,9 +672,9 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                   onClick={() => handleCopyImei(d.id, fullImei)}
                   title="Copy full IMEI"
                   aria-label="Copy full IMEI"
-                  className="min-h-0 rounded-md p-1 text-slate-400 transition hover:bg-slate-100 hover:text-[#134E35]"
+                  className="mc-action-btn !h-7 !w-7"
                 >
-                  {isCopied ? <Check className="h-3.5 w-3.5 text-[#134E35]" /> : <Copy className="h-3.5 w-3.5" />}
+                  {isCopied ? <Check className="h-3.5 w-3.5 mc-profit" /> : <Copy className="h-3.5 w-3.5" />}
                 </button>
               )}
             </div>
@@ -684,7 +685,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
         id: 'grade',
         label: 'Grade',
         sortValue: (d) => d.grade || d.Grade || '',
-        render: (d) => <span className="text-[12px] font-medium text-slate-700">{d.grade || d.Grade || '—'}</span>
+        render: (d) => <span className="text-[13px] font-medium text-[#3F3F3F]">{d.grade || d.Grade || '—'}</span>
       }
     ];
 
@@ -703,9 +704,9 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
           const warn = getReadyPriceWarning(d);
           if (totalCost <= 0) {
             return (
-              <span className="inline-flex items-center justify-end gap-1 text-[12px] font-medium text-slate-400">
+              <span className="inline-flex items-center justify-end gap-1 text-[13px] font-medium text-[#737373] mc-num">
                 {warn.missingBuy && (
-                  <span title="Ready to Sell — missing Buy Price" className="text-amber-500">
+                  <span title="Ready to Sell — missing Buy Price" className="text-[#8A611C]">
                     <AlertTriangle className="h-3.5 w-3.5" />
                   </span>
                 )}
@@ -714,14 +715,14 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
             );
           }
           return (
-            <div className="text-right">
-              <span className="text-[12px] font-semibold text-slate-800">{formatCurrency(totalCost)}</span>
+            <div className="text-right mc-num">
+              <span className="text-[13.5px] font-medium text-[#3F3F3F]">{formatCurrency(totalCost)}</span>
               {repair > 0 ? (
-                <p className="text-[10px] font-medium text-amber-700" title={`Purchase ${formatCurrency(buy)} + Repair ${formatCurrency(repair)}`}>
+                <p className="text-[11px] font-medium text-[#646464]" title={`Purchase ${formatCurrency(buy)} + Repair ${formatCurrency(repair)}`}>
                   {formatCurrency(buy)} + {formatCurrency(repair)} rep
                 </p>
               ) : foldedRepair > 0 ? (
-                <p className="text-[10px] font-medium text-amber-700" title={`Original ${formatCurrency(origBuy)} + Approved Repair ${formatCurrency(foldedRepair)}`}>
+                <p className="text-[11px] font-medium text-[#646464]" title={`Original ${formatCurrency(origBuy)} + Approved Repair ${formatCurrency(foldedRepair)}`}>
                   {formatCurrency(origBuy)} + {formatCurrency(foldedRepair)} rep
                 </p>
               ) : null}
@@ -741,9 +742,9 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
         const warn = getReadyPriceWarning(d);
         if (v <= 0) {
           return (
-            <span className="inline-flex items-center justify-end gap-1 text-[12px] font-medium text-slate-400">
+            <span className="inline-flex items-center justify-end gap-1 text-[13px] font-medium text-[#737373] mc-num">
               {warn.missingSell && (
-                <span title="Ready to Sell — missing Sell Price" className="text-amber-500">
+                <span title="Ready to Sell — missing Sell Price" className="text-[#8A611C]">
                   <AlertTriangle className="h-3.5 w-3.5" />
                 </span>
               )}
@@ -751,7 +752,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
             </span>
           );
         }
-        return <span className="text-[13px] font-semibold text-slate-900">{formatCurrency(v)}</span>;
+        return <span className="text-[14px] font-medium text-[#171717] mc-num">{formatCurrency(v)}</span>;
       }
     });
 
@@ -767,18 +768,18 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
         render: (d) => {
           const pnl = computeDevicePnl(d);
           if (pnl.value === null) {
-            return <span className="text-[12px] text-slate-400">—</span>;
+            return <span className="text-[13px] text-[#737373] mc-num">—</span>;
           }
           const colorCls =
             pnl.value > 0
-              ? 'text-emerald-700'
+              ? 'mc-profit'
               : pnl.value < 0
-                ? 'text-rose-600'
-                : 'text-slate-600';
+                ? 'mc-loss'
+                : 'text-[#525252]';
           return (
             <span
               title={pnl.isRealized ? 'Realized Profit & Loss (Sold)' : 'Projected Profit & Loss (Sell − Buy − Repair)'}
-              className={`text-[12px] font-semibold ${colorCls}`}
+              className={`text-[13.5px] font-semibold mc-num ${colorCls}`}
             >
               {formatSignedCurrency(pnl.value)}
             </span>
@@ -797,7 +798,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
           const warn = getReadyPriceWarning(d);
           return (
             <div className="inline-flex items-center gap-1.5">
-              <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${st.badgeClass}`}>
+              <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11.5px] font-medium ${st.badgeClass}`}>
                 <span className={`h-1.5 w-1.5 rounded-full ${st.dotClass}`} />
                 {st.label}
               </span>
@@ -805,7 +806,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                 <span
                   title={warn.tooltip}
                   aria-label={warn.tooltip}
-                  className="inline-flex text-amber-500"
+                  className="inline-flex text-[#8A611C]"
                 >
                   <AlertTriangle className="h-3.5 w-3.5" />
                 </span>
@@ -818,20 +819,20 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
         id: 'location',
         label: 'Location',
         sortValue: (d) => resolveLocation(d),
-        render: (d) => <span className="text-[12px] text-slate-600">{resolveLocation(d)}</span>
+        render: (d) => <span className="text-[13px] text-[#525252]">{resolveLocation(d)}</span>
       },
       {
         id: 'actions',
         label: 'Actions',
         align: 'right',
         render: (dev) => (
-          <div className="inline-flex items-center gap-0.5" onClick={(e) => e.stopPropagation()}>
+          <div className="inline-flex items-center justify-end gap-0.5" onClick={(e) => e.stopPropagation()}>
             <button
               type="button"
               onClick={() => setDetailDev(dev)}
               title="View Details"
               aria-label="View Details"
-              className="min-h-0 rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-900"
+              className="mc-action-btn"
             >
               <Eye className="h-4 w-4" />
             </button>
@@ -841,7 +842,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                 disabled
                 title="Locked while In Transit"
                 aria-label="Locked while In Transit"
-                className="min-h-0 cursor-not-allowed rounded-lg p-1.5 text-amber-400/80"
+                className="mc-action-btn"
               >
                 <Lock className="h-4 w-4" />
               </button>
@@ -851,7 +852,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                 onClick={() => setEditDev(dev)}
                 title="Edit"
                 aria-label="Edit"
-                className="min-h-0 rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-900"
+                className="mc-action-btn"
               >
                 <Edit3 className="h-4 w-4" />
               </button>
@@ -861,7 +862,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
               onClick={() => openLabelsFor([dev])}
               title="Generate Label"
               aria-label="Generate Label"
-              className="min-h-0 rounded-lg p-1.5 text-slate-400 transition hover:bg-emerald-50 hover:text-[#134E35]"
+              className="mc-action-btn"
             >
               <Tag className="h-4 w-4" />
             </button>
@@ -870,7 +871,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
               onClick={() => setSingleShareDevice(dev)}
               title="Share"
               aria-label="Share"
-              className="min-h-0 rounded-lg p-1.5 text-slate-400 transition hover:bg-emerald-50 hover:text-[#134E35]"
+              className="mc-action-btn"
             >
               <Share2 className="h-4 w-4" />
             </button>
@@ -879,7 +880,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
               onClick={() => setHistoryDev(dev)}
               title="History"
               aria-label="History"
-              className="min-h-0 rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-900"
+              className="mc-action-btn"
             >
               <History className="h-4 w-4" />
             </button>
@@ -1044,8 +1045,8 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
           </div>
 
           {/* Prominent IMEI Search Field with Barcode Scanner */}
-          <div className="flex items-stretch overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] focus-within:border-[#134E35] focus-within:ring-1 focus-within:ring-[#134E35]">
-            <span className="flex items-center pl-4 text-slate-400">
+          <div className="flex items-stretch overflow-hidden rounded-full border border-[#DCDCDC] bg-[#EBEBEB] focus-within:border-[#171717] focus-within:bg-[#F5F5F5]">
+            <span className="flex items-center pl-4 text-[#646464]">
               <Search className="h-4 w-4" />
             </span>
             <input
@@ -1053,7 +1054,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search IMEI, brand, model, or seller..."
-              className="min-w-0 flex-1 bg-transparent px-3 py-3 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
+              className="min-w-0 flex-1 bg-transparent px-3 py-2.5 text-sm text-[#171717] placeholder:text-[#7A7A7A] focus:outline-none"
             />
             {searchQuery && (
               <button
@@ -1063,7 +1064,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                   searchInputRef.current?.focus();
                 }}
                 aria-label="Clear search"
-                className="min-h-0 px-2.5 text-slate-400 hover:text-slate-700"
+                className="min-h-0 px-2.5 text-[#646464] hover:text-[#171717]"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -1072,7 +1073,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
               type="button"
               onClick={() => setScannerOpen(true)}
               title="Scan IMEI barcode"
-              className="flex shrink-0 items-center gap-1.5 border-l border-slate-200 px-4 py-2 text-xs font-semibold text-[#134E35] transition hover:bg-emerald-50"
+              className="flex min-h-0 shrink-0 items-center gap-1.5 border-l border-[#D4D4D4] px-4 py-2 text-xs font-semibold text-[#171717] transition hover:bg-[#DFDFDF]"
             >
               <QrCode className="h-4 w-4" /> Scan
             </button>
@@ -1085,7 +1086,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
               <div
                 role="tablist"
                 aria-label="Primary stock status"
-                className="inline-flex items-center gap-0.5 rounded-full border border-slate-200/80 bg-slate-100/90 p-1"
+                className="inline-flex items-center gap-0.5 rounded-full border border-[#DCDCDC] bg-[#EBEBEB] p-1"
               >
                 {(
                   [
@@ -1103,30 +1104,24 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                     onClick={() => setStatusTab(t.key)}
                     className={`min-h-0 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
                       statusTab === t.key
-                        ? t.key === 'ready'
-                          ? 'bg-[#134E35] text-white shadow-sm'
-                          : t.key === 'transit'
-                            ? 'bg-amber-600 text-white shadow-sm'
-                            : t.key === 'sold'
-                              ? 'bg-sky-700 text-white shadow-sm'
-                              : 'bg-white text-slate-900 shadow-sm'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'bg-[#171717] text-white'
+                        : 'text-[#525252] hover:bg-[#E0E0E0] hover:text-[#171717]'
                     }`}
                   >
-                    {t.label} <span className="ml-1 opacity-75 tabular-nums">{t.count}</span>
+                    {t.label} <span className="ml-1 opacity-75 mc-num">{t.count}</span>
                   </button>
                 ))}
               </div>
 
-              <span className="hidden h-5 w-px bg-slate-200 sm:inline-block" aria-hidden="true" />
+              <span className="hidden h-5 w-px bg-[#D8D8D8] sm:inline-block" aria-hidden="true" />
 
               {/* Overlapping Tag / Channel Filters */}
               <div className="inline-flex items-center gap-1.5" title="Channel filters can overlap with status tabs">
-                <span className="text-[11px] font-medium uppercase tracking-wide text-slate-400">Tags:</span>
+                <span className="text-[11px] font-medium uppercase tracking-wide text-[#737373]">Tags:</span>
                 {(
                   [
-                    { key: 'share', label: 'Share', count: counts.share, activeCls: 'border-emerald-300 bg-emerald-50 text-emerald-800' },
-                    { key: 'dealer', label: 'Dealer', count: counts.dealer, activeCls: 'border-amber-300 bg-amber-50 text-amber-800' }
+                    { key: 'share', label: 'Share', count: counts.share },
+                    { key: 'dealer', label: 'Dealer', count: counts.dealer }
                   ] as const
                 ).map((f) => {
                   const active = channelFilter === f.key;
@@ -1135,25 +1130,25 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                       key={f.key}
                       type="button"
                       onClick={() => setChannelFilter(active ? 'none' : f.key)}
-                      className={`min-h-0 rounded-full border border-dashed px-3 py-1 text-xs font-medium transition ${
+                      className={`min-h-0 rounded-full border px-3 py-1 text-xs font-medium transition ${
                         active
-                          ? `${f.activeCls} border-solid font-semibold`
-                          : 'border-slate-300 bg-white text-slate-600 hover:border-slate-400 hover:text-slate-900'
+                          ? 'border-[#171717] bg-[#171717] text-white font-semibold'
+                          : 'border-dashed border-[#C7C7C7] bg-[#EBEBEB] text-[#525252] hover:border-[#9E9E9E] hover:text-[#171717]'
                       }`}
                     >
-                      {f.label} <span className="ml-1 opacity-70 tabular-nums">{f.count}</span>
+                      {f.label} <span className="ml-1 opacity-70 mc-num">{f.count}</span>
                     </button>
                   );
                 })}
               </div>
 
-              <div className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700">
-                <MapPin className="h-3.5 w-3.5 text-slate-400" />
+              <div className="inline-flex items-center gap-1 rounded-full border border-[#DCDCDC] bg-[#EBEBEB] px-3 py-1.5 text-xs font-medium text-[#3F3F3F]">
+                <MapPin className="h-3.5 w-3.5 text-[#646464]" />
                 <select
                   aria-label="Filter by Location"
                   value={locationFilter}
                   onChange={(e) => setLocationFilter(e.target.value)}
-                  className="bg-transparent text-xs font-medium text-slate-700 focus:outline-none"
+                  className="bg-transparent text-xs font-medium text-[#171717] focus:outline-none"
                 >
                   <option value="ALL">All Locations</option>
                   {branches.map((b) => (
@@ -1171,8 +1166,8 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                 onClick={() => setFiltersOpen((v) => !v)}
                 className={`min-h-0 flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium transition ${
                   filtersOpen || activeAdvancedCount > 0
-                    ? 'border-[#134E35] bg-emerald-50 text-[#134E35]'
-                    : 'border-slate-200 bg-white text-slate-600 hover:text-slate-900'
+                    ? 'border-[#171717] bg-[#171717] text-white'
+                    : 'border-[#DCDCDC] bg-[#EBEBEB] text-[#3F3F3F] hover:bg-[#E0E0E0] hover:text-[#171717]'
                 }`}
               >
                 <SlidersHorizontal className="h-3.5 w-3.5" />
@@ -1182,7 +1177,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                 <button
                   type="button"
                   onClick={clearAllFilters}
-                  className="min-h-0 text-xs font-medium text-slate-500 hover:text-slate-900"
+                  className="min-h-0 text-xs font-medium text-[#646464] hover:text-[#171717]"
                 >
                   Clear
                 </button>
@@ -1192,28 +1187,28 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
 
           {/* Collapsible Advanced Filters */}
           {filtersOpen && (
-            <div className="grid grid-cols-2 gap-2.5 rounded-2xl border border-slate-200 bg-white p-3.5 sm:grid-cols-4">
-              <select value={brandFilter} onChange={(e) => setBrandFilter(e.target.value)} className="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs text-slate-700 focus:bg-white focus:outline-none">
+            <div className="grid grid-cols-2 gap-2.5 rounded-[18px] border border-[#DCDCDC] bg-[#EBEBEB] p-3.5 sm:grid-cols-4">
+              <select value={brandFilter} onChange={(e) => setBrandFilter(e.target.value)} className="rounded-xl border border-[#D4D4D4] bg-[#F5F5F5] px-3 py-2 text-xs text-[#171717] focus:bg-white focus:outline-none">
                 <option value="All">All Brands</option>
                 {filterOptions.brands.map((b) => <option key={b} value={b}>{b}</option>)}
               </select>
-              <select value={ramFilter} onChange={(e) => setRamFilter(e.target.value)} className="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs text-slate-700 focus:bg-white focus:outline-none">
+              <select value={ramFilter} onChange={(e) => setRamFilter(e.target.value)} className="rounded-xl border border-[#D4D4D4] bg-[#F5F5F5] px-3 py-2 text-xs text-[#171717] focus:bg-white focus:outline-none">
                 <option value="All">All RAM</option>
                 {filterOptions.rams.map((r) => <option key={r} value={r}>{r}</option>)}
               </select>
-              <select value={storageFilter} onChange={(e) => setStorageFilter(e.target.value)} className="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs text-slate-700 focus:bg-white focus:outline-none">
+              <select value={storageFilter} onChange={(e) => setStorageFilter(e.target.value)} className="rounded-xl border border-[#D4D4D4] bg-[#F5F5F5] px-3 py-2 text-xs text-[#171717] focus:bg-white focus:outline-none">
                 <option value="All">All Storage</option>
                 {filterOptions.storages.map((s) => <option key={s} value={s}>{s}</option>)}
               </select>
-              <select value={colorFilter} onChange={(e) => setColorFilter(e.target.value)} className="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs text-slate-700 focus:bg-white focus:outline-none">
+              <select value={colorFilter} onChange={(e) => setColorFilter(e.target.value)} className="rounded-xl border border-[#D4D4D4] bg-[#F5F5F5] px-3 py-2 text-xs text-[#171717] focus:bg-white focus:outline-none">
                 <option value="All">All Colours</option>
                 {filterOptions.colors.map((c) => <option key={c} value={c}>{c}</option>)}
               </select>
-              <select value={gradeFilter} onChange={(e) => setGradeFilter(e.target.value)} className="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs text-slate-700 focus:bg-white focus:outline-none">
+              <select value={gradeFilter} onChange={(e) => setGradeFilter(e.target.value)} className="rounded-xl border border-[#D4D4D4] bg-[#F5F5F5] px-3 py-2 text-xs text-[#171717] focus:bg-white focus:outline-none">
                 <option value="All">All Grades</option>
                 {filterOptions.grades.map((g) => <option key={g} value={g}>{g}</option>)}
               </select>
-              <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs text-slate-700 focus:bg-white focus:outline-none">
+              <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="rounded-xl border border-[#D4D4D4] bg-[#F5F5F5] px-3 py-2 text-xs text-[#171717] focus:bg-white focus:outline-none">
                 <option value="All">All Statuses</option>
                 <option value="Ready to Sell">Ready to Sell</option>
                 <option value="In Transit">In Transit</option>
@@ -1229,7 +1224,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                 value={minPrice}
                 onChange={(e) => setMinPrice(e.target.value)}
                 placeholder="Min Sell Price (₹)"
-                className="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs text-slate-700 focus:bg-white focus:outline-none"
+                className="rounded-xl border border-[#D4D4D4] bg-[#F5F5F5] px-3 py-2 text-xs text-[#171717] focus:bg-white focus:outline-none"
               />
               <input
                 type="number"
@@ -1237,7 +1232,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                 value={maxPrice}
                 onChange={(e) => setMaxPrice(e.target.value)}
                 placeholder="Max Sell Price (₹)"
-                className="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs text-slate-700 focus:bg-white focus:outline-none"
+                className="rounded-xl border border-[#D4D4D4] bg-[#F5F5F5] px-3 py-2 text-xs text-[#171717] focus:bg-white focus:outline-none"
               />
             </div>
           )}

@@ -73,3 +73,135 @@
 .mc-drawer-in {
   animation: mcDrawerSlideIn 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
+
+/* ===== Monochrome Enterprise Table Foundation ===== */
+.mc-table-shell {
+  background-color: #ebebeb;
+  border: 1px solid #dcdcdc;
+  border-radius: 22px;
+  overflow: hidden;
+}
+
+.mc-table-scroll {
+  overflow-x: auto;
+  overflow-y: auto;
+  max-height: 68vh;
+  background-color: #ebebeb;
+}
+
+.mc-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  text-align: left;
+  background-color: #ebebeb;
+}
+
+.mc-table thead th {
+  background-color: #e3e3e3;
+  height: 50px;
+  padding: 0 14px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #646464;
+  letter-spacing: 0.01em;
+  border-bottom: 1px solid #d8d8d8;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.mc-table tbody tr {
+  background-color: #ebebeb;
+  transition: background-color 140ms ease;
+}
+
+.mc-table tbody tr:hover {
+  background-color: #e2e2e2;
+}
+
+.mc-table tbody tr.mc-row-selected {
+  background-color: #dedede;
+}
+
+.mc-table tbody tr.mc-row-selected:hover {
+  background-color: #d8d8d8;
+}
+
+.mc-table tbody td {
+  height: 58px;
+  padding: 8px 14px;
+  font-size: 14px;
+  font-weight: 500;
+  color: #171717;
+  border-bottom: 1px solid #d8d8d8;
+  vertical-align: middle;
+}
+
+.mc-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.mc-table--compact thead th {
+  height: 44px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+
+.mc-table--compact tbody td {
+  height: 48px;
+  padding: 6px 12px;
+  font-size: 13px;
+}
+
+.mc-table-footer {
+  background-color: #e7e7e7;
+  border-top: 1px solid #d8d8d8;
+}
+
+.mc-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  min-height: 0;
+  border-radius: 9999px;
+  color: #525252;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.mc-action-btn:hover:not(:disabled) {
+  background-color: #d6d6d6;
+  color: #171717;
+}
+
+.mc-action-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.mc-device-thumb {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  background-color: #dedede;
+  border: 1px solid #d4d4d4;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  color: #646464;
+}
+
+.mc-num {
+  font-variant-numeric: tabular-nums;
+}
+
+.mc-profit {
+  color: #1f5a3e;
+}
+
+.mc-loss {
+  color: #9b3131;
+}
