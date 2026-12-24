@@ -1026,7 +1026,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                   isSeller || kpiSummary.realizedCount === 0
                     ? 'text-slate-900'
                     : kpiSummary.realizedProfit > 0
-                      ? 'text-emerald-700'
+                      ? 'text-[#234E29]'
                       : kpiSummary.realizedProfit < 0
                         ? 'text-rose-600'
                         : 'text-slate-900'
@@ -1250,9 +1250,9 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
 
           {/* Contextual Bulk Actions Bar */}
           {selectedDevices.length > 0 && (
-            <div className="sticky bottom-16 z-30 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-700/80 bg-slate-900 px-4 py-3 text-white shadow-[0_14px_36px_-10px_rgba(15,23,42,0.5)] lg:bottom-4">
+            <div className="sticky bottom-16 z-30 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-700/80 bg-[#171717] px-4 py-3 text-white shadow-[0_14px_36px_-10px_rgba(15,23,42,0.5)] lg:bottom-4">
               <div className="flex items-center gap-2.5">
-                <span className="inline-flex h-6 min-w-[24px] items-center justify-center rounded-full bg-emerald-500 px-2 text-[11px] font-bold text-white tabular-nums">
+                <span className="inline-flex h-6 min-w-[24px] items-center justify-center rounded-full bg-[#2C7250] px-2 text-[11px] font-bold text-white tabular-nums">
                   {selectedDevices.length}
                 </span>
                 <span className="text-xs font-semibold">selected</span>
@@ -1283,7 +1283,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                     type="button"
                     disabled={bulkUpdating}
                     onClick={handleBulkStatusUpdate}
-                    className="min-h-0 border-l border-slate-600 bg-[#134E35] px-2.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[#1a6344] disabled:opacity-60"
+                    className="min-h-0 border-l border-slate-600 bg-[#171717] px-2.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[#2A2A2A] disabled:opacity-60"
                   >
                     {bulkUpdating ? 'Saving...' : 'Update Status'}
                   </button>
@@ -1325,7 +1325,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                 <button
                   type="button"
                   onClick={() => setBulkShareList(selectedDevices)}
-                  className="inline-flex min-h-0 items-center gap-1.5 rounded-lg bg-[#134E35] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#1a6344]"
+                  className="inline-flex min-h-0 items-center gap-1.5 rounded-lg bg-[#171717] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#2A2A2A]"
                 >
                   <Share2 className="h-3.5 w-3.5" /> Share
                 </button>
@@ -1501,14 +1501,14 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                 <div className="space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h2 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
-                      <Tag className="h-4 w-4 text-[#134E35]" /> Live Sticker Preview
+                      <Tag className="h-4 w-4 text-[#171717]" /> Live Sticker Preview
                     </h2>
                     <div className="flex items-center gap-1.5">
                       <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
                         {sizeLabel}
                       </span>
                       {safeCopies > 1 && (
-                        <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-[#134E35] ring-1 ring-inset ring-emerald-200/80 tabular-nums">
+                        <span className="rounded-full bg-[#EFEFEF] px-2 py-0.5 text-[10px] font-bold text-[#171717] ring-1 ring-inset ring-[#DCDCDC]/80 tabular-nums">
                           ×{safeCopies} copies
                         </span>
                       )}
@@ -1606,7 +1606,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                         onClick={() => setLabelSize(s.key)}
                         className={`min-h-0 rounded-xl border px-3 py-2 text-left text-xs transition ${
                           labelSize === s.key
-                            ? 'border-[#134E35] bg-emerald-50 text-[#134E35]'
+                            ? 'border-[#171717] bg-[#EFEFEF] text-[#171717]'
                             : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                         }`}
                       >
@@ -1625,7 +1625,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                       type="checkbox"
                       checked={showShopName}
                       onChange={(e) => setShowShopName(e.target.checked)}
-                      className="h-4 w-4 accent-[#134E35]"
+                      className="h-4 w-4 accent-[#171717]"
                     />
                     Shop name
                   </label>
@@ -1635,41 +1635,41 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                       value={labelShopName}
                       onChange={(e) => setLabelShopName(e.target.value)}
                       placeholder="M K COMMUNICATION"
-                      className="w-full rounded-xl border border-slate-300 bg-slate-50/70 px-3 py-2 text-xs font-bold uppercase tracking-wide text-slate-900 placeholder:text-slate-400 focus:border-[#134E35] focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+                      className="w-full rounded-xl border border-slate-300 bg-slate-50/70 px-3 py-2 text-xs font-bold uppercase tracking-wide text-slate-900 placeholder:text-slate-400 focus:border-[#171717] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#171717]/20"
                     />
                   )}
 
                   <div className="grid grid-cols-2 gap-x-3 gap-y-2 pt-1">
                     <label className="flex cursor-pointer items-center gap-2 font-medium text-slate-700">
-                      <input type="checkbox" checked={showModel} onChange={(e) => setShowModel(e.target.checked)} className="h-4 w-4 accent-[#134E35]" />
+                      <input type="checkbox" checked={showModel} onChange={(e) => setShowModel(e.target.checked)} className="h-4 w-4 accent-[#171717]" />
                       Model
                     </label>
                     <label className="flex cursor-pointer items-center gap-2 font-medium text-slate-700">
-                      <input type="checkbox" checked={showRamStorage} onChange={(e) => setShowRamStorage(e.target.checked)} className="h-4 w-4 accent-[#134E35]" />
+                      <input type="checkbox" checked={showRamStorage} onChange={(e) => setShowRamStorage(e.target.checked)} className="h-4 w-4 accent-[#171717]" />
                       RAM / Storage
                     </label>
                     <label className="flex cursor-pointer items-center gap-2 font-medium text-slate-700">
-                      <input type="checkbox" checked={showColor} onChange={(e) => setShowColor(e.target.checked)} className="h-4 w-4 accent-[#134E35]" />
+                      <input type="checkbox" checked={showColor} onChange={(e) => setShowColor(e.target.checked)} className="h-4 w-4 accent-[#171717]" />
                       Color
                     </label>
                     <label className="flex cursor-pointer items-center gap-2 font-medium text-slate-700">
-                      <input type="checkbox" checked={showGrade} onChange={(e) => setShowGrade(e.target.checked)} className="h-4 w-4 accent-[#134E35]" />
+                      <input type="checkbox" checked={showGrade} onChange={(e) => setShowGrade(e.target.checked)} className="h-4 w-4 accent-[#171717]" />
                       Grade
                     </label>
                     <label className="flex cursor-pointer items-center gap-2 font-medium text-slate-700">
-                      <input type="checkbox" checked={showPrice} onChange={(e) => setShowPrice(e.target.checked)} className="h-4 w-4 accent-[#134E35]" />
+                      <input type="checkbox" checked={showPrice} onChange={(e) => setShowPrice(e.target.checked)} className="h-4 w-4 accent-[#171717]" />
                       Selling Price
                     </label>
                     <label className="flex cursor-pointer items-center gap-2 font-medium text-slate-700">
-                      <input type="checkbox" checked={showBattery} onChange={(e) => setShowBattery(e.target.checked)} className="h-4 w-4 accent-[#134E35]" />
+                      <input type="checkbox" checked={showBattery} onChange={(e) => setShowBattery(e.target.checked)} className="h-4 w-4 accent-[#171717]" />
                       Battery %
                     </label>
                     <label className="flex cursor-pointer items-center gap-2 font-medium text-slate-700">
-                      <input type="checkbox" checked={showWarranty} onChange={(e) => setShowWarranty(e.target.checked)} className="h-4 w-4 accent-[#134E35]" />
+                      <input type="checkbox" checked={showWarranty} onChange={(e) => setShowWarranty(e.target.checked)} className="h-4 w-4 accent-[#171717]" />
                       Warranty
                     </label>
                     <label className="flex cursor-pointer items-center gap-2 font-medium text-slate-700">
-                      <input type="checkbox" checked={showBarcode} onChange={(e) => setShowBarcode(e.target.checked)} className="h-4 w-4 accent-[#134E35]" />
+                      <input type="checkbox" checked={showBarcode} onChange={(e) => setShowBarcode(e.target.checked)} className="h-4 w-4 accent-[#171717]" />
                       Barcode
                     </label>
                   </div>
@@ -1716,7 +1716,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                           onClick={() => setLabelCopies(n)}
                           className={`min-h-0 rounded-lg py-1.5 text-xs font-bold tabular-nums transition ${
                             safeCopies === n
-                              ? 'bg-[#134E35] text-white shadow-sm'
+                              ? 'bg-[#171717] text-white shadow-sm'
                               : 'text-slate-600 hover:bg-white/70 hover:text-slate-900'
                           }`}
                         >
@@ -1763,7 +1763,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                   type="button"
                   disabled={selectedLabelDevices.length === 0}
                   onClick={triggerPrintLabels}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#134E35] py-3 text-xs font-extrabold text-white transition hover:bg-[#0e3c29] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 disabled:hover:bg-slate-200"
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#171717] py-3 text-xs font-extrabold text-white transition hover:bg-[#2A2A2A] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 disabled:hover:bg-slate-200"
                 >
                   <Printer className="h-4 w-4" />
                   {printButtonText}
@@ -1782,7 +1782,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                       type="button"
                       disabled={selectedLabelDevices.length === 0}
                       onClick={triggerPrintLabels}
-                      className="inline-flex min-h-0 items-center gap-1.5 rounded-lg bg-[#134E35] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#0e3c29] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 disabled:hover:bg-slate-200"
+                      className="inline-flex min-h-0 items-center gap-1.5 rounded-lg bg-[#171717] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#2A2A2A] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 disabled:hover:bg-slate-200"
                     >
                       <Printer className="h-3.5 w-3.5" /> Print Selected
                     </button>
@@ -1791,7 +1791,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
 
                 {/* Search + Barcode Scan button + All / Clear */}
                 <div className="flex flex-wrap items-center gap-2">
-                  <div className="flex min-w-0 flex-1 items-stretch overflow-hidden rounded-xl border border-slate-200 bg-white focus-within:border-[#134E35] focus-within:ring-1 focus-within:ring-[#134E35]">
+                  <div className="flex min-w-0 flex-1 items-stretch overflow-hidden rounded-xl border border-slate-200 bg-white focus-within:border-[#171717] focus-within:ring-1 focus-within:ring-[#171717]">
                     <span className="flex items-center pl-3 text-slate-400">
                       <Search className="h-3.5 w-3.5" />
                     </span>
@@ -1822,7 +1822,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                       onClick={() => setLabelScannerOpen(true)}
                       title="Scan IMEI barcode"
                       aria-label="Scan IMEI barcode"
-                      className="flex min-h-0 shrink-0 items-center gap-1 border-l border-slate-200 px-3 text-xs font-semibold text-[#134E35] hover:bg-emerald-50"
+                      className="flex min-h-0 shrink-0 items-center gap-1 border-l border-slate-200 px-3 text-xs font-semibold text-[#171717] hover:bg-[#EFEFEF]"
                     >
                       <QrCode className="h-3.5 w-3.5" />
                       <span className="hidden sm:inline">Scan</span>
@@ -1836,7 +1836,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                         setLabelSelectedIds(Object.fromEntries(labelCandidateDevices.map((d) => [d.id, true])));
                         setLabelPreviewIdx(0);
                       }}
-                      className="min-h-0 text-[#134E35] hover:underline"
+                      className="min-h-0 text-[#171717] hover:underline"
                     >
                       All
                     </button>
@@ -1869,7 +1869,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                           key={d.id}
                           className={`flex cursor-pointer items-center gap-3 rounded-xl border px-3.5 py-2.5 text-xs transition ${
                             isChecked
-                              ? 'border-[#134E35] bg-emerald-50/55'
+                              ? 'border-[#171717] bg-[#EFEFEF]/55'
                               : 'border-slate-200/80 bg-white hover:bg-slate-50'
                           }`}
                         >
@@ -1885,7 +1885,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                                 else setLabelPreviewIdx(nextIdx);
                               }
                             }}
-                            className="h-4 w-4 shrink-0 accent-[#134E35]"
+                            className="h-4 w-4 shrink-0 accent-[#171717]"
                           />
                           <div className="min-w-0 flex-1">
                             <p className="truncate font-bold text-slate-900">
@@ -1904,7 +1904,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                                 </>
                               ) : '—'}
                             </p>
-                            <p className="text-xs font-bold text-[#134E35] tabular-nums">
+                            <p className="text-xs font-bold text-[#171717] tabular-nums">
                               {formatCurrency(d.targetSellPrice)}
                             </p>
                           </div>
@@ -1944,7 +1944,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
 
         return (
           <div
-            className="mc-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 p-4 backdrop-blur-[2px] sm:p-6"
+            className="mc-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-[#171717]/35 p-4 backdrop-blur-[2px] sm:p-6"
             onClick={() => setDetailDev(null)}
           >
             <div
@@ -2003,14 +2003,14 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                     setDetailDev(null);
                     openLabelsFor([liveDev]);
                   }}
-                  className="inline-flex min-h-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-emerald-50 hover:text-[#134E35]"
+                  className="inline-flex min-h-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-[#EFEFEF] hover:text-[#171717]"
                 >
                   <Tag className="h-3.5 w-3.5" /> Label
                 </button>
                 <button
                   type="button"
                   onClick={() => setSingleShareDevice(liveDev)}
-                  className="inline-flex min-h-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-emerald-50 hover:text-[#134E35]"
+                  className="inline-flex min-h-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-[#EFEFEF] hover:text-[#171717]"
                 >
                   <Share2 className="h-3.5 w-3.5" /> Share
                 </button>
@@ -2057,10 +2057,10 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                                 type="button"
                                 onClick={() => handleCopyImei(`drawer-1-${liveDev.id}`, fullImei1)}
                                 title="Copy IMEI 1"
-                                className="min-h-0 rounded p-0.5 text-slate-400 transition hover:bg-slate-100 hover:text-[#134E35]"
+                                className="min-h-0 rounded p-0.5 text-slate-400 transition hover:bg-slate-100 hover:text-[#171717]"
                               >
                                 {copiedId === `drawer-1-${liveDev.id}` ? (
-                                  <Check className="h-3.5 w-3.5 text-[#134E35]" />
+                                  <Check className="h-3.5 w-3.5 text-[#171717]" />
                                 ) : (
                                   <Copy className="h-3.5 w-3.5" />
                                 )}
@@ -2081,10 +2081,10 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                                 type="button"
                                 onClick={() => handleCopyImei(`drawer-2-${liveDev.id}`, fullImei2)}
                                 title="Copy IMEI 2"
-                                className="min-h-0 rounded p-0.5 text-slate-400 transition hover:bg-slate-100 hover:text-[#134E35]"
+                                className="min-h-0 rounded p-0.5 text-slate-400 transition hover:bg-slate-100 hover:text-[#171717]"
                               >
                                 {copiedId === `drawer-2-${liveDev.id}` ? (
-                                  <Check className="h-3.5 w-3.5 text-[#134E35]" />
+                                  <Check className="h-3.5 w-3.5 text-[#171717]" />
                                 ) : (
                                   <Copy className="h-3.5 w-3.5" />
                                 )}
@@ -2130,14 +2130,14 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                             {formatCurrency((Number(liveDev.buyPrice || 0) || 0) + (Number(liveDev.repairCost || 0) || 0))}
                           </span>
                         )}
-                      {rowItem('Sell Price', <span className="font-semibold text-[#134E35]">{formatCurrency(liveDev.targetSellPrice || 0)}</span>)}
+                      {rowItem('Sell Price', <span className="font-semibold text-[#171717]">{formatCurrency(liveDev.targetSellPrice || 0)}</span>)}
                       {!isSeller &&
                         rowItem(
                           devPnl.isRealized ? 'Realized P&L' : 'Estimated P&L',
                           devPnl.value === null ? (
                             '—'
                           ) : (
-                            <span className={`font-semibold ${devPnl.value > 0 ? 'text-emerald-700' : devPnl.value < 0 ? 'text-rose-600' : 'text-slate-700'}`}>
+                            <span className={`font-semibold ${devPnl.value > 0 ? 'text-[#234E29]' : devPnl.value < 0 ? 'text-rose-600' : 'text-slate-700'}`}>
                               {formatSignedCurrency(devPnl.value)}
                             </span>
                           )
@@ -2250,25 +2250,25 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
           <div className="w-full max-w-md space-y-3 rounded-2xl bg-white p-5 shadow-2xl">
             <div className="flex items-center justify-between">
               <h3 className="flex items-center gap-2 text-base font-extrabold text-slate-900">
-                <Truck className="h-4 w-4 text-[#134E35]" /> Transfer Stock
+                <Truck className="h-4 w-4 text-[#171717]" /> Transfer Stock
               </h3>
               <button type="button" onClick={() => setTransferDev(null)} aria-label="Close"><X className="h-5 w-5" /></button>
             </div>
-            <p className="rounded-xl bg-emerald-50 p-2.5 text-xs font-bold text-emerald-950">
+            <p className="rounded-xl bg-[#EFEFEF] p-2.5 text-xs font-bold text-[#171717]">
               {transferDev.brand} {transferDev.model} ({transferDev.imei}) • Current: {branchName(transferDev.branchId)}
             </p>
             <div className="grid grid-cols-2 gap-2 text-xs font-bold">
               <button
                 type="button"
                 onClick={() => setTransferMode('direct')}
-                className={`rounded-xl border px-3 py-2 ${transferMode === 'direct' ? 'border-[#134E35] bg-emerald-50 text-[#134E35]' : 'border-slate-200'}`}
+                className={`rounded-xl border px-3 py-2 ${transferMode === 'direct' ? 'border-[#171717] bg-[#EFEFEF] text-[#171717]' : 'border-slate-200'}`}
               >
                 Direct Transfer
               </button>
               <button
                 type="button"
                 onClick={() => setTransferMode('shift')}
-                className={`rounded-xl border px-3 py-2 ${transferMode === 'shift' ? 'border-[#134E35] bg-emerald-50 text-[#134E35]' : 'border-slate-200'}`}
+                className={`rounded-xl border px-3 py-2 ${transferMode === 'shift' ? 'border-[#171717] bg-[#EFEFEF] text-[#171717]' : 'border-slate-200'}`}
               >
                 Courier Shift
               </button>
@@ -2302,7 +2302,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                   }
                   setTransferDev(null);
                 }}
-                className="rounded-xl bg-[#134E35] px-4 py-2 text-xs font-bold text-white"
+                className="rounded-xl bg-[#171717] px-4 py-2 text-xs font-bold text-white"
               >
                 Confirm Transfer
               </button>
@@ -2353,7 +2353,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                       : `Transferred ${moved} device(s) to ${formatReadableLocation(dest.id, dest.name)}`
                   );
                 }}
-                className="rounded-xl bg-[#134E35] px-4 py-2 text-xs font-bold text-white"
+                className="rounded-xl bg-[#171717] px-4 py-2 text-xs font-bold text-white"
               >
                 Transfer Selected
               </button>

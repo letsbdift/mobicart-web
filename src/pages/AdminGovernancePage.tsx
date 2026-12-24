@@ -45,10 +45,10 @@ export const AdminGovernancePage: React.FC<{ section: 'points' | 'audit' | 'gove
     return (
       <div className="mx-auto max-w-5xl space-y-5">
         <h1 className="flex items-center gap-2 text-xl font-extrabold text-slate-900">
-          <Award className="h-5 w-5 text-[#134E35]" /> Staff Profit-Linked Incentives
+          <Award className="h-5 w-5 text-[#171717]" /> Staff Profit-Linked Incentives
         </h1>
-        <div className="rounded-2xl bg-[#134E35] p-5 text-white shadow-sm">
-          <p className="text-xs text-emerald-200">Available Points Balance (10 pts / ₹100 net gross profit)</p>
+        <div className="rounded-2xl bg-[#171717] p-5 text-white shadow-sm">
+          <p className="text-xs text-[#D4D4D4]">Available Points Balance (10 pts / ₹100 net gross profit)</p>
           <p className="mt-1 text-3xl font-extrabold">{balance} pts</p>
         </div>
 
@@ -57,7 +57,7 @@ export const AdminGovernancePage: React.FC<{ section: 'points' | 'audit' | 'gove
             <div key={item.id} className="flex flex-col justify-between rounded-2xl bg-white p-4 shadow-sm text-xs">
               <div>
                 <p className="font-extrabold text-slate-900">{item.title}</p>
-                <p className="mt-1 font-bold text-[#134E35]">{item.points} pts</p>
+                <p className="mt-1 font-bold text-[#171717]">{item.points} pts</p>
               </div>
               <button
                 disabled={balance < item.points}
@@ -65,7 +65,7 @@ export const AdminGovernancePage: React.FC<{ section: 'points' | 'audit' | 'gove
                   await redeemStaffPoints(item.points, item.title);
                   showToast(`Redeemed ${item.title}`);
                 }}
-                className="mt-3 rounded-xl bg-[#134E35] py-2 font-bold text-white disabled:opacity-40"
+                className="mt-3 rounded-xl bg-[#171717] py-2 font-bold text-white disabled:opacity-40"
               >
                 Redeem
               </button>
@@ -118,11 +118,11 @@ export const AdminGovernancePage: React.FC<{ section: 'points' | 'audit' | 'gove
       <div className="mx-auto max-w-6xl space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h1 className="flex items-center gap-2 text-xl font-extrabold text-slate-900">
-            <Activity className="h-5 w-5 text-[#134E35]" /> Immutable Audit Trail ({logs.length})
+            <Activity className="h-5 w-5 text-[#171717]" /> Immutable Audit Trail ({logs.length})
           </h1>
           <div className="flex gap-2">
             {['All', 'info', 'warning', 'critical'].map((s) => (
-              <button key={s} onClick={() => setSeverityFilter(s)} className={`rounded-xl px-3 py-1.5 text-xs font-bold ${severityFilter === s ? 'bg-[#134E35] text-white' : 'bg-white shadow-sm'}`}>
+              <button key={s} onClick={() => setSeverityFilter(s)} className={`rounded-xl px-3 py-1.5 text-xs font-bold ${severityFilter === s ? 'bg-[#171717] text-white' : 'bg-white shadow-sm'}`}>
                 {s}
               </button>
             ))}
@@ -134,7 +134,7 @@ export const AdminGovernancePage: React.FC<{ section: 'points' | 'audit' | 'gove
                   logs.map((l) => [formatDateTime(l.timestamp), l.userName, l.role, l.module, l.action, l.severity, l.summary])
                 )
               }
-              className="flex items-center gap-1 rounded-xl bg-[#134E35] px-3 py-1.5 text-xs font-bold text-white"
+              className="flex items-center gap-1 rounded-xl bg-[#171717] px-3 py-1.5 text-xs font-bold text-white"
             >
               <Download className="h-3.5 w-3.5" /> CSV
             </button>
@@ -164,7 +164,7 @@ export const AdminGovernancePage: React.FC<{ section: 'points' | 'audit' | 'gove
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       <h1 className="flex items-center gap-2 text-xl font-extrabold text-slate-900">
-        <Shield className="h-5 w-5 text-[#134E35]" /> User Management, RBAC &amp; Store Governance
+        <Shield className="h-5 w-5 text-[#171717]" /> User Management, RBAC &amp; Store Governance
       </h1>
 
       {/* Users & Approval Queue */}
@@ -258,7 +258,7 @@ export const AdminGovernancePage: React.FC<{ section: 'points' | 'audit' | 'gove
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           {allRoles.map((role) => (
             <div key={role.id} className="rounded-xl border p-3 space-y-2">
-              <p className="font-extrabold text-[#134E35]">{role.name} ({role.branchRestriction})</p>
+              <p className="font-extrabold text-[#171717]">{role.name} ({role.branchRestriction})</p>
               <div className="flex flex-wrap gap-3">
                 <label className="flex items-center gap-1"><input type="checkbox" checked={role.canViewPurchaseAmounts} onChange={(e) => saveRoleDefinition({ ...role, canViewPurchaseAmounts: e.target.checked })} /> View Cost</label>
                 <label className="flex items-center gap-1"><input type="checkbox" checked={role.canViewProfitMargins} onChange={(e) => saveRoleDefinition({ ...role, canViewProfitMargins: e.target.checked })} /> View Profit</label>
@@ -276,7 +276,7 @@ export const AdminGovernancePage: React.FC<{ section: 'points' | 'audit' | 'gove
           <input value={shopNameInput} onChange={(e) => setShopNameInput(e.target.value)} placeholder="Shop Name" className="w-full rounded-xl border px-3 py-2" />
           <input value={gstinInput} onChange={(e) => setGstinInput(e.target.value)} placeholder="Shop GSTIN" className="w-full rounded-xl border px-3 py-2" />
           <div className="flex gap-2">
-            <button onClick={() => saveShopConfig({ ...shopConfig, shopName: shopNameInput, gstin: gstinInput }).then(() => showToast('Saved Shop Config'))} className="rounded-xl bg-[#134E35] px-4 py-2 font-bold text-white">Save Profile</button>
+            <button onClick={() => saveShopConfig({ ...shopConfig, shopName: shopNameInput, gstin: gstinInput }).then(() => showToast('Saved Shop Config'))} className="rounded-xl bg-[#171717] px-4 py-2 font-bold text-white">Save Profile</button>
             <button
               onClick={() => {
                 const payload = JSON.stringify({ shopConfig, branches, devices, transactions, exportedAt: Date.now() }, null, 2);
@@ -286,7 +286,7 @@ export const AdminGovernancePage: React.FC<{ section: 'points' | 'audit' | 'gove
                 a.download = `MobiCart_Snapshot_${Date.now()}.json`;
                 a.click();
               }}
-              className="rounded-xl border border-emerald-700 px-4 py-2 font-bold text-[#134E35]"
+              className="rounded-xl border border-[#171717] px-4 py-2 font-bold text-[#171717]"
             >
               Export JSON Snapshot
             </button>
@@ -304,7 +304,7 @@ export const AdminGovernancePage: React.FC<{ section: 'points' | 'audit' | 'gove
                 setBranchNameInput('');
                 showToast('Branch created');
               }}
-              className="rounded-xl bg-[#134E35] px-4 py-2 font-bold text-white"
+              className="rounded-xl bg-[#171717] px-4 py-2 font-bold text-white"
             >
               Add Branch
             </button>

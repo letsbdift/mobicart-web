@@ -616,13 +616,13 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
           <div className="w-full max-w-lg space-y-4 rounded-2xl bg-white p-6 shadow-2xl">
             <div className="flex items-start justify-between gap-2">
               <div className="flex items-center gap-2.5">
-                <div className="flex h-11 w-11 items-center justify-center rounded-full bg-emerald-100 text-[#134E35]">
+                <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[#CDE8CF] text-[#171717]">
                   <CheckCircle2 className="h-6 w-6" />
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
                     <h3 className="text-base font-extrabold text-slate-900">Mobile Successfully Sold!</h3>
-                    <span className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-[10px] font-extrabold text-white">
+                    <span className="rounded-full bg-[#171717] px-2.5 py-0.5 text-[10px] font-extrabold text-white">
                       SOLD
                     </span>
                   </div>
@@ -636,11 +636,11 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
               </button>
             </div>
 
-            <div className="space-y-1.5 rounded-xl border border-emerald-200 bg-emerald-50/60 p-3.5 text-xs">
+            <div className="space-y-1.5 rounded-xl border border-[#DCDCDC] bg-[#EFEFEF]/60 p-3.5 text-xs">
               <p><strong>Item(s):</strong> {completedTxn.itemTitle}</p>
               <p><strong>IMEI(s):</strong> <span className="font-mono">{completedTxn.imei}</span></p>
               <p><strong>{isBulkSale ? 'Dealer' : 'Customer'}:</strong> {completedTxn.partyName} {completedTxn.partyPhone ? `(${completedTxn.partyPhone})` : ''}</p>
-              <p className="text-sm font-extrabold text-[#134E35]">
+              <p className="text-sm font-extrabold text-[#171717]">
                 Total: {formatCurrency(completedTxn.amount)} • Paid: {formatCurrency(completedTxn.paidAmount)} ({completedTxn.paymentMode})
                 {completedTxn.dueAmount > 0 ? ` • Due: ${formatCurrency(completedTxn.dueAmount)}` : ''}
               </p>
@@ -650,14 +650,14 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
               <button
                 type="button"
                 onClick={() => printSaleInvoiceDirectly(completedTxn, completedDevice, shopConfig, false)}
-                className="flex items-center gap-1.5 rounded-xl bg-[#134E35] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#0e3c29]"
+                className="flex items-center gap-1.5 rounded-xl bg-[#171717] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#2A2A2A]"
               >
                 <Printer className="h-4 w-4" /> Print Invoice
               </button>
               <button
                 type="button"
                 onClick={() => printSaleInvoiceDirectly(completedTxn, completedDevice, shopConfig, true)}
-                className="flex items-center gap-1.5 rounded-xl border border-[#134E35] px-3 py-2 text-xs font-bold text-[#134E35]"
+                className="flex items-center gap-1.5 rounded-xl border border-[#171717] px-3 py-2 text-xs font-bold text-[#171717]"
               >
                 <Printer className="h-3.5 w-3.5" /> 80mm Print
               </button>
@@ -671,7 +671,7 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
               <button
                 type="button"
                 onClick={() => shareWhatsAppText(buildWhatsAppMessage(completedTxn), completedTxn.partyPhone)}
-                className="flex items-center gap-1 rounded-xl bg-emerald-100 px-3 py-2 text-xs font-bold text-emerald-900"
+                className="flex items-center gap-1 rounded-xl bg-[#CDE8CF] px-3 py-2 text-xs font-bold text-[#171717]"
               >
                 <Share2 className="h-3.5 w-3.5" /> WhatsApp
               </button>
@@ -698,7 +698,7 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
                   </p>
                 </div>
                 <div className="flex gap-1.5">
-                  <button onClick={() => reviewOverrideRequest(req, 'approved')} className="rounded-lg bg-emerald-600 px-3 py-1.5 font-bold text-white">Approve</button>
+                  <button onClick={() => reviewOverrideRequest(req, 'approved')} className="rounded-lg bg-[#171717] px-3 py-1.5 font-bold text-white">Approve</button>
                   <button
                     onClick={() => reviewOverrideRequest(req, 'counter_offer', Math.round((req.requestedPrice + req.minSellingPrice) / 2))}
                     className="rounded-lg bg-amber-500 px-3 py-1.5 font-bold text-white"
@@ -717,20 +717,20 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-3">
           <h1 className="flex items-center gap-2 text-xl font-extrabold text-slate-900">
-            <ShoppingBag className="h-5 w-5 text-[#134E35]" /> {isBulkSale ? 'Bulk Sale' : 'Sell Mobile'}
+            <ShoppingBag className="h-5 w-5 text-[#171717]" /> {isBulkSale ? 'Bulk Sale' : 'Sell Mobile'}
           </h1>
           <div className="flex rounded-xl bg-white p-1 text-xs font-bold shadow-sm">
             <button
               type="button"
               onClick={() => handleChannelSwitch('Customer')}
-              className={`rounded-lg px-3 py-1.5 ${!isBulkSale ? 'bg-[#134E35] text-white' : 'text-slate-600'}`}
+              className={`rounded-lg px-3 py-1.5 ${!isBulkSale ? 'bg-[#171717] text-white' : 'text-slate-600'}`}
             >
               Customer
             </button>
             <button
               type="button"
               onClick={() => handleChannelSwitch('Dealer')}
-              className={`rounded-lg px-3 py-1.5 ${isBulkSale ? 'bg-[#134E35] text-white' : 'text-slate-600'}`}
+              className={`rounded-lg px-3 py-1.5 ${isBulkSale ? 'bg-[#171717] text-white' : 'text-slate-600'}`}
             >
               Bulk Sale
             </button>
@@ -745,7 +745,7 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
           <div className="space-y-4 rounded-2xl bg-white p-5 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
-                <ShoppingCart className="h-4 w-4 text-[#134E35]" /> 1. Add Mobiles To Cart ({cartDevices.length})
+                <ShoppingCart className="h-4 w-4 text-[#171717]" /> 1. Add Mobiles To Cart ({cartDevices.length})
               </h2>
               {cartDevices.length > 0 && (
                 <button
@@ -763,7 +763,7 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
 
             {/* Unified IMEI Enter / Scan bar + Add button */}
             <div className="flex gap-2">
-              <div className="flex flex-1 items-stretch overflow-hidden rounded-xl border border-emerald-300 bg-white focus-within:border-[#134E35] focus-within:ring-1 focus-within:ring-[#134E35]">
+              <div className="flex flex-1 items-stretch overflow-hidden rounded-xl border border-[#CFCFCF] bg-white focus-within:border-[#171717] focus-within:ring-1 focus-within:ring-[#171717]">
                 <input
                   ref={imeiInputRef}
                   autoFocus
@@ -782,7 +782,7 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
                 <button
                   type="button"
                   onClick={() => setScannerOpen(true)}
-                  className="flex shrink-0 items-center gap-1 border-l border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-[#134E35] hover:bg-emerald-100"
+                  className="flex shrink-0 items-center gap-1 border-l border-[#DCDCDC] bg-[#EFEFEF] px-3 py-2 text-xs font-bold text-[#171717] hover:bg-[#CDE8CF]"
                 >
                   <QrCode className="h-4 w-4" /> Scan
                 </button>
@@ -790,7 +790,7 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
               <button
                 type="button"
                 onClick={() => handleImeiAdd(imeiInput)}
-                className="shrink-0 rounded-xl bg-[#134E35] px-5 py-2.5 text-sm font-extrabold text-white hover:bg-[#0e3c29]"
+                className="shrink-0 rounded-xl bg-[#171717] px-5 py-2.5 text-sm font-extrabold text-white hover:bg-[#2A2A2A]"
               >
                 Add
               </button>
@@ -804,8 +804,8 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
 
             {/* Cart Items List */}
             {cartDevices.length > 0 ? (
-              <div className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50/40 p-3">
-                <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wide text-[#134E35]">
+              <div className="space-y-2 rounded-xl border border-[#DCDCDC] bg-[#EFEFEF]/40 p-3">
+                <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wide text-[#171717]">
                   <span>Mobiles in Cart ({cartDevices.length})</span>
                   <span>Total: {formatCurrency(cartSubtotal)}</span>
                 </div>
@@ -816,7 +816,7 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
                   return (
                     <div
                       key={d.id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-white p-3"
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#DCDCDC] bg-white p-3"
                     >
                       <div className="min-w-0 flex-1 text-xs">
                         <p className="font-extrabold text-slate-900">
@@ -887,7 +887,7 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
                   </button>
                 </div>
                 {activeOverride?.overrideCode && (
-                  <p className="font-bold text-emerald-700">
+                  <p className="font-bold text-[#234E29]">
                     Admin Issued Code: {activeOverride.overrideCode} ({activeOverride.status})
                   </p>
                 )}
@@ -936,7 +936,7 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
                     className="w-full rounded-xl border px-3 py-2 text-sm"
                   />
                   {recalledDealerName && (
-                    <p className="flex items-center gap-1.5 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-[11px] font-bold text-[#134E35]">
+                    <p className="flex items-center gap-1.5 rounded-lg bg-[#EFEFEF] px-2.5 py-1.5 text-[11px] font-bold text-[#171717]">
                       <UserCheck className="h-3.5 w-3.5" /> Recalled saved dealer: {recalledDealerName}
                     </p>
                   )}
@@ -953,7 +953,7 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
                     rows={2}
                     className="w-full rounded-xl border px-3 py-2 text-sm"
                   />
-                  <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/50 px-3 py-2 text-xs font-bold text-[#134E35]">
+                  <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-[#DCDCDC] bg-[#EFEFEF]/50 px-3 py-2 text-xs font-bold text-[#171717]">
                     <input
                       type="checkbox"
                       checked={includeGst}
@@ -962,7 +962,7 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
                         setIncludeGst(checked);
                         if (checked && gstChoice === 'none') setGstChoice('normal');
                       }}
-                      className="h-4 w-4 accent-[#134E35]"
+                      className="h-4 w-4 accent-[#171717]"
                     />
                     Add GST (Apply GST &amp; save GSTIN on dealer record)
                   </label>
@@ -971,7 +971,7 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
                       value={gstin}
                       onChange={(e) => setGstin(e.target.value.toUpperCase())}
                       placeholder="Dealer GSTIN Number"
-                      className="w-full rounded-xl border border-emerald-300 px-3 py-2 text-sm font-semibold uppercase"
+                      className="w-full rounded-xl border border-[#CFCFCF] px-3 py-2 text-sm font-semibold uppercase"
                     />
                   )}
                 </>
@@ -1048,7 +1048,7 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
                     onClick={() => setGstChoice('normal')}
                     className={`rounded-xl border px-3 py-2 text-left text-xs font-bold transition ${
                       gstChoice === 'normal'
-                        ? 'border-[#134E35] bg-emerald-50 text-[#134E35]'
+                        ? 'border-[#171717] bg-[#EFEFEF] text-[#171717]'
                         : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
                     }`}
                   >
@@ -1059,7 +1059,7 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
                     onClick={() => setGstChoice('margin_scheme')}
                     className={`rounded-xl border px-3 py-2 text-left text-xs font-bold transition ${
                       gstChoice === 'margin_scheme'
-                        ? 'border-[#134E35] bg-emerald-50 text-[#134E35]'
+                        ? 'border-[#171717] bg-[#EFEFEF] text-[#171717]'
                         : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
                     }`}
                   >
@@ -1095,7 +1095,7 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
                       onClick={() => setPaymentMode(pt.mode)}
                       className={`flex items-center justify-center gap-1 rounded-xl border px-2 py-2 text-xs font-bold transition ${
                         active
-                          ? 'border-[#134E35] bg-[#134E35] text-white'
+                          ? 'border-[#171717] bg-[#171717] text-white'
                           : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                       }`}
                     >
@@ -1139,7 +1139,7 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
                 </div>
               )}
               {mrpSavings > 0 && (
-                <div className="flex justify-between font-bold text-emerald-700">
+                <div className="flex justify-between font-bold text-[#234E29]">
                   <span>MRP Savings</span>
                   <span>{formatCurrency(mrpSavings)}</span>
                 </div>
@@ -1165,19 +1165,19 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
                   <span>Not Applied</span>
                 </div>
               )}
-              <div className="flex justify-between border-t pt-2 text-base font-extrabold text-[#134E35]">
+              <div className="flex justify-between border-t pt-2 text-base font-extrabold text-[#171717]">
                 <span>Net Payable</span>
                 <span>{formatCurrency(netPayable)}</span>
               </div>
             </div>
 
             {paymentMode === PaymentMode.UPI && netPayable > 0 && (
-              <div className="flex flex-col items-center rounded-xl border border-emerald-100 bg-emerald-50/50 p-3">
+              <div className="flex flex-col items-center rounded-xl border border-[#E2E2E2] bg-[#EFEFEF]/50 p-3">
                 <QRCodeSVG
                   value={`upi://pay?pa=mkcommunication@upi&pn=${encodeURIComponent(shopConfig.shopName)}&am=${netPayable}&cu=INR`}
                   size={112}
                 />
-                <p className="mt-1.5 text-[11px] font-bold text-[#134E35]">
+                <p className="mt-1.5 text-[11px] font-bold text-[#171717]">
                   Dynamic UPI QR • {formatCurrency(netPayable)}
                 </p>
               </div>
@@ -1241,7 +1241,7 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
                 )}
 
                 {overrideApprovedForSingle && activeOverride?.overrideCode && (
-                  <p className="rounded-lg bg-emerald-100 px-2.5 py-1 text-[11px] font-bold text-emerald-900">
+                  <p className="rounded-lg bg-[#CDE8CF] px-2.5 py-1 text-[11px] font-bold text-[#171717]">
                     Approved Code: <span className="font-mono">{activeOverride.overrideCode}</span>
                   </p>
                 )}
@@ -1254,7 +1254,7 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
                 type="button"
                 onClick={() => handleCheckout('print')}
                 disabled={isCompleting || Boolean(soldImeiAlert?.isSold) || cartDevices.length === 0 || saleBlocked}
-                className="flex items-center justify-center gap-1.5 rounded-xl bg-[#134E35] px-3 py-3 text-xs font-extrabold text-white hover:bg-[#0e3c29] disabled:cursor-not-allowed disabled:opacity-50"
+                className="flex items-center justify-center gap-1.5 rounded-xl bg-[#171717] px-3 py-3 text-xs font-extrabold text-white hover:bg-[#2A2A2A] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Printer className="h-4 w-4" />
                 {isCompleting ? 'Saving...' : 'Save & Print Invoice'}
@@ -1263,7 +1263,7 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
                 type="button"
                 onClick={() => handleCheckout('whatsapp')}
                 disabled={isCompleting || Boolean(soldImeiAlert?.isSold) || cartDevices.length === 0 || saleBlocked}
-                className="flex items-center justify-center gap-1.5 rounded-xl border border-[#134E35] bg-emerald-50 px-3 py-3 text-xs font-extrabold text-[#134E35] hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
+                className="flex items-center justify-center gap-1.5 rounded-xl border border-[#171717] bg-[#EFEFEF] px-3 py-3 text-xs font-extrabold text-[#171717] hover:bg-[#CDE8CF] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Share2 className="h-4 w-4" />
                 {isCompleting ? 'Saving...' : 'Save & WhatsApp'}
@@ -1275,12 +1275,12 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
 
       {/* Bottom Completed Sale Banner */}
       {completedTxn && (
-        <div className="rounded-2xl border-2 border-emerald-400 bg-emerald-50 p-4 shadow-sm">
+        <div className="rounded-2xl border-2 border-[#9E9E9E] bg-[#EFEFEF] p-4 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <div className="flex items-center gap-2">
-                <CheckCircle2 className="h-5 w-5 text-[#134E35]" />
-                <p className="text-sm font-extrabold text-[#134E35]">
+                <CheckCircle2 className="h-5 w-5 text-[#171717]" />
+                <p className="text-sm font-extrabold text-[#171717]">
                   {completedTxn.itemCount > 1 ? 'Bulk Sale Complete' : 'Sale Complete'} • {completedTxn.invoiceNumber}
                 </p>
               </div>
@@ -1292,14 +1292,14 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
               <button
                 type="button"
                 onClick={() => printSaleInvoiceDirectly(completedTxn, completedDevice, shopConfig, false)}
-                className="flex items-center gap-1 rounded-xl bg-[#134E35] px-3 py-1.5 text-xs font-bold text-white"
+                className="flex items-center gap-1 rounded-xl bg-[#171717] px-3 py-1.5 text-xs font-bold text-white"
               >
                 <Printer className="h-3.5 w-3.5" /> Print Invoice
               </button>
               <button
                 type="button"
                 onClick={() => shareWhatsAppText(buildWhatsAppMessage(completedTxn), completedTxn.partyPhone)}
-                className="flex items-center gap-1 rounded-xl border border-[#134E35] bg-white px-3 py-1.5 text-xs font-bold text-[#134E35]"
+                className="flex items-center gap-1 rounded-xl border border-[#171717] bg-white px-3 py-1.5 text-xs font-bold text-[#171717]"
               >
                 <Share2 className="h-3.5 w-3.5" /> WhatsApp
               </button>

@@ -91,7 +91,7 @@ export const PhotoLightboxModal: React.FC<{
         )}
 
         {errored ? (
-          <div className="flex max-w-sm flex-col items-center gap-2 rounded-2xl bg-slate-900/90 p-6 text-center">
+          <div className="flex max-w-sm flex-col items-center gap-2 rounded-2xl bg-[#171717]/90 p-6 text-center">
             <ImageOff className="h-10 w-10 text-slate-400" />
             <p className="text-xs font-semibold text-slate-200">
               {activeUrl.startsWith('file://')
@@ -207,7 +207,7 @@ export const PhotoGallerySection: React.FC<{
                 <button
                   type="button"
                   onClick={() => onOpenLightbox({ urls: cleanUrls, index: idx, title: label })}
-                  className="flex h-full w-full items-center justify-center focus:outline-none focus:ring-2 focus:ring-[#134E35]"
+                  className="flex h-full w-full items-center justify-center focus:outline-none focus:ring-2 focus:ring-[#171717]"
                   title="Tap to open full-screen preview"
                 >
                   {isBroken ? (

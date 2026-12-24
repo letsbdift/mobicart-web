@@ -59,7 +59,7 @@ export const RepairAndReturnsPage: React.FC<{ initialTab?: 'repair' | 'returns' 
                 setRetImei('');
                 showToast('Return logged & routed to Admin Restock queue!');
               }}
-              className="w-full rounded-xl bg-[#134E35] py-2.5 text-xs font-bold text-white"
+              className="w-full rounded-xl bg-[#171717] py-2.5 text-xs font-bold text-white"
             >
               Process Return &amp; Queue Restock
             </button>
@@ -78,7 +78,7 @@ export const RepairAndReturnsPage: React.FC<{ initialTab?: 'repair' | 'returns' 
             <h2 className="text-sm font-extrabold">Two-Phase Admin Restock Disposition (RST-)</h2>
             {restockRequests.filter((r) => r.status === 'pending').map((rst) => (
               <div key={rst.id} className="space-y-2 rounded-xl border p-3 text-xs">
-                <p className="font-extrabold text-[#134E35]">{rst.restockNumber} • {rst.deviceTitle} (IMEI {rst.imei})</p>
+                <p className="font-extrabold text-[#171717]">{rst.restockNumber} • {rst.deviceTitle} (IMEI {rst.imei})</p>
                 <div className="flex flex-wrap gap-1.5">
                   {(
                     [
@@ -88,7 +88,7 @@ export const RepairAndReturnsPage: React.FC<{ initialTab?: 'repair' | 'returns' 
                       ['write_off_unsellable', 'Write-Off']
                     ] as [NonNullable<RestockRequest['disposition']>, string][]
                   ).map(([code, label]) => (
-                    <button key={code} onClick={() => approveRestockDisposition(rst, code)} className="rounded-lg bg-emerald-50 px-2.5 py-1.5 font-bold text-[#134E35] hover:bg-emerald-100">
+                    <button key={code} onClick={() => approveRestockDisposition(rst, code)} className="rounded-lg bg-[#EFEFEF] px-2.5 py-1.5 font-bold text-[#171717] hover:bg-[#CDE8CF]">
                       {label}
                     </button>
                   ))}
@@ -123,7 +123,7 @@ export const RepairAndReturnsPage: React.FC<{ initialTab?: 'repair' | 'returns' 
                 });
                 showToast('Liquidation lot saved');
               }}
-              className="w-full rounded-xl bg-[#134E35] py-2.5 text-xs font-bold text-white"
+              className="w-full rounded-xl bg-[#171717] py-2.5 text-xs font-bold text-white"
             >
               Add Lot
             </button>
@@ -131,7 +131,7 @@ export const RepairAndReturnsPage: React.FC<{ initialTab?: 'repair' | 'returns' 
           <div className="space-y-3 lg:col-span-2">
             {liquidationLots.map((l) => (
               <div key={l.id} className="rounded-2xl bg-white p-4 text-xs shadow-sm">
-                <p className="font-extrabold text-[#134E35]">{l.lotCode} • {l.vendorName}</p>
+                <p className="font-extrabold text-[#171717]">{l.lotCode} • {l.vendorName}</p>
                 <p className="mt-1">Total Cost: {formatCurrency(l.totalCost)} | Units: {l.unitCount} | Weighted Unit Cost: {l.unitCount > 0 ? formatCurrency(l.totalCost / l.unitCount) : '-'}</p>
               </div>
             ))}

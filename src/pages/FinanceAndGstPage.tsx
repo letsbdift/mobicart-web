@@ -66,13 +66,13 @@ export const FinanceAndGstPage: React.FC<{ section: 'cash_register' | 'dues' | '
     return (
       <div className="mx-auto max-w-5xl space-y-5">
         <h1 className="flex items-center gap-2 text-xl font-extrabold text-slate-900">
-          <Wallet className="h-5 w-5 text-[#134E35]" /> Cash Register &amp; Custody (DEP-)
+          <Wallet className="h-5 w-5 text-[#171717]" /> Cash Register &amp; Custody (DEP-)
         </h1>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <div className="rounded-2xl bg-white p-4 shadow-sm"><p className="text-xs text-slate-500">Opening Float</p><p className="text-lg font-extrabold">{formatCurrency(openingFloat)}</p></div>
-          <div className="rounded-2xl bg-white p-4 shadow-sm"><p className="text-xs text-slate-500">+ Cash Sales</p><p className="text-lg font-extrabold text-emerald-700">{formatCurrency(cashSales)}</p></div>
+          <div className="rounded-2xl bg-white p-4 shadow-sm"><p className="text-xs text-slate-500">+ Cash Sales</p><p className="text-lg font-extrabold text-[#234E29]">{formatCurrency(cashSales)}</p></div>
           <div className="rounded-2xl bg-white p-4 shadow-sm"><p className="text-xs text-slate-500">- Petty &amp; Confirmed Dep.</p><p className="text-lg font-extrabold text-rose-600">{formatCurrency(pettyExpenses + confirmedDeps)}</p></div>
-          <div className="rounded-2xl bg-[#134E35] p-4 text-white shadow-sm"><p className="text-xs text-emerald-200">Live Drawer Cash</p><p className="text-lg font-extrabold">{formatCurrency(liveDrawer)}</p></div>
+          <div className="rounded-2xl bg-[#171717] p-4 text-white shadow-sm"><p className="text-xs text-[#D4D4D4]">Live Drawer Cash</p><p className="text-lg font-extrabold">{formatCurrency(liveDrawer)}</p></div>
         </div>
 
         <div className="flex flex-wrap gap-3 rounded-2xl bg-white p-4 shadow-sm">
@@ -83,7 +83,7 @@ export const FinanceAndGstPage: React.FC<{ section: 'cash_register' | 'dues' | '
               setDeclareAmt('');
               showToast(`Deposit ${num} submitted to Designated Cash Handler`);
             }}
-            className="rounded-xl bg-[#134E35] px-4 py-2 text-xs font-bold text-white"
+            className="rounded-xl bg-[#171717] px-4 py-2 text-xs font-bold text-white"
           >
             Submit Deposit (DEP-)
           </button>
@@ -93,7 +93,7 @@ export const FinanceAndGstPage: React.FC<{ section: 'cash_register' | 'dues' | '
           {cashDeposits.map((dep) => (
             <div key={dep.id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white p-4 shadow-sm text-xs">
               <div>
-                <p className="font-extrabold text-[#134E35]">{dep.depositNumber} • {dep.cashierName} ({dep.status})</p>
+                <p className="font-extrabold text-[#171717]">{dep.depositNumber} • {dep.cashierName} ({dep.status})</p>
                 <p>Declared: {formatCurrency(dep.declaredAmount)} {dep.countedAmount != null && `| Counted: ${formatCurrency(dep.countedAmount)} | Diff: ${formatCurrency(dep.discrepancy || 0)}`}</p>
               </div>
               {dep.status === 'pending' && (currentUser?.isCashHandler || isAdmin) && (
@@ -109,7 +109,7 @@ export const FinanceAndGstPage: React.FC<{ section: 'cash_register' | 'dues' | '
                       await confirmCashDeposit(dep, Number(countedMap[dep.id] ?? dep.declaredAmount), 'Vault verified');
                       showToast(`Confirmed ${dep.depositNumber}`);
                     }}
-                    className="rounded-xl bg-emerald-600 px-3 py-1.5 font-bold text-white"
+                    className="rounded-xl bg-[#171717] px-3 py-1.5 font-bold text-white"
                   >
                     Confirm Count &amp; Reset
                   </button>
@@ -142,7 +142,7 @@ export const FinanceAndGstPage: React.FC<{ section: 'cash_register' | 'dues' | '
     return (
       <div className="mx-auto max-w-5xl space-y-5">
         <h1 className="flex items-center gap-2 text-xl font-extrabold text-slate-900">
-          <CreditCard className="h-5 w-5 text-[#134E35]" /> Customer Receivables, Buyback Payables &amp; Dues
+          <CreditCard className="h-5 w-5 text-[#171717]" /> Customer Receivables, Buyback Payables &amp; Dues
         </h1>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="rounded-2xl border border-rose-100 bg-rose-50/60 p-4 shadow-sm">
@@ -176,7 +176,7 @@ export const FinanceAndGstPage: React.FC<{ section: 'cash_register' | 'dues' | '
                       setPayEntryId(entry.id);
                       setPayAmt(String(Math.round(entry.amount / 2)));
                     }}
-                    className="rounded-xl bg-[#134E35] px-3 py-1.5 font-bold text-white"
+                    className="rounded-xl bg-[#171717] px-3 py-1.5 font-bold text-white"
                   >
                     Partial / Settle Pay
                   </button>
@@ -199,7 +199,7 @@ export const FinanceAndGstPage: React.FC<{ section: 'cash_register' | 'dues' | '
                         showToast((err as Error).message);
                       }
                     }}
-                    className="rounded-lg bg-emerald-600 px-3 py-1 font-bold text-white"
+                    className="rounded-lg bg-[#171717] px-3 py-1 font-bold text-white"
                   >
                     Save Payment
                   </button>
@@ -217,9 +217,9 @@ export const FinanceAndGstPage: React.FC<{ section: 'cash_register' | 'dues' | '
       <div className="mx-auto max-w-6xl space-y-5">
         <div className="flex items-center justify-between">
           <h1 className="flex items-center gap-2 text-xl font-extrabold text-slate-900">
-            <FileCheck2 className="h-5 w-5 text-[#134E35]" /> KYC Compliance Register ({devices.length})
+            <FileCheck2 className="h-5 w-5 text-[#171717]" /> KYC Compliance Register ({devices.length})
           </h1>
-          <button onClick={() => exportKycRegisterPdf(devices, shopConfig)} className="rounded-xl bg-[#134E35] px-4 py-2 text-xs font-bold text-white">
+          <button onClick={() => exportKycRegisterPdf(devices, shopConfig)} className="rounded-xl bg-[#171717] px-4 py-2 text-xs font-bold text-white">
             Export KYC Register PDF
           </button>
         </div>
@@ -327,7 +327,7 @@ export const FinanceAndGstPage: React.FC<{ section: 'cash_register' | 'dues' | '
     return (
       <div className="mx-auto max-w-6xl space-y-5">
         <h1 className="flex items-center gap-2 text-xl font-extrabold text-slate-900">
-          <Truck className="h-5 w-5 text-[#134E35]" /> Vendors, Dealers &amp; Purchase Orders (PO-)
+          <Truck className="h-5 w-5 text-[#171717]" /> Vendors, Dealers &amp; Purchase Orders (PO-)
         </h1>
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
           <div className="space-y-3 rounded-2xl bg-white p-5 shadow-sm text-xs">
@@ -343,7 +343,7 @@ export const FinanceAndGstPage: React.FC<{ section: 'cash_register' | 'dues' | '
                 setDealerName('');
                 showToast('Vendor saved');
               }}
-              className="w-full rounded-xl bg-[#134E35] py-2.5 font-bold text-white"
+              className="w-full rounded-xl bg-[#171717] py-2.5 font-bold text-white"
             >
               Save Vendor
             </button>
@@ -367,7 +367,7 @@ export const FinanceAndGstPage: React.FC<{ section: 'cash_register' | 'dues' | '
                 setPoAmount('');
                 showToast('Purchase Order created');
               }}
-              className="w-full rounded-xl bg-[#134E35] py-2.5 font-bold text-white"
+              className="w-full rounded-xl bg-[#171717] py-2.5 font-bold text-white"
             >
               Issue PO
             </button>
@@ -379,7 +379,7 @@ export const FinanceAndGstPage: React.FC<{ section: 'cash_register' | 'dues' | '
             <div key={d.id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white p-4 shadow-sm text-xs">
               <div>
                 <p className="font-extrabold text-slate-900">
-                  {d.shopName} {d.isVerifiedDealer ? <span className="ml-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] text-emerald-800">B2B Verified ({d.verificationCode})</span> : null}
+                  {d.shopName} {d.isVerifiedDealer ? <span className="ml-1 rounded-full bg-[#CDE8CF] px-2 py-0.5 text-[10px] text-[#234E29]">B2B Verified ({d.verificationCode})</span> : null}
                 </p>
                 <p className="text-slate-500">GSTIN: {d.gstin || '-'} • Credit Limit: {formatCurrency(d.creditLimit || 0)}</p>
               </div>
@@ -394,7 +394,7 @@ export const FinanceAndGstPage: React.FC<{ section: 'cash_register' | 'dues' | '
                       verifiedAt: Date.now()
                     }).then(() => showToast(`Verified ${d.shopName}`))
                   }
-                  className="rounded-xl bg-[#134E35] px-3 py-1.5 font-bold text-white"
+                  className="rounded-xl bg-[#171717] px-3 py-1.5 font-bold text-white"
                 >
                   Verify B2B Dealer
                 </button>
@@ -407,11 +407,11 @@ export const FinanceAndGstPage: React.FC<{ section: 'cash_register' | 'dues' | '
           {purchaseOrders.map((po) => (
             <div key={po.id} className="flex items-center justify-between rounded-2xl bg-white p-4 shadow-sm text-xs">
               <div>
-                <p className="font-extrabold text-[#134E35]">{po.poNumber} • {po.vendorName} ({po.status})</p>
+                <p className="font-extrabold text-[#171717]">{po.poNumber} • {po.vendorName} ({po.status})</p>
                 <p>{po.itemsSummary} • Total {formatCurrency(po.totalAmount)} (Eligible ITC: {formatCurrency(po.gstItcAmount)})</p>
               </div>
               {po.status !== 'received' && (
-                <button onClick={() => receivePurchaseOrder(po)} className="rounded-xl bg-emerald-600 px-3 py-1.5 font-bold text-white">Mark Received</button>
+                <button onClick={() => receivePurchaseOrder(po)} className="rounded-xl bg-[#171717] px-3 py-1.5 font-bold text-white">Mark Received</button>
               )}
             </div>
           ))}
@@ -429,12 +429,12 @@ export const FinanceAndGstPage: React.FC<{ section: 'cash_register' | 'dues' | '
   return (
     <div className="mx-auto max-w-5xl space-y-5">
       <h1 className="flex items-center gap-2 text-xl font-extrabold text-slate-900">
-        <FileSpreadsheet className="h-5 w-5 text-[#134E35]" /> Indian GST Compliance (GSTR-1 / GSTR-3B / GSTR-2B)
+        <FileSpreadsheet className="h-5 w-5 text-[#171717]" /> Indian GST Compliance (GSTR-1 / GSTR-3B / GSTR-2B)
       </h1>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 text-xs">
         <div className="rounded-2xl bg-white p-4 shadow-sm"><p className="text-slate-500">GSTR-1 B2B ({gstr.b2bCount}) + B2C ({gstr.b2cCount})</p><p className="mt-1 text-lg font-extrabold">{formatCurrency(gstr.b2bTotal + gstr.b2cTotal)}</p></div>
         <div className="rounded-2xl bg-white p-4 shadow-sm"><p className="text-slate-500">Output Tax vs GSTR-2B ITC</p><p className="mt-1 text-lg font-extrabold">{formatCurrency(gstr.outputTax)} / {formatCurrency(gstr.eligibleItc)}</p></div>
-        <div className="rounded-2xl bg-[#134E35] p-4 text-white shadow-sm"><p className="text-emerald-200">GSTR-3B Net Liability</p><p className="mt-1 text-lg font-extrabold">{formatCurrency(gstr.netLiability)}</p></div>
+        <div className="rounded-2xl bg-[#171717] p-4 text-white shadow-sm"><p className="text-[#D4D4D4]">GSTR-3B Net Liability</p><p className="mt-1 text-lg font-extrabold">{formatCurrency(gstr.netLiability)}</p></div>
       </div>
 
       <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-white p-4 shadow-sm text-xs">
@@ -450,7 +450,7 @@ export const FinanceAndGstPage: React.FC<{ section: 'cash_register' | 'dues' | '
             await lockGstPeriod(gstPeriod, arn, gstr.outputTax, gstr.eligibleItc);
             showToast(`GST Period ${gstPeriod} locked`);
           }}
-          className="rounded-xl bg-[#134E35] px-4 py-2 font-bold text-white disabled:opacity-50"
+          className="rounded-xl bg-[#171717] px-4 py-2 font-bold text-white disabled:opacity-50"
         >
           {isLocked ? 'Period Locked ✓' : 'Lock GST Period & Save ARN'}
         </button>

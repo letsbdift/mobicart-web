@@ -900,14 +900,14 @@ export const BuyPhonePage: React.FC = () => {
     return (
       <div
         key={slot.key}
-        className="flex flex-col rounded-xl border border-dashed border-emerald-300 bg-emerald-50/30 p-3 transition-colors hover:border-[#134E35] hover:bg-emerald-50/60"
+        className="flex flex-col rounded-xl border border-dashed border-[#CFCFCF] bg-[#EFEFEF]/30 p-3 transition-colors hover:border-[#171717] hover:bg-[#EFEFEF]/60"
       >
         <button
           type="button"
           onClick={() => setActivePhotoSlot(slot.key)}
           className="flex flex-1 flex-col items-center justify-center gap-1.5 py-2 text-center"
         >
-          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-white text-[#134E35] shadow-sm">
+          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-white text-[#171717] shadow-sm">
             <Camera className="h-5 w-5" />
           </div>
           <span className="text-xs font-extrabold text-slate-900">{slot.label}</span>
@@ -917,7 +917,7 @@ export const BuyPhonePage: React.FC = () => {
         </button>
 
         {photos.length > 0 && (
-          <div className="mt-2 grid grid-cols-3 gap-1.5 border-t border-emerald-100 pt-2">
+          <div className="mt-2 grid grid-cols-3 gap-1.5 border-t border-[#E2E2E2] pt-2">
             {photos.map((url, idx) => (
               <div key={`${slot.key}-${idx}`} className="group relative aspect-square overflow-hidden rounded-lg border bg-white">
                 <img
@@ -971,13 +971,13 @@ export const BuyPhonePage: React.FC = () => {
         <div className="flex rounded-xl bg-white p-1 text-xs font-bold shadow-sm">
           <button
             onClick={() => setTab('single')}
-            className={`rounded-lg px-3 py-1.5 ${tab === 'single' ? 'bg-[#134E35] text-white' : 'text-slate-600'}`}
+            className={`rounded-lg px-3 py-1.5 ${tab === 'single' ? 'bg-[#171717] text-white' : 'text-slate-600'}`}
           >
             Quick Buy
           </button>
           <button
             onClick={() => setTab('bulk')}
-            className={`rounded-lg px-3 py-1.5 ${tab === 'bulk' ? 'bg-[#134E35] text-white' : 'text-slate-600'}`}
+            className={`rounded-lg px-3 py-1.5 ${tab === 'bulk' ? 'bg-[#171717] text-white' : 'text-slate-600'}`}
           >
             Bulk Import
           </button>
@@ -989,7 +989,7 @@ export const BuyPhonePage: React.FC = () => {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
-                <FileSpreadsheet className="h-4 w-4 text-[#134E35]" /> Bulk Mobile Purchase — CSV / Excel Import
+                <FileSpreadsheet className="h-4 w-4 text-[#171717]" /> Bulk Mobile Purchase — CSV / Excel Import
               </h2>
               <p className="text-xs text-slate-500">
                 Download the standard CSV template, fill mobile details, upload, and save directly into inventory.
@@ -998,7 +998,7 @@ export const BuyPhonePage: React.FC = () => {
             <button
               type="button"
               onClick={downloadCsvTemplate}
-              className="flex items-center gap-1.5 rounded-xl border border-[#134E35] bg-emerald-50 px-3.5 py-2 text-xs font-extrabold text-[#134E35] hover:bg-emerald-100"
+              className="flex items-center gap-1.5 rounded-xl border border-[#171717] bg-[#EFEFEF] px-3.5 py-2 text-xs font-extrabold text-[#171717] hover:bg-[#CDE8CF]"
             >
               <Download className="h-4 w-4" /> Download Standard CSV Template
             </button>
@@ -1031,7 +1031,7 @@ export const BuyPhonePage: React.FC = () => {
             </div>
             <div>
               <label className="mb-1 block text-xs font-bold text-slate-700">Upload Filled CSV / Excel *</label>
-              <label className="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-dashed border-emerald-400 bg-emerald-50/40 px-3 py-2 text-xs font-bold text-[#134E35] hover:bg-emerald-50">
+              <label className="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-dashed border-[#9E9E9E] bg-[#EFEFEF]/40 px-3 py-2 text-xs font-bold text-[#171717] hover:bg-[#EFEFEF]">
                 <Upload className="h-4 w-4" />
                 <span className="truncate">{bulkFileName || 'Choose .csv / .xlsx file'}</span>
                 <input
@@ -1057,7 +1057,7 @@ export const BuyPhonePage: React.FC = () => {
           {bulkRows.length > 0 && (
             <div className="space-y-3 border-t pt-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs font-extrabold text-emerald-800">
+                <p className="text-xs font-extrabold text-[#234E29]">
                   Parsed {bulkRows.length} row(s) — Ready to save into inventory
                 </p>
                 <div className="flex flex-wrap gap-2">
@@ -1085,7 +1085,7 @@ export const BuyPhonePage: React.FC = () => {
                     type="button"
                     disabled={isBulkSaving || bulkRows.some((r) => !r.branchId || Boolean(r.locationError))}
                     onClick={handleSaveBulkImport}
-                    className="flex items-center gap-1.5 rounded-xl bg-[#134E35] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#0e3c29] disabled:opacity-50"
+                    className="flex items-center gap-1.5 rounded-xl bg-[#171717] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#2A2A2A] disabled:opacity-50"
                   >
                     {isBulkSaving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                     {isBulkSaving ? 'Saving Imported Mobiles...' : `Save Imported Purchases (${bulkRows.length})`}
@@ -1176,8 +1176,8 @@ export const BuyPhonePage: React.FC = () => {
                   imeiLookup.state === 'invalid'
                     ? 'border-rose-400 focus-within:border-rose-500 focus-within:ring-rose-500'
                     : imeiLookup.state === 'verified'
-                      ? 'border-emerald-400 focus-within:border-emerald-600 focus-within:ring-emerald-600'
-                      : 'focus-within:border-[#134E35] focus-within:ring-[#134E35]'
+                      ? 'border-[#9E9E9E] focus-within:border-[#171717] focus-within:ring-[#171717]'
+                      : 'focus-within:border-[#171717] focus-within:ring-[#171717]'
                 }`}
               >
                 <input
@@ -1192,7 +1192,7 @@ export const BuyPhonePage: React.FC = () => {
                   onClick={() => setScannerTarget('imei1')}
                   title="Scan IMEI 1"
                   aria-label="Scan IMEI 1"
-                  className="flex shrink-0 items-center gap-1 border-l border-emerald-200 bg-emerald-50 px-2.5 py-2 text-xs font-bold text-[#134E35] transition-colors hover:bg-emerald-100"
+                  className="flex shrink-0 items-center gap-1 border-l border-[#DCDCDC] bg-[#EFEFEF] px-2.5 py-2 text-xs font-bold text-[#171717] transition-colors hover:bg-[#CDE8CF]"
                 >
                   <QrCode className="h-4 w-4" /> Scan
                 </button>
@@ -1203,8 +1203,8 @@ export const BuyPhonePage: React.FC = () => {
                   imei2Status === 'invalid'
                     ? 'border-rose-400 focus-within:border-rose-500 focus-within:ring-rose-500'
                     : imei2Status === 'valid'
-                      ? 'border-emerald-400 focus-within:border-emerald-600 focus-within:ring-emerald-600'
-                      : 'focus-within:border-[#134E35] focus-within:ring-[#134E35]'
+                      ? 'border-[#9E9E9E] focus-within:border-[#171717] focus-within:ring-[#171717]'
+                      : 'focus-within:border-[#171717] focus-within:ring-[#171717]'
                 }`}
               >
                 <input
@@ -1219,19 +1219,19 @@ export const BuyPhonePage: React.FC = () => {
                   onClick={() => setScannerTarget('imei2')}
                   title="Scan IMEI 2"
                   aria-label="Scan IMEI 2"
-                  className="flex shrink-0 items-center gap-1 border-l border-emerald-200 bg-emerald-50 px-2.5 py-2 text-xs font-bold text-[#134E35] transition-colors hover:bg-emerald-100"
+                  className="flex shrink-0 items-center gap-1 border-l border-[#DCDCDC] bg-[#EFEFEF] px-2.5 py-2 text-xs font-bold text-[#171717] transition-colors hover:bg-[#CDE8CF]"
                 >
                   <QrCode className="h-4 w-4" /> Scan
                 </button>
               </div>
 
-              <div className="flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50/60 px-2.5 py-2">
-                <MapPin className="h-4 w-4 shrink-0 text-[#134E35]" />
+              <div className="flex items-center gap-1.5 rounded-xl border border-[#DCDCDC] bg-[#EFEFEF]/60 px-2.5 py-2">
+                <MapPin className="h-4 w-4 shrink-0 text-[#171717]" />
                 <select
                   aria-label="Purchase Location"
                   value={purchaseLocationId}
                   onChange={(e) => setPurchaseLocationId(e.target.value)}
-                  className="w-full bg-transparent text-xs font-bold text-[#134E35] focus:outline-none"
+                  className="w-full bg-transparent text-xs font-bold text-[#171717] focus:outline-none"
                 >
                   {activeBranches.length === 0 && <option value="">No branches created yet</option>}
                   {activeBranches.map((b) => (
@@ -1252,8 +1252,8 @@ export const BuyPhonePage: React.FC = () => {
               imei2Duplicate) && (
               <div className="space-y-2">
                 {imeiLookup.state === 'loading' && (
-                  <div className="flex items-center gap-2 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-semibold text-sky-900">
-                    <Loader2 className="h-4 w-4 shrink-0 animate-spin text-sky-700" />
+                  <div className="flex items-center gap-2 rounded-xl border border-[#DCDCDC] bg-[#EFEFEF] px-3 py-2 text-xs font-semibold text-[#171717]">
+                    <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#333333]" />
                     <span>{imeiLookup.message}</span>
                   </div>
                 )}
@@ -1280,8 +1280,8 @@ export const BuyPhonePage: React.FC = () => {
                           onClick={() => applyVariant(v)}
                           className={`rounded-full px-2.5 py-1 text-[11px] font-bold transition-colors ${
                             active
-                              ? 'bg-[#134E35] text-white'
-                              : 'border border-emerald-200 bg-emerald-50 text-[#134E35] hover:bg-emerald-100'
+                              ? 'bg-[#171717] text-white'
+                              : 'border border-[#DCDCDC] bg-[#EFEFEF] text-[#171717] hover:bg-[#CDE8CF]'
                           }`}
                         >
                           {[v.ram, v.storage, v.color].filter(Boolean).join(' / ')}
@@ -1297,7 +1297,7 @@ export const BuyPhonePage: React.FC = () => {
                   </p>
                 )}
                 {imei2Status === 'valid' && !imei2Duplicate && (
-                  <p className="text-xs font-bold text-emerald-700">
+                  <p className="text-xs font-bold text-[#234E29]">
                     IMEI 2: VALID
                   </p>
                 )}
@@ -1406,7 +1406,7 @@ export const BuyPhonePage: React.FC = () => {
                         type="checkbox"
                         checked={grade === gr}
                         onChange={() => setGrade(gr)}
-                        className="h-4 w-4 accent-[#134E35]"
+                        className="h-4 w-4 accent-[#171717]"
                       />
                       {gr}
                     </label>
@@ -1419,7 +1419,7 @@ export const BuyPhonePage: React.FC = () => {
                   <label
                     key={item}
                     className={`flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-2 ${
-                      conditionChecklist[item] ? 'border-emerald-200 bg-white text-slate-900' : 'border-slate-200 bg-slate-100 text-slate-500'
+                      conditionChecklist[item] ? 'border-[#DCDCDC] bg-white text-slate-900' : 'border-slate-200 bg-slate-100 text-slate-500'
                     }`}
                   >
                     <input
@@ -1428,7 +1428,7 @@ export const BuyPhonePage: React.FC = () => {
                       onChange={(e) =>
                         setConditionChecklist((prev) => ({ ...prev, [item]: e.target.checked }))
                       }
-                      className="h-4 w-4 accent-[#134E35]"
+                      className="h-4 w-4 accent-[#171717]"
                     />
                     <span>{item}</span>
                   </label>
@@ -1557,16 +1557,16 @@ export const BuyPhonePage: React.FC = () => {
               type="button"
               disabled={isSaving}
               onClick={submitSingle}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#134E35] py-3 text-sm font-bold text-white hover:bg-[#0e3c29] disabled:opacity-60"
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#171717] py-3 text-sm font-bold text-white hover:bg-[#2A2A2A] disabled:opacity-60"
             >
               {isSaving && <Loader2 className="h-4 w-4 animate-spin" />}
               {isSaving ? 'Saving Purchase...' : 'Save Purchase & Generate Shapath Patra'}
             </button>
 
             {savedForShapath && (
-              <div className="rounded-2xl border border-emerald-300 bg-emerald-50 p-4">
+              <div className="rounded-2xl border border-[#CFCFCF] bg-[#EFEFEF] p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="flex items-center gap-2 text-sm font-extrabold text-[#134E35]">
+                  <p className="flex items-center gap-2 text-sm font-extrabold text-[#171717]">
                     <CheckCircle2 className="h-5 w-5" /> Saved to Inventory! Print / Share Shapath Patra
                   </p>
                   <div className="flex items-center gap-2">
@@ -1579,7 +1579,7 @@ export const BuyPhonePage: React.FC = () => {
                           activeBranches.find((b) => b.id === savedForShapath.branchId)?.name
                         )
                       }
-                      className="rounded-xl bg-[#134E35] px-4 py-1.5 text-xs font-bold text-white hover:bg-[#0e3c29]"
+                      className="rounded-xl bg-[#171717] px-4 py-1.5 text-xs font-bold text-white hover:bg-[#2A2A2A]"
                     >
                       Print
                     </button>
@@ -1590,7 +1590,7 @@ export const BuyPhonePage: React.FC = () => {
                           `Shapath Patra Confirmed: ${savedForShapath.brand} ${savedForShapath.model} | IMEI ${savedForShapath.imei} | Seller: ${savedForShapath.customerName}`
                         )
                       }
-                      className="rounded-xl border border-emerald-700 px-3 py-1.5 text-xs font-bold text-[#134E35] hover:bg-emerald-100"
+                      className="rounded-xl border border-[#171717] px-3 py-1.5 text-xs font-bold text-[#171717] hover:bg-[#CDE8CF]"
                     >
                       WhatsApp
                     </button>

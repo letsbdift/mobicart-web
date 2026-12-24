@@ -75,152 +75,274 @@ export const DashboardPage: React.FC<{
 
   const activeReminders = followUps.filter((f) => !f.completed).slice(0, 4);
 
+  // Live Status Overview counts for ServiceBay-style donut chart
+  const soldAllCount = devices.filter((d) => d.status === DeviceStatus.SOLD).length;
+  const donutTotal = Math.max(1, readyCount + repairCount + soldAllCount);
+  const donutRadius = 46;
+  const donutCirc = 2 * Math.PI * donutRadius;
+  const readyDash = (readyCount / donutTotal) * donutCirc;
+  const repairDash = (repairCount / donutTotal) * donutCirc;
+  const soldDash = (soldAllCount / donutTotal) * donutCirc;
+
+  // Live 7-day Sales comparison (This Week vs Last Week) for ServiceBay bar chart
+  const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const todayStart = new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate()).getTime();
+  const weeklyBars = Array.from({ length: 7 }, (_, i) => {
+    const dayStart = todayStart - (6 - i) * 86400000;
+    const dayEnd = dayStart + 86400000;
+    const prevStart = dayStart - 7 * 86400000;
+    const prevEnd = dayEnd - 7 * 86400000;
+    const curr = transactions
+      .filter((t) => t.type === TransactionType.PHONE_SALE && t.timestamp >= dayStart && t.timestamp < dayEnd)
+      .reduce((a, t) => a + (isSeller ? (t.itemCount || 1) : (t.amount || 0)), 0);
+    const prev = transactions
+      .filter((t) => t.type === TransactionType.PHONE_SALE && t.timestamp >= prevStart && t.timestamp < prevEnd)
+      .reduce((a, t) => a + (isSeller ? (t.itemCount || 1) : (t.amount || 0)), 0);
+    return {
+      label: dayNames[new Date(dayStart).getDay()],
+      curr,
+      prev
+    };
+  });
+  const maxBar = Math.max(1, ...weeklyBars.map((b) => Math.max(b.curr, b.prev)));
+
   return (
-    <div className="mx-auto max-w-5xl space-y-5">
-      {/* Custom MobiCart Identity Banner */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white px-4 py-3 shadow-sm">
-        <div className="flex items-center gap-3">
-          <img src="./mobicart-logo.jpg" alt="MobiCart" className="h-10 w-10 rounded-xl object-cover" />
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-base font-extrabold text-slate-900">{shopConfig.shopName || 'MobiCart'}</h1>
-              <span className="rounded-md bg-violet-100 px-2 py-0.5 text-[10px] font-extrabold text-violet-800">
-                {activeRole.name.toUpperCase()}
-              </span>
-            </div>
-            <p className="flex items-center gap-1.5 text-xs font-medium text-emerald-700">
-              <span className={`h-2 w-2 rounded-full ${syncState === 'online' ? 'bg-emerald-500' : 'bg-amber-500'}`} />
-              {syncState === 'online' ? 'Synced live' : 'Offline IndexedDB active'}
-            </p>
+    <div className="mx-auto max-w-6xl space-y-5">
+      {/* Minimal ServiceBay-style Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3 px-1">
+        <div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="text-2xl font-bold tracking-tight text-[#171717]">
+              {shopConfig.shopName || 'MobiCart'}
+            </h1>
+            <span className="rounded-full bg-[#DFDFDF] px-2.5 py-0.5 text-[10.5px] font-bold uppercase tracking-wide text-[#333333]">
+              {activeRole.name}
+            </span>
           </div>
+          <p className="mt-0.5 flex items-center gap-1.5 text-xs font-medium text-[#646464]">
+            <span className={`h-2 w-2 rounded-full ${syncState === 'online' ? 'bg-[#2C7250]' : 'bg-[#917121]'}`} />
+            {syncState === 'online' ? 'Synced live' : 'Offline IndexedDB active'}
+          </p>
         </div>
 
         <div className="flex items-center gap-2">
           {!isSeller && (
             <button
               onClick={() => onNavigate('diagnostics')}
-              className="flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+              className="flex min-h-0 items-center gap-1.5 rounded-full border border-[#DCDCDC] bg-[#EFEFEF] px-3.5 py-2 text-xs font-semibold text-[#171717] hover:bg-[#E2E2E2]"
             >
               <Wrench className="h-3.5 w-3.5" /> Assess Phone Health
             </button>
           )}
           <button
             onClick={() => onNavigate('sold')}
-            className="flex items-center gap-1.5 rounded-xl bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-800 hover:bg-slate-200"
+            className="flex min-h-0 items-center gap-1.5 rounded-full bg-[#171717] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#2A2A2A]"
           >
             <CheckCircle2 className="h-3.5 w-3.5" /> Sold Archive
           </button>
         </div>
       </div>
 
-      {/* OVERVIEW — Responsive Horizontal KPI Row */}
-      <div className="space-y-2.5">
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-extrabold tracking-wider text-slate-500">OVERVIEW</span>
-          <div className="flex rounded-full bg-slate-200/80 p-1 text-xs font-bold">
+      {/* OVERVIEW — KPI Cards + Status Donut */}
+      <div className="space-y-3">
+        <div className="flex items-center justify-between px-1">
+          <span className="text-xs font-semibold uppercase tracking-wider text-[#646464]">Overview</span>
+          <div className="flex rounded-full border border-[#DCDCDC] bg-[#EBEBEB] p-1 text-xs font-semibold">
             <button
               onClick={() => setPeriod('today')}
-              className={`rounded-full px-3 py-1 ${period === 'today' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'}`}
+              className={`min-h-0 rounded-full px-3 py-1 transition ${period === 'today' ? 'bg-[#171717] text-white' : 'text-[#525252] hover:text-[#171717]'}`}
             >
               Today
             </button>
             <button
               onClick={() => setPeriod('month')}
-              className={`rounded-full px-3 py-1 ${period === 'month' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'}`}
+              className={`min-h-0 rounded-full px-3 py-1 transition ${period === 'month' ? 'bg-[#171717] text-white' : 'text-[#525252] hover:text-[#171717]'}`}
             >
               This Month
             </button>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
-          <button
-            type="button"
-            onClick={() => onNavigate('sold')}
-            className="flex h-full flex-col justify-between rounded-2xl bg-white p-4 text-left shadow-sm ring-1 ring-slate-100 transition hover:ring-2 hover:ring-emerald-200"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <p className="truncate text-xs font-extrabold text-slate-900">Total Sales</p>
-                <p className="truncate text-[11px] text-slate-500">Completed Revenue</p>
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+          {/* 4 KPI Cards (2×2 grid matching ServiceBay) */}
+          <div className="grid grid-cols-2 gap-3.5 lg:col-span-7">
+            <button
+              type="button"
+              onClick={() => onNavigate('sold')}
+              className="flex min-h-0 flex-col justify-between rounded-[22px] border border-[#E2E2E2] bg-[#EFEFEF] p-4.5 p-5 text-left transition hover:bg-[#E7E7E7]"
+            >
+              <div className="flex items-center gap-2 text-xs font-semibold text-[#333333]">
+                <ShoppingBag className="h-4 w-4 text-[#171717]" />
+                <span className="truncate">Total Sales</span>
               </div>
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-[#134E35]">
-                <ShoppingBag className="h-4 w-4" />
-              </div>
-            </div>
-            <div className="mt-3">
-              <p className="truncate text-[22px] sm:text-[26px] xl:text-[28px] leading-[1.15] font-extrabold tabular-nums text-[#134E35]">
+              <p className="mt-3 truncate text-[22px] sm:text-[26px] leading-[1.15] font-bold mc-num text-[#171717]">
                 {isSeller ? `${soldUnits} Sold` : formatCurrency(totalSales)}
               </p>
-              <p className="mt-0.5 text-[11px] text-slate-500">{soldUnits} unit(s)</p>
-            </div>
-          </button>
+              <div className="mt-3 flex items-center justify-between gap-2 text-[11px]">
+                <span className="text-[#646464]">Completed revenue</span>
+                <span className="rounded-full bg-[#CDE8CF] px-2 py-0.5 font-semibold text-[#234E29] mc-num">
+                  {soldUnits} sold
+                </span>
+              </div>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => onNavigate('buy')}
-            className="flex h-full flex-col justify-between rounded-2xl bg-white p-4 text-left shadow-sm ring-1 ring-slate-100 transition hover:ring-2 hover:ring-teal-200"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <p className="truncate text-xs font-extrabold text-slate-900">Total Buy</p>
-                <p className="truncate text-[11px] text-slate-500">Purchases</p>
+            <button
+              type="button"
+              onClick={() => onNavigate('buy')}
+              className="flex min-h-0 flex-col justify-between rounded-[22px] border border-[#E2E2E2] bg-[#EFEFEF] p-5 text-left transition hover:bg-[#E7E7E7]"
+            >
+              <div className="flex items-center gap-2 text-xs font-semibold text-[#333333]">
+                <Package className="h-4 w-4 text-[#171717]" />
+                <span className="truncate">Total Buy</span>
               </div>
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-teal-50 text-teal-700">
-                <Package className="h-4 w-4" />
-              </div>
-            </div>
-            <div className="mt-3">
-              <p className="truncate text-[22px] sm:text-[26px] xl:text-[28px] leading-[1.15] font-extrabold tabular-nums text-teal-700">
+              <p className="mt-3 truncate text-[22px] sm:text-[26px] leading-[1.15] font-bold mc-num text-[#171717]">
                 {isAdmin ? formatCurrency(totalBuy) : `${buyUnits} Bought`}
               </p>
-              <p className="mt-0.5 text-[11px] text-slate-500">{buyUnits} unit(s)</p>
-            </div>
-          </button>
+              <div className="mt-3 flex items-center justify-between gap-2 text-[11px]">
+                <span className="text-[#646464]">Purchases</span>
+                <span className="rounded-full bg-[#D4D4D4] px-2 py-0.5 font-semibold text-[#333333] mc-num">
+                  {buyUnits} unit{buyUnits === 1 ? '' : 's'}
+                </span>
+              </div>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => onNavigate('stock', { stockTab: 'floor' })}
-            className="flex h-full flex-col justify-between rounded-2xl bg-white p-4 text-left shadow-sm ring-1 ring-slate-100 transition hover:ring-2 hover:ring-amber-200"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <p className="truncate text-xs font-extrabold text-slate-900">Pipeline Value</p>
-                <p className="truncate text-[11px] text-slate-500">Stock Under Repair</p>
+            <button
+              type="button"
+              onClick={() => onNavigate('stock', { stockTab: 'floor' })}
+              className="flex min-h-0 flex-col justify-between rounded-[22px] border border-[#E2E2E2] bg-[#EFEFEF] p-5 text-left transition hover:bg-[#E7E7E7]"
+            >
+              <div className="flex items-center gap-2 text-xs font-semibold text-[#333333]">
+                <Wrench className="h-4 w-4 text-[#171717]" />
+                <span className="truncate">Pipeline Value</span>
               </div>
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-700">
-                <Wrench className="h-4 w-4" />
-              </div>
-            </div>
-            <div className="mt-3">
-              <p className="truncate text-[22px] sm:text-[26px] xl:text-[28px] leading-[1.15] font-extrabold tabular-nums text-amber-700">
+              <p className="mt-3 truncate text-[22px] sm:text-[26px] leading-[1.15] font-bold mc-num text-[#171717]">
                 {isAdmin ? formatCurrency(pipelineRepairValue) : `${repairPipelineDevices.length} Units`}
               </p>
-              <p className="mt-0.5 text-[11px] text-slate-500">{repairPipelineDevices.length} unit(s) in repair</p>
-            </div>
-          </button>
+              <div className="mt-3 flex items-center justify-between gap-2 text-[11px]">
+                <span className="text-[#646464]">Under repair</span>
+                <span className="rounded-full bg-[#D4D4D4] px-2 py-0.5 font-semibold text-[#333333] mc-num">
+                  {repairPipelineDevices.length} unit{repairPipelineDevices.length === 1 ? '' : 's'}
+                </span>
+              </div>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => onNavigate('dues')}
-            className="flex h-full flex-col justify-between rounded-2xl bg-white p-4 text-left shadow-sm ring-1 ring-slate-100 transition hover:ring-2 hover:ring-rose-200"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <p className="truncate text-xs font-extrabold text-slate-900">Cash Receivable</p>
-                <p className="truncate text-[11px] text-slate-500">Pending Dues</p>
+            <button
+              type="button"
+              onClick={() => onNavigate('dues')}
+              className="flex min-h-0 flex-col justify-between rounded-[22px] border border-[#E2E2E2] bg-[#EFEFEF] p-5 text-left transition hover:bg-[#E7E7E7]"
+            >
+              <div className="flex items-center gap-2 text-xs font-semibold text-[#333333]">
+                <ArrowDownLeft className="h-4 w-4 text-[#171717]" />
+                <span className="truncate">Cash Receivable</span>
               </div>
-              <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${cashReceivable > 0 ? 'bg-rose-50 text-rose-600' : 'bg-emerald-50 text-emerald-700'}`}>
-                <ArrowDownLeft className="h-4 w-4" />
-              </div>
-            </div>
-            <div className="mt-3">
-              <p className={`truncate text-[22px] sm:text-[26px] xl:text-[28px] leading-[1.15] font-extrabold tabular-nums ${cashReceivable > 0 ? 'text-rose-600' : 'text-emerald-700'}`}>
+              <p className={`mt-3 truncate text-[22px] sm:text-[26px] leading-[1.15] font-bold mc-num ${cashReceivable > 0 ? 'mc-loss' : 'text-[#171717]'}`}>
                 {formatCurrency(cashReceivable)}
               </p>
-              <p className="mt-0.5 text-[11px] text-slate-500">Customer &amp; dealer dues</p>
+              <div className="mt-3 flex items-center justify-between gap-2 text-[11px]">
+                <span className="text-[#646464]">Pending dues</span>
+                <span className={`rounded-full px-2 py-0.5 font-semibold ${cashReceivable > 0 ? 'bg-[#EBD9D9] text-[#6B2121]' : 'bg-[#CDE8CF] text-[#234E29]'}`}>
+                  {cashReceivable > 0 ? 'Due' : 'Clear'}
+                </span>
+              </div>
+            </button>
+          </div>
+
+          {/* Status Overview Donut Chart (ServiceBay signature monochrome ring) */}
+          <div className="flex flex-col justify-between rounded-[22px] border border-[#E2E2E2] bg-[#EFEFEF] p-5 lg:col-span-5">
+            <h2 className="text-sm font-bold text-[#171717]">Status Overview</h2>
+            <div className="my-3 flex flex-wrap items-center justify-around gap-4">
+              <svg width="136" height="136" viewBox="0 0 136 136" className="-rotate-90 shrink-0" aria-label="Stock status breakdown">
+                <circle cx="68" cy="68" r={donutRadius} fill="none" stroke="#DCDCDC" strokeWidth="22" />
+                <circle
+                  cx="68"
+                  cy="68"
+                  r={donutRadius}
+                  fill="none"
+                  stroke="#C4C4C4"
+                  strokeWidth="22"
+                  strokeDasharray={`${soldDash} ${donutCirc}`}
+                  strokeDashoffset={0}
+                />
+                <circle
+                  cx="68"
+                  cy="68"
+                  r={donutRadius}
+                  fill="none"
+                  stroke="#8A8A8A"
+                  strokeWidth="22"
+                  strokeDasharray={`${repairDash} ${donutCirc}`}
+                  strokeDashoffset={-soldDash}
+                />
+                <circle
+                  cx="68"
+                  cy="68"
+                  r={donutRadius}
+                  fill="none"
+                  stroke="#1E1E1E"
+                  strokeWidth="22"
+                  strokeDasharray={`${readyDash} ${donutCirc}`}
+                  strokeDashoffset={-(soldDash + repairDash)}
+                />
+              </svg>
+              <div className="space-y-2.5 text-xs">
+                <div className="flex items-center justify-between gap-6">
+                  <span className="flex items-center gap-2 font-medium text-[#333333]">
+                    <span className="h-2.5 w-2.5 rounded-full bg-[#1E1E1E]" /> Ready to Sell
+                  </span>
+                  <span className="font-bold text-[#171717] mc-num">{readyCount}</span>
+                </div>
+                <div className="flex items-center justify-between gap-6">
+                  <span className="flex items-center gap-2 font-medium text-[#333333]">
+                    <span className="h-2.5 w-2.5 rounded-full bg-[#8A8A8A]" /> In Repair
+                  </span>
+                  <span className="font-bold text-[#171717] mc-num">{repairCount}</span>
+                </div>
+                <div className="flex items-center justify-between gap-6">
+                  <span className="flex items-center gap-2 font-medium text-[#333333]">
+                    <span className="h-2.5 w-2.5 rounded-full bg-[#C4C4C4]" /> Sold
+                  </span>
+                  <span className="font-bold text-[#171717] mc-num">{soldAllCount}</span>
+                </div>
+              </div>
             </div>
-          </button>
+            <p className="text-[11px] text-[#646464]">{activeStock.length} active device(s) in current branch view</p>
+          </div>
+        </div>
+
+        {/* Monochrome Weekly Sales Comparison Chart */}
+        <div className="rounded-[22px] border border-[#E2E2E2] bg-[#EFEFEF] p-5">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-bold text-[#171717]">
+              {isSeller ? 'Weekly Units Sold' : 'Weekly Sales'}
+            </h2>
+            <div className="flex items-center gap-4 text-[11px] font-medium text-[#525252]">
+              <span className="flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-full bg-[#222222]" /> This Week
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-full bg-[#B5B5B5]" /> Last Week
+              </span>
+            </div>
+          </div>
+          <div className="grid grid-cols-7 gap-2 border-b border-dashed border-[#CCCCCC] pb-2 pt-2">
+            {weeklyBars.map((bar) => (
+              <div key={bar.label} className="flex flex-col items-center gap-2">
+                <div className="flex h-28 items-end gap-1.5">
+                  <div
+                    title={`This week (${bar.label}): ${isSeller ? bar.curr : formatCurrency(bar.curr)}`}
+                    style={{ height: `${Math.max(4, Math.round((bar.curr / maxBar) * 100))}%` }}
+                    className="w-3 rounded-t-full bg-[#222222] transition-all"
+                  />
+                  <div
+                    title={`Last week (${bar.label}): ${isSeller ? bar.prev : formatCurrency(bar.prev)}`}
+                    style={{ height: `${Math.max(4, Math.round((bar.prev / maxBar) * 100))}%` }}
+                    className="w-3 rounded-t-full bg-[#BDBDBD] transition-all"
+                  />
+                </div>
+                <span className="text-[11px] font-medium text-[#525252]">{bar.label}</span>
+              </div>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -238,34 +360,34 @@ export const DashboardPage: React.FC<{
 
         return (
           <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-extrabold tracking-wider text-slate-500">QUICK TRADE &amp; SHORTCUTS</span>
-              <span className="text-xs text-slate-400">Select workflow</span>
+            <div className="flex items-center justify-between px-1">
+              <span className="text-xs font-semibold uppercase tracking-wider text-[#646464]">Quick Trade &amp; Shortcuts</span>
+              <span className="text-xs text-[#737373]">Select workflow</span>
             </div>
 
             {canHealthBuyback && (
               <button
                 type="button"
                 onClick={() => onNavigate('buyback')}
-                className="flex w-full items-center justify-between gap-4 rounded-2xl bg-gradient-to-r from-[#0F3D2A] to-[#134E35] p-4 sm:p-5 text-left text-white shadow-md transition hover:brightness-105"
+                className="flex w-full items-center justify-between gap-4 rounded-[22px] bg-[#1E1E1E] p-4 sm:p-5 text-left text-white transition hover:bg-[#2A2A2A]"
               >
                 <div className="flex items-center gap-3.5">
-                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-white/15">
-                    <Sparkles className="h-6 w-6 text-emerald-300" />
+                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white/10">
+                    <Sparkles className="h-6 w-6 text-white" />
                   </div>
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <p className="text-base font-extrabold">Assess Phone Health &amp; Buyback</p>
-                      <span className="rounded-full bg-amber-400/20 px-2 py-0.5 text-[10px] font-extrabold text-amber-200">
+                      <p className="text-base font-bold">Assess Phone Health &amp; Buyback</p>
+                      <span className="rounded-full bg-[#CDE8CF]/20 px-2.5 py-0.5 text-[10px] font-semibold text-[#CDE8CF]">
                         AI &amp; 13-PT CHECK
                       </span>
                     </div>
-                    <p className="mt-0.5 text-xs text-emerald-100/90">
+                    <p className="mt-0.5 text-xs text-[#CCCCCC]">
                       Assess Phone Health &amp; Buyback, Diagnose Existing Stock &amp; Gemini AI offer estimate
                     </p>
                   </div>
                 </div>
-                <ArrowRight className="h-5 w-5 shrink-0 text-emerald-200" />
+                <ArrowRight className="h-5 w-5 shrink-0 text-[#CCCCCC]" />
               </button>
             )}
 
@@ -275,26 +397,26 @@ export const DashboardPage: React.FC<{
                 type="button"
                 disabled={!canBuy}
                 onClick={() => onNavigate('buy')}
-                className="rounded-2xl border border-emerald-100 bg-emerald-50/90 p-4 text-left shadow-sm transition hover:ring-2 hover:ring-emerald-300 disabled:opacity-50"
+                className="rounded-[22px] border border-[#E2E2E2] bg-[#EFEFEF] p-4 text-left transition hover:bg-[#E5E5E5] disabled:opacity-50"
               >
-                <div className="mb-2.5 flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-600 text-white">
+                <div className="mb-2.5 flex h-10 w-10 items-center justify-center rounded-xl bg-[#1E1E1E] text-white">
                   <UserPlus className="h-5 w-5" />
                 </div>
-                <p className="text-base font-extrabold text-slate-900">Buy</p>
-                <p className="text-xs font-medium text-slate-600">Customer KYC</p>
+                <p className="text-base font-bold text-[#171717]">Buy</p>
+                <p className="text-xs font-medium text-[#646464]">Customer KYC</p>
               </button>
 
               <button
                 type="button"
                 disabled={!canDealerBuy}
                 onClick={() => onNavigate('vendors_po')}
-                className="rounded-2xl border border-teal-100 bg-teal-50/90 p-4 text-left shadow-sm transition hover:ring-2 hover:ring-teal-300 disabled:opacity-50"
+                className="rounded-[22px] border border-[#E2E2E2] bg-[#EFEFEF] p-4 text-left transition hover:bg-[#E5E5E5] disabled:opacity-50"
               >
-                <div className="mb-2.5 flex h-10 w-10 items-center justify-center rounded-xl bg-teal-600 text-white">
+                <div className="mb-2.5 flex h-10 w-10 items-center justify-center rounded-xl bg-[#3B3B3B] text-white">
                   <Truck className="h-5 w-5" />
                 </div>
-                <p className="text-base font-extrabold text-slate-900">Dealer Buy</p>
-                <p className="text-xs font-medium text-slate-600">Bulk B2B</p>
+                <p className="text-base font-bold text-[#171717]">Dealer Buy</p>
+                <p className="text-xs font-medium text-[#646464]">Bulk B2B</p>
               </button>
             </div>
 
@@ -304,88 +426,88 @@ export const DashboardPage: React.FC<{
                 type="button"
                 disabled={!canSell}
                 onClick={() => onNavigate('sell', { saleChannel: 'Customer' })}
-                className="rounded-2xl border border-indigo-100 bg-indigo-50/90 p-4 text-left shadow-sm transition hover:ring-2 hover:ring-indigo-300 disabled:opacity-50"
+                className="rounded-[22px] border border-[#E2E2E2] bg-[#EFEFEF] p-4 text-left transition hover:bg-[#E5E5E5] disabled:opacity-50"
               >
-                <div className="mb-2.5 flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-600 text-white">
+                <div className="mb-2.5 flex h-10 w-10 items-center justify-center rounded-xl bg-[#1E1E1E] text-white">
                   <ShoppingBag className="h-5 w-5" />
                 </div>
-                <p className="text-base font-extrabold text-slate-900">Sell</p>
-                <p className="text-xs font-medium text-slate-600">Retail POS</p>
+                <p className="text-base font-bold text-[#171717]">Sell</p>
+                <p className="text-xs font-medium text-[#646464]">Retail POS</p>
               </button>
 
               <button
                 type="button"
                 disabled={!canSell}
                 onClick={() => onNavigate('sell', { saleChannel: 'Dealer' })}
-                className="rounded-2xl border border-slate-200 bg-slate-100 p-4 text-left shadow-sm transition hover:ring-2 hover:ring-slate-400 disabled:opacity-50"
+                className="rounded-[22px] border border-[#E2E2E2] bg-[#EFEFEF] p-4 text-left transition hover:bg-[#E5E5E5] disabled:opacity-50"
               >
-                <div className="mb-2.5 flex h-10 w-10 items-center justify-center rounded-xl bg-slate-900 text-white">
+                <div className="mb-2.5 flex h-10 w-10 items-center justify-center rounded-xl bg-[#525252] text-white">
                   <Package className="h-5 w-5" />
                 </div>
-                <p className="text-base font-extrabold text-slate-900">Dealer Sell</p>
-                <p className="text-xs font-medium text-slate-600">B2B Lot</p>
+                <p className="text-base font-bold text-[#171717]">Dealer Sell</p>
+                <p className="text-xs font-medium text-[#646464]">B2B Lot</p>
               </button>
             </div>
 
-            {/* Row 3: Unified Square-Shaped Inventory & Management Section */}
-            <div className="mx-auto w-full max-w-2xl rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm">
+            {/* Row 3: Unified Inventory & Management Section */}
+            <div className="rounded-[22px] border border-[#E2E2E2] bg-[#EFEFEF] p-4 sm:p-5">
               <div className="mb-3 flex items-center justify-between">
-                <p className="text-xs font-extrabold uppercase tracking-wider text-slate-700">
+                <p className="text-xs font-bold uppercase tracking-wider text-[#333333]">
                   Inventory &amp; Management
                 </p>
-                <span className="text-[11px] font-medium text-slate-400">Grouped Shortcuts</span>
+                <span className="text-[11px] font-medium text-[#737373]">Grouped Shortcuts</span>
               </div>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <button
                   type="button"
                   disabled={!canReady}
                   onClick={() => onNavigate('stock', { stockTab: 'ready' })}
-                  className="flex aspect-[4/3] sm:aspect-square flex-col items-center justify-center rounded-2xl border border-emerald-100 bg-emerald-50/70 p-3 text-center transition hover:ring-2 hover:ring-emerald-300 disabled:opacity-45"
+                  className="flex flex-col items-center justify-center rounded-[18px] border border-[#DCDCDC] bg-[#F7F7F7] p-4 text-center transition hover:bg-[#E5E5E5] disabled:opacity-45"
                 >
-                  <div className="mb-2.5 flex h-11 w-11 items-center justify-center rounded-xl bg-[#134E35] text-white shadow-sm">
-                    <Share2 className="h-5 w-5" />
+                  <div className="mb-2.5 flex h-10 w-10 items-center justify-center rounded-full bg-[#DFDFDF] text-[#171717]">
+                    <Share2 className="h-4 w-4" />
                   </div>
-                  <p className="text-sm font-extrabold text-slate-900">Ready to Sell</p>
-                  <p className="mt-0.5 text-[11px] text-slate-500">Catalog &amp; Share</p>
+                  <p className="text-xs font-bold text-[#171717]">Ready to Sell</p>
+                  <p className="mt-0.5 text-[11px] text-[#646464]">Catalog &amp; Share</p>
                 </button>
 
                 <button
                   type="button"
                   disabled={!canInventory}
                   onClick={() => onNavigate('stock', { stockTab: 'overall' })}
-                  className="flex aspect-[4/3] sm:aspect-square flex-col items-center justify-center rounded-2xl border border-teal-100 bg-teal-50/70 p-3 text-center transition hover:ring-2 hover:ring-teal-300 disabled:opacity-45"
+                  className="flex flex-col items-center justify-center rounded-[18px] border border-[#DCDCDC] bg-[#F7F7F7] p-4 text-center transition hover:bg-[#E5E5E5] disabled:opacity-45"
                 >
-                  <div className="mb-2.5 flex h-11 w-11 items-center justify-center rounded-xl bg-teal-700 text-white shadow-sm">
-                    <Layers className="h-5 w-5" />
+                  <div className="mb-2.5 flex h-10 w-10 items-center justify-center rounded-full bg-[#DFDFDF] text-[#171717]">
+                    <Layers className="h-4 w-4" />
                   </div>
-                  <p className="text-sm font-extrabold text-slate-900">Inventory Management</p>
-                  <p className="mt-0.5 text-[11px] text-slate-500">Master branch stock</p>
+                  <p className="text-xs font-bold text-[#171717]">Inventory Management</p>
+                  <p className="mt-0.5 text-[11px] text-[#646464]">Master branch stock</p>
                 </button>
 
                 <button
                   type="button"
                   disabled={!canGrading}
                   onClick={() => onNavigate('stock', { stockTab: 'grading' })}
-                  className="flex aspect-[4/3] sm:aspect-square flex-col items-center justify-center rounded-2xl border border-amber-100 bg-amber-50/70 p-3 text-center transition hover:ring-2 hover:ring-amber-300 disabled:opacity-45"
+                  className="flex flex-col items-center justify-center rounded-[18px] border border-[#DCDCDC] bg-[#F7F7F7] p-4 text-center transition hover:bg-[#E5E5E5] disabled:opacity-45"
                 >
-                  <div className="mb-2.5 flex h-11 w-11 items-center justify-center rounded-xl bg-amber-600 text-white shadow-sm">
-                    <Award className="h-5 w-5" />
+                  <div className="mb-2.5 flex h-10 w-10 items-center justify-center rounded-full bg-[#DFDFDF] text-[#171717]">
+                    <Award className="h-4 w-4" />
                   </div>
-                  <p className="text-sm font-extrabold text-slate-900">Dealer Phone Grading</p>
-                  <p className="mt-0.5 text-[11px] text-slate-500">A/B/C &amp; refurb cost</p>
+                  <p className="text-xs font-bold text-[#171717]">Dealer Phone Grading</p>
+                  <p className="mt-0.5 text-[11px] text-[#646464]">A/B/C &amp; refurb cost</p>
                 </button>
 
                 <button
                   type="button"
                   disabled={!canAudit}
                   onClick={() => onNavigate('stock', { stockTab: 'audit' })}
-                  className="flex aspect-[4/3] sm:aspect-square flex-col items-center justify-center rounded-2xl border border-indigo-100 bg-indigo-50/70 p-3 text-center transition hover:ring-2 hover:ring-indigo-300 disabled:opacity-45"
+                  className="flex flex-col items-center justify-center rounded-[18px] border border-[#DCDCDC] bg-[#F7F7F7] p-4 text-center transition hover:bg-[#E5E5E5] disabled:opacity-45"
                 >
-                  <div className="mb-2.5 flex h-11 w-11 items-center justify-center rounded-xl bg-slate-900 text-white shadow-sm">
-                    <ClipboardCheck className="h-5 w-5" />
+                  <div className="mb-2.5 flex h-10 w-10 items-center justify-center rounded-full bg-[#DFDFDF] text-[#171717]">
+                    <ClipboardCheck className="h-4 w-4" />
                   </div>
-                  <p className="text-sm font-extrabold text-slate-900">Stock Audit</p>
-                  <p className="mt-0.5 text-[11px] text-slate-500">Shelf IMEI scan</p>
+                  <p className="text-xs font-bold text-[#171717]">Stock Audit</p>
+                  <p className="mt-0.5 text-[11px] text-[#646464]">Shelf IMEI scan</p>
                 </button>
               </div>
             </div>
@@ -394,18 +516,18 @@ export const DashboardPage: React.FC<{
               <button
                 type="button"
                 onClick={() => onNavigate('transactions')}
-                className="flex w-full items-center justify-between rounded-2xl border border-violet-100 bg-white px-4 py-3 text-left shadow-sm transition hover:border-violet-300"
+                className="flex w-full items-center justify-between rounded-[22px] border border-[#E2E2E2] bg-[#EFEFEF] px-4 py-3.5 text-left transition hover:bg-[#E5E5E5]"
               >
                 <div className="flex items-center gap-3">
-                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-100 text-violet-700">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#DFDFDF] text-[#171717]">
                     <History className="h-4 w-4" />
                   </div>
                   <div>
-                    <p className="text-sm font-extrabold text-slate-900">Transaction History</p>
-                    <p className="text-[11px] text-slate-500">Sales, purchases &amp; captured photo previews</p>
+                    <p className="text-sm font-bold text-[#171717]">Transaction History</p>
+                    <p className="text-[11px] text-[#646464]">Sales, purchases &amp; captured photo previews</p>
                   </div>
                 </div>
-                <ArrowRight className="h-4 w-4 text-slate-400" />
+                <ArrowRight className="h-4 w-4 text-[#646464]" />
               </button>
             )}
           </div>
@@ -413,37 +535,37 @@ export const DashboardPage: React.FC<{
       })()}
 
       {/* Compact Stock Pulse Strip */}
-      <div className="grid grid-cols-2 gap-3 rounded-2xl bg-white p-4 shadow-sm sm:grid-cols-4 text-xs">
-        <button onClick={() => onNavigate('stock')} className="flex items-center gap-2 font-bold text-slate-800">
-          <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" /> {readyCount} Ready
+      <div className="grid grid-cols-2 gap-3 rounded-[22px] border border-[#E2E2E2] bg-[#EFEFEF] p-4 sm:grid-cols-4 text-xs">
+        <button onClick={() => onNavigate('stock')} className="flex min-h-0 items-center gap-2 font-semibold text-[#171717]">
+          <span className="h-2.5 w-2.5 rounded-full bg-[#2C7250]" /> {readyCount} Ready
         </button>
-        <button onClick={() => onNavigate('repair')} className="flex items-center gap-2 font-bold text-slate-800">
-          <span className="h-2.5 w-2.5 rounded-full bg-amber-500" /> {repairCount} In Repair
+        <button onClick={() => onNavigate('repair')} className="flex min-h-0 items-center gap-2 font-semibold text-[#171717]">
+          <span className="h-2.5 w-2.5 rounded-full bg-[#917121]" /> {repairCount} In Repair
         </button>
-        <button onClick={() => onNavigate('stock')} className="flex items-center gap-2 font-bold text-slate-800">
-          <span className="h-2.5 w-2.5 rounded-full bg-rose-500" /> {aging30Count} 30+ Days
+        <button onClick={() => onNavigate('stock')} className="flex min-h-0 items-center gap-2 font-semibold text-[#171717]">
+          <span className="h-2.5 w-2.5 rounded-full bg-[#9B3131]" /> {aging30Count} 30+ Days
         </button>
-        <button onClick={() => onNavigate('sold')} className="flex items-center gap-2 font-bold text-indigo-700">
-          <span className="h-2.5 w-2.5 rounded-full bg-indigo-500" /> View Sold Archive
+        <button onClick={() => onNavigate('sold')} className="flex min-h-0 items-center gap-2 font-semibold text-[#171717]">
+          <span className="h-2.5 w-2.5 rounded-full bg-[#171717]" /> View Sold Archive
         </button>
       </div>
 
       {activeReminders.length > 0 && (
-        <div className="rounded-2xl bg-white p-4 shadow-sm">
-          <h3 className="mb-2 text-xs font-extrabold text-slate-800">Active Reminders ({activeReminders.length})</h3>
+        <div className="rounded-[22px] border border-[#E2E2E2] bg-[#EFEFEF] p-4">
+          <h3 className="mb-2 text-xs font-bold text-[#171717]">Active Reminders ({activeReminders.length})</h3>
           <div className="space-y-2">
             {activeReminders.map((r) => (
-              <div key={r.id} className="flex items-center justify-between rounded-xl bg-amber-50/70 px-3 py-2 text-xs">
+              <div key={r.id} className="flex items-center justify-between rounded-2xl bg-[#F7F7F7] px-3.5 py-2.5 text-xs">
                 <div>
-                  <p className="font-bold">{r.title}</p>
-                  <p className="text-slate-600">{r.notes}</p>
+                  <p className="font-bold text-[#171717]">{r.title}</p>
+                  <p className="text-[#646464]">{r.notes}</p>
                 </div>
                 <button
                   onClick={() => {
                     completeFollowUp(r);
                     showToast('Completed');
                   }}
-                  className="rounded-lg bg-emerald-600 px-3 py-1.5 font-bold text-white"
+                  className="min-h-0 rounded-full bg-[#171717] px-3.5 py-1.5 font-semibold text-white hover:bg-[#2A2A2A]"
                 >
                   Done
                 </button>

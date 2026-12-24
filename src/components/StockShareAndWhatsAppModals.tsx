@@ -162,7 +162,7 @@ export const WhatsAppRecipientModal: React.FC<{
         <div className="flex items-center justify-between border-b pb-2.5">
           <div>
             <h3 className="flex items-center gap-2 text-base font-extrabold text-slate-900">
-              <MessageCircle className="h-5 w-5 text-emerald-600" /> WhatsApp Recipient
+              <MessageCircle className="h-5 w-5 text-[#234E29]" /> WhatsApp Recipient
             </h3>
             <p className="text-[11px] text-slate-500">{title}</p>
           </div>
@@ -189,7 +189,7 @@ export const WhatsAppRecipientModal: React.FC<{
                   }}
                   className={`rounded-full border px-2.5 py-1 text-[11px] font-bold transition ${
                     selectedDigits === r.digits && mode === 'directory'
-                      ? 'border-[#134E35] bg-emerald-50 text-[#134E35]'
+                      ? 'border-[#171717] bg-[#EFEFEF] text-[#171717]'
                       : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
                   }`}
                 >
@@ -205,14 +205,14 @@ export const WhatsAppRecipientModal: React.FC<{
           <button
             type="button"
             onClick={() => setMode('directory')}
-            className={`flex-1 rounded-lg py-1.5 ${mode === 'directory' ? 'bg-white text-[#134E35] shadow-sm' : 'text-slate-600'}`}
+            className={`flex-1 rounded-lg py-1.5 ${mode === 'directory' ? 'bg-white text-[#171717] shadow-sm' : 'text-slate-600'}`}
           >
             Select Customer / Dealer ({directoryContacts.length})
           </button>
           <button
             type="button"
             onClick={() => setMode('manual')}
-            className={`flex-1 rounded-lg py-1.5 ${mode === 'manual' ? 'bg-white text-[#134E35] shadow-sm' : 'text-slate-600'}`}
+            className={`flex-1 rounded-lg py-1.5 ${mode === 'manual' ? 'bg-white text-[#171717] shadow-sm' : 'text-slate-600'}`}
           >
             Manual Phone Entry
           </button>
@@ -323,7 +323,7 @@ export const WhatsAppRecipientModal: React.FC<{
               type="button"
               disabled={sending}
               onClick={handleSend}
-              className="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-60"
+              className="flex items-center gap-1.5 rounded-xl bg-[#171717] px-4 py-2 text-xs font-bold text-white hover:bg-[#2A2A2A] disabled:opacity-60"
             >
               <Send className="h-3.5 w-3.5" /> {sending ? 'Preparing PDF...' : 'Send via WhatsApp'}
             </button>
@@ -384,7 +384,7 @@ export const SingleCustomerSharePreviewModal: React.FC<{
         <div className="flex items-center justify-between border-b pb-2.5">
           <div>
             <h3 className="text-base font-extrabold text-slate-900">Share Preview — Customer Quote</h3>
-            <p className="text-[11px] text-emerald-700 font-semibold flex items-center gap-1">
+            <p className="text-[11px] text-[#234E29] font-semibold flex items-center gap-1">
               <ShieldCheck className="h-3.5 w-3.5" /> Purchase cost, profit, KYC &amp; internal notes hidden
             </p>
           </div>
@@ -407,7 +407,7 @@ export const SingleCustomerSharePreviewModal: React.FC<{
           <p><strong>Stock Age:</strong> {ageDays} day(s)</p>
           <p><strong>Accessories:</strong> {accessories}</p>
           <p><strong>IMEI:</strong> {maskImeiFlag ? maskImei(device.imei) : device.imei}</p>
-          <p className="col-span-2 text-sm font-extrabold text-[#134E35]">
+          <p className="col-span-2 text-sm font-extrabold text-[#171717]">
             Quoted Selling Price: {formatCurrency(effectivePrice)}
           </p>
         </div>
@@ -422,7 +422,7 @@ export const SingleCustomerSharePreviewModal: React.FC<{
               min="0"
               value={quoteOverride}
               onChange={(e) => setQuoteOverride(e.target.value)}
-              className="w-full rounded-xl border px-3 py-2 text-sm font-bold text-[#134E35]"
+              className="w-full rounded-xl border px-3 py-2 text-sm font-bold text-[#171717]"
             />
           </div>
           <div className="flex flex-col justify-center gap-2 text-xs font-semibold">
@@ -453,14 +453,14 @@ export const SingleCustomerSharePreviewModal: React.FC<{
               });
               onToast('Customer PDF quote downloaded');
             }}
-            className="flex items-center gap-1.5 rounded-xl border border-[#134E35] px-4 py-2 text-xs font-bold text-[#134E35]"
+            className="flex items-center gap-1.5 rounded-xl border border-[#171717] px-4 py-2 text-xs font-bold text-[#171717]"
           >
             <FileText className="h-4 w-4" /> Download Quote PDF
           </button>
           <button
             type="button"
             onClick={() => setWaOpen(true)}
-            className="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700"
+            className="flex items-center gap-1.5 rounded-xl bg-[#171717] px-4 py-2 text-xs font-bold text-white hover:bg-[#2A2A2A]"
           >
             <MessageCircle className="h-4 w-4" /> Send via WhatsApp
           </button>
@@ -551,7 +551,7 @@ export const BulkDealerShareModal: React.FC<{
             <h3 className="text-base font-extrabold text-slate-900">
               Share Ready Stock — Dealer Distribution ({devices.length} Units)
             </h3>
-            <p className="text-[11px] text-emerald-700 font-semibold flex items-center gap-1">
+            <p className="text-[11px] text-[#234E29] font-semibold flex items-center gap-1">
               <UserCheck className="h-3.5 w-3.5" /> KYC proofs, seller details &amp; internal technician notes excluded
             </p>
           </div>
@@ -581,10 +581,10 @@ export const BulkDealerShareModal: React.FC<{
           </div>
         </div>
 
-        <div className="grid grid-cols-3 gap-2.5 rounded-xl bg-emerald-50/70 p-3 text-center text-xs">
+        <div className="grid grid-cols-3 gap-2.5 rounded-xl bg-[#EFEFEF]/70 p-3 text-center text-xs">
           <div>
             <p className="text-[11px] text-slate-500">Total Wholesale</p>
-            <p className="text-sm font-extrabold text-[#134E35] tabular-nums">{formatCurrency(totals.wholesale)}</p>
+            <p className="text-sm font-extrabold text-[#171717] tabular-nums">{formatCurrency(totals.wholesale)}</p>
           </div>
           <div>
             <p className="text-[11px] text-slate-500">Suggested Retail</p>
@@ -592,7 +592,7 @@ export const BulkDealerShareModal: React.FC<{
           </div>
           <div>
             <p className="text-[11px] text-slate-500">Dealer Margin</p>
-            <p className="text-sm font-extrabold text-emerald-700 tabular-nums">{formatCurrency(totals.margin)}</p>
+            <p className="text-sm font-extrabold text-[#234E29] tabular-nums">{formatCurrency(totals.margin)}</p>
           </div>
         </div>
 
@@ -635,7 +635,7 @@ export const BulkDealerShareModal: React.FC<{
 
         <div className="rounded-xl bg-slate-50 p-3 text-[11px] text-slate-600 space-y-1">
           <p className="flex items-center gap-1 font-extrabold text-slate-800">
-            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" /> Included PDF Stock Terms Block
+            <CheckCircle2 className="h-3.5 w-3.5 text-[#234E29]" /> Included PDF Stock Terms Block
           </p>
           <p>• Offer valid {shareDate} to {expiryDate} • Grade A/B/C DOA warranty • 100% advance UPI/NEFT before dispatch • Branch Contact: {branchContact}</p>
         </div>
@@ -647,7 +647,7 @@ export const BulkDealerShareModal: React.FC<{
               exportDealerBulkStockXlsx(devices, { shareDate, expiryDate });
               onToast('Dealer Excel catalog (.xlsx) downloaded');
             }}
-            className="flex items-center gap-1.5 rounded-xl bg-[#134E35] px-3.5 py-2 text-xs font-bold text-white"
+            className="flex items-center gap-1.5 rounded-xl bg-[#171717] px-3.5 py-2 text-xs font-bold text-white"
           >
             <FileSpreadsheet className="h-4 w-4" /> Export Excel (.xlsx)
           </button>
@@ -657,14 +657,14 @@ export const BulkDealerShareModal: React.FC<{
               exportDealerBulkStockPdf(devices, shopConfig, { shareDate, expiryDate, branchContact, download: true });
               onToast('Dealer Distribution PDF downloaded');
             }}
-            className="flex items-center gap-1.5 rounded-xl border border-[#134E35] px-3.5 py-2 text-xs font-bold text-[#134E35]"
+            className="flex items-center gap-1.5 rounded-xl border border-[#171717] px-3.5 py-2 text-xs font-bold text-[#171717]"
           >
             <FileText className="h-4 w-4" /> Download Dealer PDF
           </button>
           <button
             type="button"
             onClick={() => setWaOpen(true)}
-            className="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700"
+            className="flex items-center gap-1.5 rounded-xl bg-[#171717] px-4 py-2 text-xs font-bold text-white hover:bg-[#2A2A2A]"
           >
             <MessageCircle className="h-4 w-4" /> Send via WhatsApp
           </button>

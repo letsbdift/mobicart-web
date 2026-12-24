@@ -82,7 +82,7 @@ export const CameraCaptureModal: React.FC<{
           <video ref={videoRef} autoPlay playsInline className="aspect-video w-full rounded-xl bg-black object-cover" />
         )}
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-          <label className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-[#134E35] hover:bg-emerald-100">
+          <label className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#DCDCDC] bg-[#EFEFEF] px-3 py-2 text-xs font-bold text-[#171717] hover:bg-[#CDE8CF]">
             <ImagePlus className="h-4 w-4" /> Select from Gallery
             <input
               type="file"
@@ -104,7 +104,7 @@ export const CameraCaptureModal: React.FC<{
                 type="button"
                 disabled={busy}
                 onClick={snap}
-                className="flex items-center gap-1.5 rounded-xl bg-[#134E35] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0e3c29] disabled:opacity-60"
+                className="flex items-center gap-1.5 rounded-xl bg-[#171717] px-4 py-2 text-xs font-semibold text-white hover:bg-[#2A2A2A] disabled:opacity-60"
               >
                 <Camera className="h-4 w-4" /> {busy ? 'Saving...' : 'Capture Photo'}
               </button>
@@ -172,13 +172,13 @@ export const BarcodeScannerModal: React.FC<{
       <div className="w-full max-w-md rounded-2xl bg-white p-4 shadow-xl">
         <div className="mb-2 flex items-center justify-between">
           <h3 className="flex items-center gap-2 font-bold">
-            <QrCode className="h-5 w-5 text-[#134E35]" /> {title}
+            <QrCode className="h-5 w-5 text-[#171717]" /> {title}
           </h3>
           <button onClick={onClose}>
             <X className="h-5 w-5" />
           </button>
         </div>
-        <video ref={videoRef} autoPlay playsInline className="aspect-video w-full rounded-xl bg-slate-900 object-cover" />
+        <video ref={videoRef} autoPlay playsInline className="aspect-video w-full rounded-xl bg-[#171717] object-cover" />
         <p className="mt-2 text-xs text-slate-600">{note}</p>
         <div className="mt-3 flex gap-2">
           <input
@@ -195,7 +195,7 @@ export const BarcodeScannerModal: React.FC<{
                 onClose();
               }
             }}
-            className="rounded-xl bg-[#134E35] px-4 py-2 text-sm font-semibold text-white"
+            className="rounded-xl bg-[#171717] px-4 py-2 text-sm font-semibold text-white"
           >
             Apply
           </button>

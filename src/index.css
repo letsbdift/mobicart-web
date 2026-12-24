@@ -4,22 +4,38 @@
 
 @layer base {
   body {
-    @apply text-slate-900 antialiased;
+    @apply bg-[#F7F7F7] text-[#171717] antialiased;
   }
 
   label {
-    @apply font-semibold text-slate-800;
+    @apply font-semibold text-[#2A2A2A];
   }
 
   input,
   select,
   textarea {
-    @apply border-slate-300 text-slate-900 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600/30 focus:border-emerald-700;
+    @apply border-[#D4D4D4] text-[#171717] placeholder:text-[#7A7A7A] focus:outline-none focus:ring-2 focus:ring-[#171717]/15 focus:border-[#171717];
   }
 
   button {
     @apply min-h-[40px] font-bold tracking-tight transition;
   }
+}
+
+.mc-card {
+  background-color: #efefef;
+  border: 1px solid #e2e2e2;
+  border-radius: 22px;
+}
+
+.mc-sage-pill {
+  background-color: #cde8cf;
+  color: #234e29;
+}
+
+.mc-gray-pill {
+  background-color: #d4d4d4;
+  color: #333333;
 }
 
 @media print {

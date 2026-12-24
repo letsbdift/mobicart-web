@@ -340,7 +340,7 @@ export const EditDeviceModal: React.FC<{
             type="button"
             disabled={saving}
             onClick={handleSave}
-            className="flex items-center gap-1.5 rounded-xl bg-[#134E35] px-5 py-2 text-xs font-extrabold text-white disabled:opacity-60"
+            className="flex items-center gap-1.5 rounded-xl bg-[#171717] px-5 py-2 text-xs font-extrabold text-white disabled:opacity-60"
           >
             {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
             {saving ? 'Saving...' : 'Save Changes'}
@@ -377,7 +377,7 @@ export const DeviceHistoryModal: React.FC<{
         <div className="flex items-center justify-between border-b pb-2.5">
           <div>
             <h3 className="flex items-center gap-2 text-base font-extrabold text-slate-900">
-              <History className="h-4 w-4 text-[#134E35]" /> Device History
+              <History className="h-4 w-4 text-[#171717]" /> Device History
             </h3>
             <p className="text-xs text-slate-500">
               {device.brand} {device.model} • IMEI <span className="font-mono">{device.imei}</span> • Current: {branchName(device.branchId)}
@@ -402,7 +402,7 @@ export const DeviceHistoryModal: React.FC<{
                       </p>
                     </div>
                     <div className="text-right">
-                      <p className="font-extrabold text-[#134E35]">{formatCurrency(t.amount)}</p>
+                      <p className="font-extrabold text-[#171717]">{formatCurrency(t.amount)}</p>
                       <p className="text-[10px] font-semibold text-slate-500">{t.paymentMode} • {t.paymentStatus}</p>
                     </div>
                   </div>
@@ -413,7 +413,7 @@ export const DeviceHistoryModal: React.FC<{
 
           <div>
             <p className="mb-1.5 flex items-center gap-1 font-extrabold text-slate-800">
-              <Truck className="h-3.5 w-3.5 text-[#134E35]" /> Stock Transfers ({devTransfers.length})
+              <Truck className="h-3.5 w-3.5 text-[#171717]" /> Stock Transfers ({devTransfers.length})
             </p>
             {devTransfers.length === 0 ? (
               <p className="rounded-xl bg-slate-50 p-3 text-slate-500">No branch transfers logged.</p>

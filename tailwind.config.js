@@ -5,11 +5,22 @@ export default {
     extend: {
       colors: {
         forest: {
-          50: '#F2FBF6',
-          100: '#D1FAE5',
-          500: '#10B981',
-          700: '#047857',
-          900: '#134E35'
+          50: '#F7F7F7',
+          100: '#E5E5E5',
+          500: '#555555',
+          700: '#333333',
+          900: '#171717'
+        },
+        sb: {
+          canvas: '#F7F7F7',
+          surface: '#EFEFEF',
+          surfaceAlt: '#EBEBEB',
+          active: '#DFDFDF',
+          border: '#DCDCDC',
+          ink: '#171717',
+          muted: '#646464',
+          sageBg: '#CDE8CF',
+          sageInk: '#234E29'
         }
       }
     }

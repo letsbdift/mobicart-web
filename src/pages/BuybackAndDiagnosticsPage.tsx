@@ -221,9 +221,9 @@ export const BuybackAndDiagnosticsPage: React.FC<{
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="flex items-center gap-2 text-xl font-extrabold text-slate-900">
           {flowMode === 'new' ? (
-            <Calculator className="h-5 w-5 text-[#134E35]" />
+            <Calculator className="h-5 w-5 text-[#171717]" />
           ) : (
-            <Smartphone className="h-5 w-5 text-[#134E35]" />
+            <Smartphone className="h-5 w-5 text-[#171717]" />
           )}
           Assess Phone Health &amp; Buyback
         </h1>
@@ -298,8 +298,8 @@ export const BuybackAndDiagnosticsPage: React.FC<{
                             setPickerOpen(false);
                             setModelSearch('');
                           }}
-                          className={`flex w-full items-center justify-between px-3 py-2 text-left text-xs hover:bg-emerald-50 ${
-                            selectedTac === s.tac ? 'bg-emerald-50 font-bold text-[#134E35]' : 'text-slate-800'
+                          className={`flex w-full items-center justify-between px-3 py-2 text-left text-xs hover:bg-[#EFEFEF] ${
+                            selectedTac === s.tac ? 'bg-[#EFEFEF] font-bold text-[#171717]' : 'text-slate-800'
                           }`}
                         >
                           <span>{s.brand} {s.model}</span>
@@ -420,7 +420,7 @@ export const BuybackAndDiagnosticsPage: React.FC<{
         <div className="space-y-3 border-t pt-3">
           <div className="flex items-center justify-between">
             <p className="text-sm font-extrabold text-slate-900">13-Point Hardware Check</p>
-            <span className={`rounded-full px-2.5 py-0.5 text-xs font-extrabold ${passedHardware >= 11 ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+            <span className={`rounded-full px-2.5 py-0.5 text-xs font-extrabold ${passedHardware >= 11 ? 'bg-[#CDE8CF] text-[#234E29]' : 'bg-amber-100 text-amber-800'}`}>
               {passedHardware}/13 Passed
             </span>
           </div>
@@ -443,7 +443,7 @@ export const BuybackAndDiagnosticsPage: React.FC<{
                   await saveDiagnosticReport(target, { ...checks, batteryHealthPercent: Number(batPct) || 90, technicianName: 'Web Check', notes: '', checkedAt: Date.now() });
                   showToast('Diagnostic checklist saved to Firestore!');
                 }}
-                className="ml-auto rounded-xl bg-[#134E35] px-4 py-2 text-xs font-bold text-white"
+                className="ml-auto rounded-xl bg-[#171717] px-4 py-2 text-xs font-bold text-white"
               >
                 Save Diagnostics to Device
               </button>
@@ -452,17 +452,17 @@ export const BuybackAndDiagnosticsPage: React.FC<{
         </div>
 
         {flowMode === 'new' && (
-          <div className="space-y-3 rounded-2xl border border-indigo-100 bg-indigo-50/40 p-4">
+          <div className="space-y-3 rounded-2xl border border-[#E2E2E2] bg-[#EFEFEF]/40 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="flex items-center gap-1.5 text-sm font-extrabold text-indigo-950">
-                <Sparkles className="h-4 w-4 text-indigo-600" /> Gemini AI Valuation Estimate
+              <p className="flex items-center gap-1.5 text-sm font-extrabold text-[#171717]">
+                <Sparkles className="h-4 w-4 text-[#171717]" /> Gemini AI Valuation Estimate
               </p>
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
                   disabled={aiLoading}
                   onClick={requestGeminiValuation}
-                  className="flex items-center gap-1.5 rounded-xl bg-[#134E35] px-4 py-2 text-xs font-bold text-white disabled:opacity-60"
+                  className="flex items-center gap-1.5 rounded-xl bg-[#171717] px-4 py-2 text-xs font-bold text-white disabled:opacity-60"
                 >
                   {aiLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
                   {aiLoading ? 'Estimating...' : 'Get Gemini AI Valuation'}
@@ -488,7 +488,7 @@ export const BuybackAndDiagnosticsPage: React.FC<{
                       });
                       onProceedToBuy();
                     }}
-                    className="rounded-xl border border-[#134E35] bg-white px-4 py-2 text-xs font-bold text-[#134E35]"
+                    className="rounded-xl border border-[#171717] bg-white px-4 py-2 text-xs font-bold text-[#171717]"
                   >
                     Proceed to Buy Mobile →
                   </button>

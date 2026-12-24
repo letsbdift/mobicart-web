@@ -754,7 +754,7 @@ export const BranchTransfersTab: React.FC<BranchTransfersTabProps> = ({
           {/* Single-Row Top Bar: IMEI Input + Scan | Transfer (N) */}
           <div className="space-y-2 border-b border-slate-100 bg-slate-50/50 px-5 py-3.5">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-stretch">
-              <div className="flex min-w-0 flex-1 items-stretch overflow-hidden rounded-xl border border-slate-200 bg-white focus-within:border-[#134E35] focus-within:ring-1 focus-within:ring-[#134E35]">
+              <div className="flex min-w-0 flex-1 items-stretch overflow-hidden rounded-xl border border-slate-200 bg-white focus-within:border-[#171717] focus-within:ring-1 focus-within:ring-[#171717]">
                 <input
                   ref={sendInputRef}
                   value={sendImeiInput}
@@ -778,7 +778,7 @@ export const BranchTransfersTab: React.FC<BranchTransfersTabProps> = ({
                   onClick={() => setSendScannerOpen(true)}
                   title="Scan IMEI with camera"
                   aria-label="Scan IMEI with camera"
-                  className="flex min-h-0 shrink-0 items-center gap-1 border-l border-slate-200 px-3 text-xs font-semibold text-[#134E35] transition hover:bg-emerald-50 disabled:cursor-not-allowed disabled:text-slate-300 disabled:hover:bg-transparent"
+                  className="flex min-h-0 shrink-0 items-center gap-1 border-l border-slate-200 px-3 text-xs font-semibold text-[#171717] transition hover:bg-[#EFEFEF] disabled:cursor-not-allowed disabled:text-slate-300 disabled:hover:bg-transparent"
                 >
                   <QrCode className="h-3.5 w-3.5" />
                   <span>Scan</span>
@@ -789,7 +789,7 @@ export const BranchTransfersTab: React.FC<BranchTransfersTabProps> = ({
                 type="button"
                 disabled={dispatching || sendDevices.length === 0 || !fromBranchId || !toBranchId}
                 onClick={handleDispatch}
-                className="inline-flex min-h-0 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#134E35] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#0e3c29] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 disabled:hover:bg-slate-200"
+                className="inline-flex min-h-0 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#171717] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#2A2A2A] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 disabled:hover:bg-slate-200"
               >
                 <Truck className="h-3.5 w-3.5" />
                 {dispatching ? 'Sending...' : `Transfer (${sendDevices.length})`}
@@ -911,7 +911,7 @@ export const BranchTransfersTab: React.FC<BranchTransfersTabProps> = ({
           <div className="space-y-2 border-b border-slate-100 px-5 py-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-50 text-[#134E35]">
+                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#EFEFEF] text-[#171717]">
                   <PackageCheck className="h-3.5 w-3.5" />
                 </span>
                 <h2 className="text-sm font-semibold text-slate-900">Receive Stock</h2>
@@ -965,7 +965,7 @@ export const BranchTransfersTab: React.FC<BranchTransfersTabProps> = ({
           {/* Single-Row Top Bar: IMEI Input + Scan | Receive (verified/total) */}
           <div className="space-y-2 border-b border-slate-100 bg-slate-50/50 px-5 py-3.5">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-stretch">
-              <div className="flex min-w-0 flex-1 items-stretch overflow-hidden rounded-xl border border-slate-200 bg-white focus-within:border-[#134E35] focus-within:ring-1 focus-within:ring-[#134E35]">
+              <div className="flex min-w-0 flex-1 items-stretch overflow-hidden rounded-xl border border-slate-200 bg-white focus-within:border-[#171717] focus-within:ring-1 focus-within:ring-[#171717]">
                 <input
                   ref={receiveInputRef}
                   value={receiveImeiInput}
@@ -987,7 +987,7 @@ export const BranchTransfersTab: React.FC<BranchTransfersTabProps> = ({
                   onClick={() => setReceiveScannerOpen(true)}
                   title="Scan arriving IMEI with camera"
                   aria-label="Scan arriving IMEI with camera"
-                  className="flex min-h-0 shrink-0 items-center gap-1 border-l border-slate-200 px-3 text-xs font-semibold text-[#134E35] transition hover:bg-emerald-50"
+                  className="flex min-h-0 shrink-0 items-center gap-1 border-l border-slate-200 px-3 text-xs font-semibold text-[#171717] transition hover:bg-[#EFEFEF]"
                 >
                   <QrCode className="h-3.5 w-3.5" />
                   <span>Scan</span>
@@ -998,7 +998,7 @@ export const BranchTransfersTab: React.FC<BranchTransfersTabProps> = ({
                 type="button"
                 disabled={receiving || !activeBatch || verifiedCount === 0}
                 onClick={handleReceiveClick}
-                className="inline-flex min-h-0 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#134E35] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#0e3c29] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 disabled:hover:bg-slate-200"
+                className="inline-flex min-h-0 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#171717] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#2A2A2A] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 disabled:hover:bg-slate-200"
               >
                 <PackageCheck className="h-3.5 w-3.5" />
                 {receiving
@@ -1062,7 +1062,7 @@ export const BranchTransfersTab: React.FC<BranchTransfersTabProps> = ({
                       }}
                       className={`min-h-0 rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
                         isActive
-                          ? 'bg-slate-900 text-white'
+                          ? 'bg-[#171717] text-white'
                           : 'border border-slate-200 bg-white text-slate-600 hover:text-slate-900'
                       }`}
                     >

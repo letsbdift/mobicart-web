@@ -380,7 +380,7 @@ export const RepairDeskModule: React.FC = () => {
               resetNewSrvForm();
               setNewSrvOpen(true);
             }}
-            className="inline-flex min-h-0 items-center gap-1.5 rounded-xl bg-[#134E35] px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#0e3c29]"
+            className="inline-flex min-h-0 items-center gap-1.5 rounded-xl bg-[#171717] px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#2A2A2A]"
           >
             <Plus className="h-3.5 w-3.5" /> New Service Ticket
           </button>
@@ -400,13 +400,13 @@ export const RepairDeskModule: React.FC = () => {
               <p className="text-[11px] font-semibold uppercase tracking-wide text-amber-800">Awaiting Cost Approval</p>
               <p className="mt-1.5 text-xl font-bold text-amber-900 tabular-nums">{invCounts.awaitingApproval}</p>
             </div>
-            <div className="rounded-2xl border border-sky-200/80 bg-sky-50/40 px-4 py-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-              <p className="text-[11px] font-semibold uppercase tracking-wide text-sky-800">In Repair</p>
-              <p className="mt-1.5 text-xl font-bold text-sky-900 tabular-nums">{invCounts.inRepair}</p>
+            <div className="rounded-2xl border border-[#DCDCDC]/80 bg-[#EFEFEF]/40 px-4 py-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-[#333333]">In Repair</p>
+              <p className="mt-1.5 text-xl font-bold text-[#171717] tabular-nums">{invCounts.inRepair}</p>
             </div>
-            <div className="rounded-2xl border border-emerald-200/80 bg-emerald-50/40 px-4 py-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-              <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-800">Ready to Sell</p>
-              <p className="mt-1.5 text-xl font-bold text-[#134E35] tabular-nums">{invCounts.readyToSell}</p>
+            <div className="rounded-2xl border border-[#DCDCDC]/80 bg-[#EFEFEF]/40 px-4 py-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-[#234E29]">Ready to Sell</p>
+              <p className="mt-1.5 text-xl font-bold text-[#171717] tabular-nums">{invCounts.readyToSell}</p>
             </div>
           </div>
 
@@ -438,7 +438,7 @@ export const RepairDeskModule: React.FC = () => {
                     }}
                     className="inline-flex min-h-0 items-center gap-1.5 rounded-xl border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-amber-100/60"
                   >
-                    <Plus className="h-3.5 w-3.5 text-[#134E35]" />
+                    <Plus className="h-3.5 w-3.5 text-[#171717]" />
                     {formatBrandModelLabel(d.brand || d.Brand, d.model || d.Model)} (•••{(d.imei || '').slice(-5)})
                   </button>
                 ))}
@@ -447,7 +447,7 @@ export const RepairDeskModule: React.FC = () => {
           )}
 
           {/* Search */}
-          <div className="flex items-center overflow-hidden rounded-xl border border-slate-200 bg-white px-3 focus-within:border-[#134E35] focus-within:ring-1 focus-within:ring-[#134E35]">
+          <div className="flex items-center overflow-hidden rounded-xl border border-slate-200 bg-white px-3 focus-within:border-[#171717] focus-within:ring-1 focus-within:ring-[#171717]">
             <Search className="h-4 w-4 text-slate-400" />
             <input
               value={search}
@@ -555,18 +555,18 @@ export const RepairDeskModule: React.FC = () => {
               <p className="text-[11px] font-semibold uppercase tracking-wide text-amber-800">New Tickets</p>
               <p className="mt-1.5 text-xl font-bold text-amber-900 tabular-nums">{srvCounts.newTickets}</p>
             </div>
-            <div className="rounded-2xl border border-sky-200/80 bg-sky-50/40 px-4 py-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-              <p className="text-[11px] font-semibold uppercase tracking-wide text-sky-800">In Repair</p>
-              <p className="mt-1.5 text-xl font-bold text-sky-900 tabular-nums">{srvCounts.inRepair}</p>
+            <div className="rounded-2xl border border-[#DCDCDC]/80 bg-[#EFEFEF]/40 px-4 py-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-[#333333]">In Repair</p>
+              <p className="mt-1.5 text-xl font-bold text-[#171717] tabular-nums">{srvCounts.inRepair}</p>
             </div>
-            <div className="rounded-2xl border border-emerald-200/80 bg-emerald-50/40 px-4 py-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-              <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-800">Ready for Pickup</p>
-              <p className="mt-1.5 text-xl font-bold text-[#134E35] tabular-nums">{srvCounts.readyForPickup}</p>
+            <div className="rounded-2xl border border-[#DCDCDC]/80 bg-[#EFEFEF]/40 px-4 py-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-[#234E29]">Ready for Pickup</p>
+              <p className="mt-1.5 text-xl font-bold text-[#171717] tabular-nums">{srvCounts.readyForPickup}</p>
             </div>
           </div>
 
           {/* Search */}
-          <div className="flex items-center overflow-hidden rounded-xl border border-slate-200 bg-white px-3 focus-within:border-[#134E35] focus-within:ring-1 focus-within:ring-[#134E35]">
+          <div className="flex items-center overflow-hidden rounded-xl border border-slate-200 bg-white px-3 focus-within:border-[#171717] focus-within:ring-1 focus-within:ring-[#171717]">
             <Search className="h-4 w-4 text-slate-400" />
             <input
               value={search}
@@ -686,12 +686,12 @@ export const RepairDeskModule: React.FC = () => {
         const liveRevised = origCost + actualNum;
 
         return (
-          <div className="mc-backdrop-in fixed inset-0 z-50 flex justify-end bg-slate-900/35 backdrop-blur-[2px]" onClick={() => setActiveInvId(null)}>
+          <div className="mc-backdrop-in fixed inset-0 z-50 flex justify-end bg-[#171717]/35 backdrop-blur-[2px]" onClick={() => setActiveInvId(null)}>
             <div className="mc-drawer-in flex h-full w-full max-w-xl flex-col bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
               <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-6 py-4">
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="font-mono text-base font-bold text-[#134E35]">{activeInv.ticketNumber}</h2>
+                    <h2 className="font-mono text-base font-bold text-[#171717]">{activeInv.ticketNumber}</h2>
                     <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${badge.cls}`}>
                       <span className={`h-1.5 w-1.5 rounded-full ${badge.dot}`} />
                       {badge.label}
@@ -722,8 +722,8 @@ export const RepairDeskModule: React.FC = () => {
                     <p className="inline-flex items-center gap-1 font-mono font-semibold text-slate-900">
                       {activeInv.imei || '—'}
                       {activeInv.imei && (
-                        <button type="button" onClick={() => copyText(`inv-${activeInv.id}`, activeInv.imei)} className="min-h-0 p-0.5 text-slate-400 hover:text-[#134E35]">
-                          {copiedId === `inv-${activeInv.id}` ? <Check className="h-3 w-3 text-[#134E35]" /> : <Copy className="h-3 w-3" />}
+                        <button type="button" onClick={() => copyText(`inv-${activeInv.id}`, activeInv.imei)} className="min-h-0 p-0.5 text-slate-400 hover:text-[#171717]">
+                          {copiedId === `inv-${activeInv.id}` ? <Check className="h-3 w-3 text-[#171717]" /> : <Copy className="h-3 w-3" />}
                         </button>
                       )}
                     </p>
@@ -798,7 +798,7 @@ export const RepairDeskModule: React.FC = () => {
                           setBusy(false);
                         }
                       }}
-                      className="w-full rounded-xl bg-[#134E35] py-2.5 font-bold text-white hover:bg-[#0e3c29] disabled:opacity-50"
+                      className="w-full rounded-xl bg-[#171717] py-2.5 font-bold text-white hover:bg-[#2A2A2A] disabled:opacity-50"
                     >
                       {estTotal > 0 ? 'Submit for Extra Cost Approval' : 'Save Diagnosis'}
                     </button>
@@ -834,7 +834,7 @@ export const RepairDeskModule: React.FC = () => {
                     </p>
                     {isAdmin ? (
                       <div className="space-y-2.5">
-                        <div className="rounded-xl border border-emerald-200 bg-white p-3 space-y-1.5">
+                        <div className="rounded-xl border border-[#DCDCDC] bg-white p-3 space-y-1.5">
                           <label className="block text-[11px] font-bold text-slate-700">
                             New Selling Price (₹) — updates in Stock immediately on Approve
                           </label>
@@ -844,10 +844,10 @@ export const RepairDeskModule: React.FC = () => {
                             value={dNewSellPrice}
                             onChange={(e) => setDNewSellPrice(e.target.value)}
                             placeholder={String(curSellPrice > 0 ? curSellPrice + estExtraApproved : proposedTotalCost)}
-                            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold text-[#134E35]"
+                            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold text-[#171717]"
                           />
                           {effectiveNewSell > 0 && (
-                            <p className={`text-[11px] font-semibold ${effectiveNewSell - proposedTotalCost >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                            <p className={`text-[11px] font-semibold ${effectiveNewSell - proposedTotalCost >= 0 ? 'text-[#234E29]' : 'text-rose-600'}`}>
                               {effectiveNewSell - proposedTotalCost >= 0
                                 ? `Projected Profit: +${formatCurrency(effectiveNewSell - proposedTotalCost)}`
                                 : `Negative Margin: ${formatCurrency(effectiveNewSell - proposedTotalCost)} (below new buying cost!)`}
@@ -888,7 +888,7 @@ export const RepairDeskModule: React.FC = () => {
                                 setBusy(false);
                               }
                             }}
-                            className="rounded-xl bg-[#134E35] py-2.5 font-bold text-white hover:bg-[#0e3c29]"
+                            className="rounded-xl bg-[#171717] py-2.5 font-bold text-white hover:bg-[#2A2A2A]"
                           >
                             Approve &amp; Update Stock
                           </button>
@@ -904,8 +904,8 @@ export const RepairDeskModule: React.FC = () => {
 
                 {/* Step 3: Start Repair (after approval) */}
                 {activeInv.stage === 'Diagnosed' && (
-                  <div className="space-y-3 rounded-2xl border border-indigo-200 bg-indigo-50/40 p-4">
-                    <h3 className="text-sm font-bold text-indigo-900">Ready to Start Repair</h3>
+                  <div className="space-y-3 rounded-2xl border border-[#DCDCDC] bg-[#EFEFEF]/40 p-4">
+                    <h3 className="text-sm font-bold text-[#171717]">Ready to Start Repair</h3>
                     <p className="text-slate-700">
                       Approved Extra Cost: <strong>{formatCurrency(activeInv.estimatedExtraCost || 0)}</strong>
                       {activeInv.costApprovedBy ? ` (by ${activeInv.costApprovedBy})` : ''}
@@ -924,7 +924,7 @@ export const RepairDeskModule: React.FC = () => {
                           setBusy(false);
                         }
                       }}
-                      className="w-full rounded-xl bg-[#134E35] py-2.5 font-bold text-white hover:bg-[#0e3c29]"
+                      className="w-full rounded-xl bg-[#171717] py-2.5 font-bold text-white hover:bg-[#2A2A2A]"
                     >
                       Start Repair
                     </button>
@@ -933,7 +933,7 @@ export const RepairDeskModule: React.FC = () => {
 
                 {/* Step 4: Repair Completion */}
                 {activeInv.stage === 'Repairing' && (
-                  <div className="space-y-3 rounded-2xl border border-emerald-200 bg-emerald-50/30 p-4">
+                  <div className="space-y-3 rounded-2xl border border-[#DCDCDC] bg-[#EFEFEF]/30 p-4">
                     <h3 className="text-sm font-bold text-slate-900">Complete Repair &amp; Move to Ready to Sell</h3>
                     <div className="grid grid-cols-2 gap-2.5">
                       <div>
@@ -950,7 +950,7 @@ export const RepairDeskModule: React.FC = () => {
                     <input value={cPartsUsed} onChange={(e) => setCPartsUsed(e.target.value)} placeholder="Spare parts used" className="w-full rounded-xl border bg-white px-3 py-2" />
                     <input value={cCondition} onChange={(e) => setCCondition(e.target.value)} placeholder="Updated physical condition" className="w-full rounded-xl border bg-white px-3 py-2" />
                     <textarea value={cFinalDesc} onChange={(e) => setCFinalDesc(e.target.value)} rows={2} placeholder="Final repair description..." className="w-full rounded-xl border bg-white px-3 py-2" />
-                    <div className="space-y-1 rounded-xl border border-emerald-200 bg-white p-3">
+                    <div className="space-y-1 rounded-xl border border-[#DCDCDC] bg-white p-3">
                       <div className="flex justify-between text-slate-600">
                         <span>Original Purchase Cost (preserved)</span>
                         <span className="tabular-nums">{formatCurrency(origCost)}</span>
@@ -959,7 +959,7 @@ export const RepairDeskModule: React.FC = () => {
                         <span>+ Actual Repair Expenses</span>
                         <span className="tabular-nums">{formatCurrency(actualNum)}</span>
                       </div>
-                      <div className="flex justify-between border-t pt-1 font-bold text-[#134E35]">
+                      <div className="flex justify-between border-t pt-1 font-bold text-[#171717]">
                         <span>= Revised Purchase Cost</span>
                         <span className="tabular-nums">{formatCurrency(liveRevised)}</span>
                       </div>
@@ -984,7 +984,7 @@ export const RepairDeskModule: React.FC = () => {
                           setBusy(false);
                         }
                       }}
-                      className="w-full rounded-xl bg-[#134E35] py-2.5 font-bold text-white hover:bg-[#0e3c29]"
+                      className="w-full rounded-xl bg-[#171717] py-2.5 font-bold text-white hover:bg-[#2A2A2A]"
                     >
                       Complete Repair &amp; Move to Ready to Sell
                     </button>
@@ -993,13 +993,13 @@ export const RepairDeskModule: React.FC = () => {
 
                 {/* Completed Summary */}
                 {(activeInv.stage === 'Ready' || activeInv.stage === 'Delivered') && (
-                  <div className="space-y-2 rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4">
-                    <p className="flex items-center gap-1.5 text-sm font-bold text-[#134E35]">
+                  <div className="space-y-2 rounded-2xl border border-[#DCDCDC] bg-[#EFEFEF]/50 p-4">
+                    <p className="flex items-center gap-1.5 text-sm font-bold text-[#171717]">
                       <CheckCircle2 className="h-4 w-4" /> Repair Completed — Device Ready to Sell
                     </p>
                     <p>Original Purchase Cost: <strong>{formatCurrency(origCost)}</strong></p>
                     <p>Actual Repair Cost Added: <strong>{formatCurrency(activeInv.appliedRepairExpense ?? activeInv.actualRepairExpenses ?? 0)}</strong></p>
-                    <p>Revised Purchase Cost: <strong className="text-[#134E35]">{formatCurrency(activeInv.revisedPurchaseCost ?? liveRevised)}</strong></p>
+                    <p>Revised Purchase Cost: <strong className="text-[#171717]">{formatCurrency(activeInv.revisedPurchaseCost ?? liveRevised)}</strong></p>
                     <p>Final Notes: {activeInv.finalRepairDescription || '—'}</p>
                     <p>Updated Grade / Condition: {activeInv.updatedGrade || activeInv.grade || '—'} · {activeInv.updatedCondition || '—'}</p>
                   </div>
@@ -1012,7 +1012,7 @@ export const RepairDeskModule: React.FC = () => {
 
       {/* ================= NEW CUSTOMER SERVICE TICKET DRAWER ================= */}
       {newSrvOpen && (
-        <div className="mc-backdrop-in fixed inset-0 z-50 flex justify-end bg-slate-900/35 backdrop-blur-[2px]" onClick={() => setNewSrvOpen(false)}>
+        <div className="mc-backdrop-in fixed inset-0 z-50 flex justify-end bg-[#171717]/35 backdrop-blur-[2px]" onClick={() => setNewSrvOpen(false)}>
           <div className="mc-drawer-in flex h-full w-full max-w-xl flex-col bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
               <div>
@@ -1032,7 +1032,7 @@ export const RepairDeskModule: React.FC = () => {
 
               <div className="flex items-stretch overflow-hidden rounded-xl border border-slate-300 bg-white">
                 <input value={sImei} onChange={(e) => setSImei(e.target.value)} placeholder="IMEI Number" className="min-w-0 flex-1 bg-transparent px-3 py-2.5 font-mono focus:outline-none" />
-                <button type="button" onClick={() => setSrvScannerOpen(true)} className="flex min-h-0 items-center gap-1 border-l border-slate-200 px-3 font-semibold text-[#134E35] hover:bg-emerald-50">
+                <button type="button" onClick={() => setSrvScannerOpen(true)} className="flex min-h-0 items-center gap-1 border-l border-slate-200 px-3 font-semibold text-[#171717] hover:bg-[#EFEFEF]">
                   <QrCode className="h-4 w-4" /> Scan
                 </button>
               </div>
@@ -1056,7 +1056,7 @@ export const RepairDeskModule: React.FC = () => {
                     type="button"
                     disabled={sUploading}
                     onClick={() => setSrvCameraOpen(true)}
-                    className="inline-flex min-h-0 items-center gap-1.5 rounded-lg bg-[#134E35] px-3 py-1.5 text-[11px] font-semibold text-white"
+                    className="inline-flex min-h-0 items-center gap-1.5 rounded-lg bg-[#171717] px-3 py-1.5 text-[11px] font-semibold text-white"
                   >
                     <Camera className="h-3.5 w-3.5" /> {sUploading ? 'Uploading...' : 'Add Photo'}
                   </button>
@@ -1110,7 +1110,7 @@ export const RepairDeskModule: React.FC = () => {
                     setBusy(false);
                   }
                 }}
-                className="min-h-0 rounded-xl bg-[#134E35] px-4 py-2 text-xs font-bold text-white hover:bg-[#0e3c29] disabled:opacity-45"
+                className="min-h-0 rounded-xl bg-[#171717] px-4 py-2 text-xs font-bold text-white hover:bg-[#2A2A2A] disabled:opacity-45"
               >
                 Create Service Ticket (SRV-)
               </button>
@@ -1127,12 +1127,12 @@ export const RepairDeskModule: React.FC = () => {
         const cleanPhone = (activeSrv.customerPhone || '').replace(/\D/g, '');
 
         return (
-          <div className="mc-backdrop-in fixed inset-0 z-50 flex justify-end bg-slate-900/35 backdrop-blur-[2px]" onClick={() => setActiveSrvId(null)}>
+          <div className="mc-backdrop-in fixed inset-0 z-50 flex justify-end bg-[#171717]/35 backdrop-blur-[2px]" onClick={() => setActiveSrvId(null)}>
             <div className="mc-drawer-in flex h-full w-full max-w-xl flex-col bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
               <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-6 py-4">
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="font-mono text-base font-bold text-[#134E35]">{activeSrv.ticketNumber}</h2>
+                    <h2 className="font-mono text-base font-bold text-[#171717]">{activeSrv.ticketNumber}</h2>
                     <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${badge.cls}`}>
                       <span className={`h-1.5 w-1.5 rounded-full ${badge.dot}`} />
                       {badge.label}
@@ -1157,7 +1157,7 @@ export const RepairDeskModule: React.FC = () => {
                 </button>
                 {activeSrv.serviceInvoiceNumber && (
                   <>
-                    <button type="button" onClick={() => printCustomerServiceInvoice(activeSrv, shopConfig)} className="inline-flex min-h-0 items-center gap-1 rounded-lg bg-[#134E35] px-2.5 py-1.5 text-[11px] font-semibold text-white">
+                    <button type="button" onClick={() => printCustomerServiceInvoice(activeSrv, shopConfig)} className="inline-flex min-h-0 items-center gap-1 rounded-lg bg-[#171717] px-2.5 py-1.5 text-[11px] font-semibold text-white">
                       <Printer className="h-3.5 w-3.5" /> Print Invoice
                     </button>
                     <button type="button" onClick={() => exportCustomerServiceInvoicePdf(activeSrv, shopConfig)} className="inline-flex min-h-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700">
@@ -1234,7 +1234,7 @@ export const RepairDeskModule: React.FC = () => {
                           setBusy(false);
                         }
                       }}
-                      className="w-full rounded-xl bg-[#134E35] py-2.5 font-bold text-white hover:bg-[#0e3c29] disabled:opacity-50"
+                      className="w-full rounded-xl bg-[#171717] py-2.5 font-bold text-white hover:bg-[#2A2A2A] disabled:opacity-50"
                     >
                       Save Diagnosis &amp; Start Repair
                     </button>
@@ -1243,7 +1243,7 @@ export const RepairDeskModule: React.FC = () => {
 
                 {/* Step 2: Repair & Service Completion -> Generate Invoice */}
                 {(activeSrv.stage === 'Diagnosed' || activeSrv.stage === 'Repairing') && (
-                  <div className="space-y-3 rounded-2xl border border-sky-200 bg-sky-50/30 p-4">
+                  <div className="space-y-3 rounded-2xl border border-[#DCDCDC] bg-[#EFEFEF]/30 p-4">
                     <h3 className="text-sm font-bold text-slate-900">2. Repair &amp; Service Completion</h3>
                     <div className="grid grid-cols-2 gap-2.5">
                       <div>
@@ -1316,7 +1316,7 @@ export const RepairDeskModule: React.FC = () => {
                             setBusy(false);
                           }
                         }}
-                        className="min-h-0 flex-1 rounded-xl bg-[#134E35] py-2.5 font-bold text-white hover:bg-[#0e3c29]"
+                        className="min-h-0 flex-1 rounded-xl bg-[#171717] py-2.5 font-bold text-white hover:bg-[#2A2A2A]"
                       >
                         Complete &amp; Generate Invoice
                       </button>
@@ -1327,13 +1327,13 @@ export const RepairDeskModule: React.FC = () => {
                 {/* Step 3: Notify Customer + Payment & Delivery */}
                 {(activeSrv.stage === 'Ready' || activeSrv.stage === 'Delivered') && (
                   <>
-                    <div className="space-y-2.5 rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4">
+                    <div className="space-y-2.5 rounded-2xl border border-[#DCDCDC] bg-[#EFEFEF]/40 p-4">
                       <div className="flex items-center justify-between">
-                        <h3 className="font-bold text-[#134E35]">Service Invoice: {activeSrv.serviceInvoiceNumber || 'Generated'}</h3>
+                        <h3 className="font-bold text-[#171717]">Service Invoice: {activeSrv.serviceInvoiceNumber || 'Generated'}</h3>
                         <span className="font-bold text-slate-900">{formatCurrency(totals.total)}</span>
                       </div>
                       <p className="text-slate-600">
-                        Paid: <strong className="text-emerald-700">{formatCurrency(totals.paid)}</strong> · Balance Due: <strong className={totals.balance > 0 ? 'text-rose-600' : 'text-slate-700'}>{formatCurrency(totals.balance)}</strong> · Warranty: {activeSrv.repairWarranty || 'No Warranty'}
+                        Paid: <strong className="text-[#234E29]">{formatCurrency(totals.paid)}</strong> · Balance Due: <strong className={totals.balance > 0 ? 'text-rose-600' : 'text-slate-700'}>{formatCurrency(totals.balance)}</strong> · Warranty: {activeSrv.repairWarranty || 'No Warranty'}
                       </p>
                       <div className="flex flex-wrap gap-2 pt-1">
                         <button
@@ -1343,7 +1343,7 @@ export const RepairDeskModule: React.FC = () => {
                             await markCustomerServiceNotified(activeSrv);
                             showToast('Customer notified via WhatsApp');
                           }}
-                          className="inline-flex min-h-0 items-center gap-1.5 rounded-lg bg-[#134E35] px-3 py-1.5 text-[11px] font-semibold text-white"
+                          className="inline-flex min-h-0 items-center gap-1.5 rounded-lg bg-[#171717] px-3 py-1.5 text-[11px] font-semibold text-white"
                         >
                           <Send className="h-3.5 w-3.5" /> WhatsApp
                         </button>
@@ -1363,7 +1363,7 @@ export const RepairDeskModule: React.FC = () => {
                         </a>
                       </div>
                       {activeSrv.customerNotifiedAt && (
-                        <p className="text-[11px] text-emerald-700">
+                        <p className="text-[11px] text-[#234E29]">
                           Notified: {formatDateTime(activeSrv.customerNotifiedAt)}
                         </p>
                       )}
@@ -1413,7 +1413,7 @@ export const RepairDeskModule: React.FC = () => {
                                 setBusy(false);
                               }
                             }}
-                            className="min-h-0 flex-1 rounded-xl bg-[#134E35] py-2.5 font-bold text-white hover:bg-[#0e3c29]"
+                            className="min-h-0 flex-1 rounded-xl bg-[#171717] py-2.5 font-bold text-white hover:bg-[#2A2A2A]"
                           >
                             Mark as Delivered
                           </button>

@@ -135,55 +135,66 @@ export const Layout: React.FC<{
   const branchLocked = activeRole.branchRestriction !== 'ALL_BRANCHES' && currentUser?.branchId && currentUser.branchId !== 'ALL';
 
   const SidebarContent = () => (
-    <div className="flex h-full flex-col justify-between bg-white p-4 border-r border-emerald-100">
+    <div className="flex h-full flex-col justify-between bg-[#F7F7F7] p-4 border-r border-[#E6E6E6]">
       <div>
-        <div className="mb-5 flex items-center gap-2.5 px-2">
-          <img src="./mobicart-logo.jpg" alt="MobiCart" className="h-9 w-9 rounded-xl object-cover shadow-sm" />
+        <div className="mb-6 flex items-center gap-2.5 px-2">
+          <img src="./mobicart-logo.jpg" alt="MobiCart" className="h-9 w-9 rounded-xl object-cover grayscale-[20%]" />
           <div className="min-w-0">
-            <p className="truncate text-sm font-extrabold text-slate-900">{shopConfig.shopName || 'MobiCart'}</p>
-            <p className="truncate text-[11px] font-medium text-emerald-700">
+            <p className="truncate text-sm font-extrabold tracking-tight text-[#171717]">{shopConfig.shopName || 'MobiCart'}</p>
+            <p className="truncate text-[11px] font-medium text-[#646464]">
               {activeRole.name} {currentUser?.isCashHandler ? '• Cash Handler' : ''}
             </p>
           </div>
         </div>
         <nav className="space-y-1">
-          {visibleNav.map((item) => (
-            <button
-              key={item.id}
-              onClick={() => {
-                onNavigate(item.id);
-                setMobileOpen(false);
-              }}
-              className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold transition ${
-                activeRoute === item.id
-                  ? 'bg-[#D1FAE5] text-[#134E35]'
-                  : 'text-slate-600 hover:bg-emerald-50 hover:text-slate-900'
-              }`}
-            >
-              {item.icon}
-              <span className="truncate">{item.label}</span>
-              {item.id === 'governance' && isAdmin && pendingUsers.length > 0 && (
-                <span className="ml-auto rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                  {pendingUsers.length}
+          {visibleNav.map((item) => {
+            const active = activeRoute === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => {
+                  onNavigate(item.id);
+                  setMobileOpen(false);
+                }}
+                className={`group flex min-h-0 w-full items-center gap-3 rounded-full px-2 py-1.5 text-left text-[13px] transition ${
+                  active
+                    ? 'font-bold text-[#171717]'
+                    : 'font-medium text-[#525252] hover:bg-[#ECECEC] hover:text-[#171717]'
+                }`}
+              >
+                <span
+                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition ${
+                    active
+                      ? 'bg-[#DFDFDF] text-[#171717]'
+                      : 'text-[#222222] group-hover:bg-[#E5E5E5]'
+                  }`}
+                >
+                  {item.icon}
                 </span>
-              )}
-              {item.id === 'sell' && isAdmin && pendingOverrides.length > 0 && (
-                <span className="ml-auto rounded-full bg-rose-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                  {pendingOverrides.length}
-                </span>
-              )}
-            </button>
-          ))}
+                <span className="truncate">{item.label}</span>
+                {item.id === 'governance' && isAdmin && pendingUsers.length > 0 && (
+                  <span className="ml-auto rounded-full bg-[#ECE4CF] px-2 py-0.5 text-[10px] font-bold text-[#524014]">
+                    {pendingUsers.length}
+                  </span>
+                )}
+                {item.id === 'sell' && isAdmin && pendingOverrides.length > 0 && (
+                  <span className="ml-auto rounded-full bg-[#EBD9D9] px-2 py-0.5 text-[10px] font-bold text-[#6B2121]">
+                    {pendingOverrides.length}
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </nav>
       </div>
-      <div className="border-t border-slate-100 pt-3">
+      <div className="border-t border-[#E2E2E2] pt-3">
         <div className="mb-2 px-2">
-          <p className="truncate text-xs font-bold text-slate-800">{currentUser?.name}</p>
-          <p className="truncate text-[11px] text-slate-500">{currentUser?.email}</p>
+          <p className="truncate text-xs font-bold text-[#171717]">{currentUser?.name}</p>
+          <p className="truncate text-[11px] text-[#646464]">{currentUser?.email}</p>
         </div>
         <button
           onClick={() => logout()}
-          className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50"
+          className="flex min-h-0 w-full items-center gap-2 rounded-full px-3 py-2 text-xs font-semibold text-[#9B3131] hover:bg-[#EBD9D9]/60"
         >
           <LogOut className="h-4 w-4" /> Sign Out
         </button>
@@ -192,7 +203,7 @@ export const Layout: React.FC<{
   );
 
   return (
-    <div className="flex min-h-screen bg-[#F2FBF6]">
+    <div className="flex min-h-screen bg-[#F7F7F7] text-[#171717]">
       {/* Desktop Sidebar */}
       <aside className="no-print hidden w-64 shrink-0 lg:block">
         <SidebarContent />
@@ -201,7 +212,7 @@ export const Layout: React.FC<{
       {/* Mobile Drawer */}
       {mobileOpen && (
         <div className="no-print fixed inset-0 z-50 flex lg:hidden">
-          <div className="w-72 bg-white shadow-2xl">
+          <div className="w-72 bg-[#F7F7F7] shadow-2xl">
             <SidebarContent />
           </div>
           <div className="flex-1 bg-black/40" onClick={() => setMobileOpen(false)} />
@@ -210,18 +221,18 @@ export const Layout: React.FC<{
 
       <div className="flex flex-1 flex-col min-w-0">
         {/* Topbar */}
-        <header className="no-print sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-emerald-100 bg-white/90 px-4 py-2.5 backdrop-blur">
+        <header className="no-print sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-[#E6E6E6] bg-[#F7F7F7]/90 px-4 py-2.5 backdrop-blur">
           <div className="flex items-center gap-2.5">
-            <button onClick={() => setMobileOpen(true)} className="rounded-lg p-1.5 hover:bg-emerald-50 lg:hidden">
-              <Menu className="h-5 w-5 text-slate-700" />
+            <button onClick={() => setMobileOpen(true)} className="min-h-0 rounded-full p-2 hover:bg-[#E5E5E5] lg:hidden">
+              <Menu className="h-5 w-5 text-[#171717]" />
             </button>
-            <div className="flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50/70 px-2.5 py-1">
-              <Store className="h-3.5 w-3.5 text-[#134E35]" />
+            <div className="flex items-center gap-1.5 rounded-full border border-[#DCDCDC] bg-[#EFEFEF] px-3 py-1.5">
+              <Store className="h-3.5 w-3.5 text-[#171717]" />
               <select
                 disabled={Boolean(branchLocked)}
                 value={selectedBranchId}
                 onChange={(e) => setSelectedBranchId(e.target.value)}
-                className="bg-transparent text-xs font-bold text-[#134E35] focus:outline-none"
+                className="bg-transparent text-xs font-semibold text-[#171717] focus:outline-none focus:ring-0 border-0"
               >
                 {!branchLocked && <option value="ALL">All Branches</option>}
                 {branches.map((b) => (
@@ -236,12 +247,12 @@ export const Layout: React.FC<{
           <div className="flex items-center gap-2.5">
             {/* Connectivity / Offline Sync Badge */}
             <div
-              className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+              className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold ${
                 syncState === 'online'
-                  ? 'bg-emerald-100 text-emerald-800'
+                  ? 'bg-[#CDE8CF] text-[#234E29]'
                   : syncState === 'syncing'
-                    ? 'bg-amber-100 text-amber-800'
-                    : 'bg-rose-100 text-rose-800'
+                    ? 'bg-[#ECE4CF] text-[#524014]'
+                    : 'bg-[#EBD9D9] text-[#6B2121]'
               }`}
             >
               {syncState === 'online' ? (
@@ -259,7 +270,7 @@ export const Layout: React.FC<{
                     : `Offline (${retrySeconds}s)`}
               </span>
               {offlineQueue.length > 0 && (
-                <span className="rounded-full bg-amber-600 px-1.5 text-[10px] text-white">
+                <span className="rounded-full bg-[#171717] px-1.5 text-[10px] text-white">
                   {offlineQueue.length} queued
                 </span>
               )}
@@ -267,11 +278,12 @@ export const Layout: React.FC<{
 
             <button
               onClick={() => setNotifOpen(true)}
-              className="relative rounded-xl border border-slate-200 bg-white p-2 hover:bg-emerald-50"
+              className="relative min-h-0 flex h-9 w-9 items-center justify-center rounded-full border border-[#DCDCDC] bg-[#EFEFEF] hover:bg-[#E2E2E2]"
+              aria-label="Notifications"
             >
-              <Bell className="h-4 w-4 text-slate-700" />
+              <Bell className="h-4 w-4 text-[#171717]" />
               {badgeTotal > 0 && (
-                <span className="absolute -right-1 -top-1 rounded-full bg-rose-600 px-1.5 text-[10px] font-bold text-white">
+                <span className="absolute -right-1 -top-1 rounded-full bg-[#171717] px-1.5 text-[10px] font-bold text-white">
                   {badgeTotal}
                 </span>
               )}
@@ -282,24 +294,24 @@ export const Layout: React.FC<{
         <main className="flex-1 p-4 pb-24 md:p-6 lg:pb-6">{children}</main>
 
         {/* Mobile Sticky Bottom Navigation Bar (Retains Transaction History as top-level tab) */}
-        <nav className="no-print fixed bottom-0 inset-x-0 z-30 flex items-center justify-around border-t border-emerald-100 bg-white/95 py-1.5 backdrop-blur lg:hidden">
+        <nav className="no-print fixed bottom-0 inset-x-0 z-30 flex items-center justify-around border-t border-[#E2E2E2] bg-[#F7F7F7]/95 py-1.5 backdrop-blur lg:hidden">
           <button
             onClick={() => onNavigate('dashboard')}
-            className={`flex flex-col items-center gap-0.5 px-2 py-1 text-[11px] font-bold ${activeRoute === 'dashboard' ? 'text-[#134E35]' : 'text-slate-500'}`}
+            className={`flex min-h-0 flex-col items-center gap-0.5 px-2 py-1 text-[11px] font-bold ${activeRoute === 'dashboard' ? 'text-[#171717]' : 'text-[#737373]'}`}
           >
             <Home className="h-5 w-5" />
             <span>Home</span>
           </button>
           <button
             onClick={() => onNavigate('stock')}
-            className={`flex flex-col items-center gap-0.5 px-2 py-1 text-[11px] font-bold ${activeRoute === 'stock' ? 'text-[#134E35]' : 'text-slate-500'}`}
+            className={`flex min-h-0 flex-col items-center gap-0.5 px-2 py-1 text-[11px] font-bold ${activeRoute === 'stock' ? 'text-[#171717]' : 'text-[#737373]'}`}
           >
             <Package className="h-5 w-5" />
             <span>Stock</span>
           </button>
           <button
             onClick={() => onNavigate(isSeller && !hasPermission('transaction_history', 'view') ? 'sold' : 'transactions')}
-            className={`flex flex-col items-center gap-0.5 px-2 py-1 text-[11px] font-bold ${activeRoute === 'transactions' || (isSeller && activeRoute === 'sold') ? 'text-[#134E35]' : 'text-slate-500'}`}
+            className={`flex min-h-0 flex-col items-center gap-0.5 px-2 py-1 text-[11px] font-bold ${activeRoute === 'transactions' || (isSeller && activeRoute === 'sold') ? 'text-[#171717]' : 'text-[#737373]'}`}
           >
             <History className="h-5 w-5" />
             <span>{isSeller && !hasPermission('transaction_history', 'view') ? 'Sold' : 'History'}</span>
@@ -307,7 +319,7 @@ export const Layout: React.FC<{
           {isAdmin ? (
             <button
               onClick={() => onNavigate('reports')}
-              className={`flex flex-col items-center gap-0.5 px-2 py-1 text-[11px] font-bold ${activeRoute === 'reports' ? 'text-[#134E35]' : 'text-slate-500'}`}
+              className={`flex min-h-0 flex-col items-center gap-0.5 px-2 py-1 text-[11px] font-bold ${activeRoute === 'reports' ? 'text-[#171717]' : 'text-[#737373]'}`}
             >
               <BarChart3 className="h-5 w-5" />
               <span>Reports</span>
@@ -315,7 +327,7 @@ export const Layout: React.FC<{
           ) : (
             <button
               onClick={() => onNavigate('sell')}
-              className={`flex flex-col items-center gap-0.5 px-2 py-1 text-[11px] font-bold ${activeRoute === 'sell' ? 'text-[#134E35]' : 'text-slate-500'}`}
+              className={`flex min-h-0 flex-col items-center gap-0.5 px-2 py-1 text-[11px] font-bold ${activeRoute === 'sell' ? 'text-[#171717]' : 'text-[#737373]'}`}
             >
               <ShoppingBag className="h-5 w-5" />
               <span>Sell</span>
@@ -323,7 +335,7 @@ export const Layout: React.FC<{
           )}
           <button
             onClick={() => setMobileOpen(true)}
-            className="flex flex-col items-center gap-0.5 px-2 py-1 text-[11px] font-bold text-slate-500"
+            className="flex min-h-0 flex-col items-center gap-0.5 px-2 py-1 text-[11px] font-bold text-[#737373]"
           >
             <Menu className="h-5 w-5" />
             <span>More</span>
@@ -334,27 +346,27 @@ export const Layout: React.FC<{
       {/* Notifications Sheet */}
       {notifOpen && (
         <div className="no-print fixed inset-0 z-50 flex justify-end bg-black/40">
-          <div className="h-full w-full max-w-md overflow-y-auto bg-white p-5 shadow-2xl space-y-4">
+          <div className="h-full w-full max-w-md overflow-y-auto bg-[#F7F7F7] p-5 shadow-2xl space-y-4">
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-extrabold text-slate-900">Notifications &amp; Push Alerts</h3>
+              <h3 className="text-base font-extrabold text-[#171717]">Notifications &amp; Push Alerts</h3>
               <div className="flex items-center gap-2">
                 {unreadNotifications.length > 0 && (
                   <button
                     onClick={() => markAllAppNotificationsRead()}
-                    className="rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-700"
+                    className="min-h-0 rounded-full bg-[#E5E5E5] px-3 py-1 text-[11px] font-bold text-[#171717]"
                   >
                     Mark All Read
                   </button>
                 )}
-                <button onClick={() => setNotifOpen(false)}>
+                <button onClick={() => setNotifOpen(false)} className="mc-action-btn">
                   <X className="h-5 w-5" />
                 </button>
               </div>
             </div>
 
             {pushPerm === 'default' && (
-              <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 p-3">
-                <p className="text-xs font-bold text-emerald-900">Enable desktop/mobile browser push alerts</p>
+              <div className="flex items-center justify-between gap-2 rounded-[18px] border border-[#DCDCDC] bg-[#EFEFEF] p-3.5">
+                <p className="text-xs font-semibold text-[#171717]">Enable desktop/mobile browser push alerts</p>
                 <button
                   onClick={async () => {
                     if (typeof window !== 'undefined' && 'Notification' in window) {
@@ -362,7 +374,7 @@ export const Layout: React.FC<{
                       setPushPerm(res);
                     }
                   }}
-                  className="rounded-lg bg-[#134E35] px-3 py-1.5 text-xs font-bold text-white"
+                  className="min-h-0 shrink-0 rounded-full bg-[#171717] px-3.5 py-1.5 text-xs font-bold text-white"
                 >
                   Enable Push
                 </button>
@@ -370,20 +382,20 @@ export const Layout: React.FC<{
             )}
 
             {isAdmin && (
-              <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
-                <p className="text-xs font-extrabold text-slate-900">Notify All Users (Push + In-App)</p>
+              <div className="space-y-2 rounded-[18px] border border-[#DCDCDC] bg-[#EFEFEF] p-3.5">
+                <p className="text-xs font-extrabold text-[#171717]">Notify All Users (Push + In-App)</p>
                 <input
                   value={broadcastTitle}
                   onChange={(e) => setBroadcastTitle(e.target.value)}
                   placeholder="Alert title"
-                  className="w-full rounded-lg border bg-white px-2.5 py-1.5 text-xs"
+                  className="w-full rounded-xl border border-[#D4D4D4] bg-white px-3 py-2 text-xs"
                 />
                 <textarea
                   value={broadcastBody}
                   onChange={(e) => setBroadcastBody(e.target.value)}
                   placeholder="Alert message for all staff..."
                   rows={2}
-                  className="w-full rounded-lg border bg-white px-2.5 py-1.5 text-xs"
+                  className="w-full rounded-xl border border-[#D4D4D4] bg-white px-3 py-2 text-xs"
                 />
                 <button
                   onClick={async () => {
@@ -391,7 +403,7 @@ export const Layout: React.FC<{
                     setBroadcastTitle('');
                     setBroadcastBody('');
                   }}
-                  className="w-full rounded-lg bg-[#134E35] py-2 text-xs font-bold text-white"
+                  className="w-full rounded-full bg-[#171717] py-2 text-xs font-bold text-white hover:bg-[#2A2A2A]"
                 >
                   Send Push &amp; In-App Alert
                 </button>
@@ -399,8 +411,8 @@ export const Layout: React.FC<{
             )}
 
             {isAdmin && pendingOverrides.length > 0 && (
-              <div className="rounded-xl border border-rose-200 bg-rose-50 p-3">
-                <p className="text-xs font-bold text-rose-800">
+              <div className="rounded-[18px] border border-[#DFC4C4] bg-[#EBD9D9] p-3.5">
+                <p className="text-xs font-bold text-[#6B2121]">
                   {pendingOverrides.length} Pending Price Override Request(s)
                 </p>
                 <button
@@ -408,7 +420,7 @@ export const Layout: React.FC<{
                     setNotifOpen(false);
                     onNavigate('sell');
                   }}
-                  className="mt-1 text-xs font-semibold text-rose-700 underline"
+                  className="mt-1 min-h-0 text-xs font-semibold text-[#6B2121] underline"
                 >
                   Open POS Overrides Queue →
                 </button>
@@ -417,24 +429,24 @@ export const Layout: React.FC<{
 
             {appNotifications.length > 0 && (
               <div className="space-y-2">
-                <p className="text-xs font-extrabold text-slate-700">Team &amp; Activity Alerts ({unreadNotifications.length} unread)</p>
+                <p className="text-xs font-extrabold text-[#525252]">Team &amp; Activity Alerts ({unreadNotifications.length} unread)</p>
                 {appNotifications.slice(0, 12).map((n) => {
                   const isUnread = unreadNotifications.some((u) => u.id === n.id);
                   return (
-                    <div key={n.id} className={`rounded-xl border p-3 ${isUnread ? 'border-emerald-300 bg-emerald-50/40' : 'border-slate-200'}`}>
+                    <div key={n.id} className={`rounded-[18px] border p-3.5 ${isUnread ? 'border-[#171717]/25 bg-[#E5E5E5]' : 'border-[#DCDCDC] bg-[#EFEFEF]'}`}>
                       <div className="flex items-start justify-between gap-2">
-                        <p className="text-xs font-extrabold text-slate-900">{n.title}</p>
+                        <p className="text-xs font-extrabold text-[#171717]">{n.title}</p>
                         {isUnread && (
                           <button
                             onClick={() => markAppNotificationRead(n)}
-                            className="shrink-0 rounded bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-900"
+                            className="min-h-0 shrink-0 rounded-full bg-[#CDE8CF] px-2.5 py-0.5 text-[10px] font-bold text-[#234E29]"
                           >
                             Mark Read
                           </button>
                         )}
                       </div>
-                      <p className="mt-0.5 text-xs text-slate-600">{n.message}</p>
-                      <p className="mt-1 text-[10px] text-slate-400">
+                      <p className="mt-0.5 text-xs text-[#525252]">{n.message}</p>
+                      <p className="mt-1 text-[10px] text-[#737373]">
                         {n.createdBy} • {new Date(n.createdAt).toLocaleString()}
                       </p>
                     </div>
@@ -444,19 +456,19 @@ export const Layout: React.FC<{
             )}
 
             <div className="space-y-2">
-              <p className="text-xs font-extrabold text-slate-700">Active Reminders ({activeReminders.length})</p>
+              <p className="text-xs font-extrabold text-[#525252]">Active Reminders ({activeReminders.length})</p>
               {activeReminders.length === 0 ? (
-                <p className="text-sm text-slate-500">No active reminders.</p>
+                <p className="text-sm text-[#646464]">No active reminders.</p>
               ) : (
                 activeReminders.map((r) => (
-                  <div key={r.id} className="rounded-xl border border-slate-200 p-3">
-                    <p className="text-xs font-bold text-[#134E35]">{r.title}</p>
-                    <p className="text-xs text-slate-600">{r.notes}</p>
+                  <div key={r.id} className="rounded-[18px] border border-[#DCDCDC] bg-[#EFEFEF] p-3.5">
+                    <p className="text-xs font-bold text-[#171717]">{r.title}</p>
+                    <p className="text-xs text-[#525252]">{r.notes}</p>
                     <div className="mt-2 flex items-center justify-between">
-                      <span className="text-[11px] text-slate-400">{new Date(r.scheduledAt).toLocaleString()}</span>
+                      <span className="text-[11px] text-[#737373]">{new Date(r.scheduledAt).toLocaleString()}</span>
                       <button
                         onClick={() => completeFollowUp(r)}
-                        className="rounded-lg bg-emerald-100 px-2.5 py-1 text-[11px] font-bold text-emerald-800"
+                        className="min-h-0 rounded-full bg-[#CDE8CF] px-3 py-1 text-[11px] font-bold text-[#234E29]"
                       >
                         Mark Complete
                       </button>
@@ -470,7 +482,7 @@ export const Layout: React.FC<{
       )}
 
       {toast && (
-        <div className="no-print fixed bottom-5 right-5 z-50 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-medium text-white shadow-lg">
+        <div className="no-print fixed bottom-5 right-5 z-50 rounded-full bg-[#171717] px-5 py-2.5 text-sm font-medium text-white shadow-lg">
           {toast}
         </div>
       )}

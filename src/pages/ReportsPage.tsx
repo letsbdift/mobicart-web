@@ -65,7 +65,7 @@ export const ReportsPage: React.FC = () => {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="flex items-center gap-2 text-xl font-extrabold text-slate-900">
-            <BarChart3 className="h-5 w-5 text-[#134E35]" /> Admin Reports & P&amp;L Analytics
+            <BarChart3 className="h-5 w-5 text-[#171717]" /> Admin Reports & P&amp;L Analytics
           </h1>
           <p className="text-xs text-slate-500">Separated management metrics: Sales, Profit, Stock Valuation & Collections</p>
         </div>
@@ -77,7 +77,7 @@ export const ReportsPage: React.FC = () => {
               filteredSales.map((t) => [t.invoiceNumber, formatDate(t.timestamp), t.itemTitle, t.partyName, t.amount, t.costBasis, t.profit, t.paymentMode])
             )
           }
-          className="flex items-center gap-1.5 rounded-xl bg-[#134E35] px-4 py-2 text-xs font-bold text-white"
+          className="flex items-center gap-1.5 rounded-xl bg-[#171717] px-4 py-2 text-xs font-bold text-white"
         >
           <Download className="h-4 w-4" /> Export CSV
         </button>
@@ -98,7 +98,7 @@ export const ReportsPage: React.FC = () => {
           <div key={card.label} className="rounded-2xl bg-white p-4 shadow-sm">
             <p className="text-[11px] font-semibold text-slate-500">{card.label}</p>
             <p className="mt-1 text-lg font-extrabold text-slate-900">{card.val}</p>
-            <p className="text-[11px] text-emerald-700">{card.sub}</p>
+            <p className="text-[11px] text-[#234E29]">{card.sub}</p>
           </div>
         ))}
       </div>
@@ -164,8 +164,8 @@ export const ReportsPage: React.FC = () => {
         <div className="space-y-4 rounded-2xl bg-white p-5 shadow-sm">
           <h2 className="text-sm font-extrabold text-slate-900">Collection Breakdown (Cash / UPI / Card)</h2>
           <div className="grid grid-cols-3 gap-2">
-            <div className="rounded-xl bg-emerald-50 p-3"><p className="text-[11px] text-slate-500">Cash</p><p className="text-sm font-extrabold text-emerald-900">{formatCurrency(cashColl)}</p></div>
-            <div className="rounded-xl bg-indigo-50 p-3"><p className="text-[11px] text-slate-500">UPI</p><p className="text-sm font-extrabold text-indigo-900">{formatCurrency(upiColl)}</p></div>
+            <div className="rounded-xl bg-[#EFEFEF] p-3"><p className="text-[11px] text-slate-500">Cash</p><p className="text-sm font-extrabold text-[#171717]">{formatCurrency(cashColl)}</p></div>
+            <div className="rounded-xl bg-[#EFEFEF] p-3"><p className="text-[11px] text-[#646464]">UPI</p><p className="text-sm font-extrabold text-[#171717] mc-num">{formatCurrency(upiColl)}</p></div>
             <div className="rounded-xl bg-amber-50 p-3"><p className="text-[11px] text-slate-500">Card</p><p className="text-sm font-extrabold text-amber-900">{formatCurrency(cardColl)}</p></div>
           </div>
 
@@ -189,7 +189,7 @@ export const ReportsPage: React.FC = () => {
                   setExpAmt('');
                   showToast('Expense recorded');
                 }}
-                className="flex items-center gap-1 rounded-xl bg-[#134E35] px-3 py-2 text-xs font-bold text-white"
+                className="flex items-center gap-1 rounded-xl bg-[#171717] px-3 py-2 text-xs font-bold text-white"
               >
                 <Plus className="h-3.5 w-3.5" /> Add
               </button>

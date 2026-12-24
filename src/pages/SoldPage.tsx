@@ -548,9 +548,9 @@ export const SoldPage: React.FC = () => {
         <div className="rounded-2xl border border-slate-200/90 bg-white px-4 py-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wide text-slate-500">
             <span>Amount Received</span>
-            <Wallet className="h-3.5 w-3.5 text-emerald-600" />
+            <Wallet className="h-3.5 w-3.5 text-[#234E29]" />
           </div>
-          <p className="mt-1.5 text-xl font-bold tracking-tight text-[#134E35] tabular-nums">
+          <p className="mt-1.5 text-xl font-bold tracking-tight text-[#171717] tabular-nums">
             {formatCurrency(kpis.totalReceived)}
           </p>
           <p className="mt-0.5 text-[11px] text-slate-500">Collected payments</p>
@@ -755,7 +755,7 @@ export const SoldPage: React.FC = () => {
 
         return (
           <div
-            className="mc-backdrop-in fixed inset-0 z-50 flex justify-end bg-slate-900/35 backdrop-blur-[2px]"
+            className="mc-backdrop-in fixed inset-0 z-50 flex justify-end bg-[#171717]/35 backdrop-blur-[2px]"
             onClick={() => setSelected(null)}
           >
             <div
@@ -805,14 +805,14 @@ export const SoldPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => printSaleInvoiceDirectly(saleTxn, dev, shopConfig, false)}
-                  className="inline-flex min-h-0 items-center gap-1.5 rounded-lg bg-[#134E35] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0e3c29]"
+                  className="inline-flex min-h-0 items-center gap-1.5 rounded-lg bg-[#171717] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#2A2A2A]"
                 >
                   <Printer className="h-3.5 w-3.5" /> Reprint
                 </button>
                 <button
                   type="button"
                   onClick={() => printSaleInvoiceDirectly(saleTxn, dev, shopConfig, true)}
-                  className="min-h-0 rounded-lg border border-[#134E35]/40 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#134E35] hover:bg-emerald-50"
+                  className="min-h-0 rounded-lg border border-[#171717]/40 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#171717] hover:bg-[#EFEFEF]"
                 >
                   80mm
                 </button>
@@ -830,7 +830,7 @@ export const SoldPage: React.FC = () => {
                       `Invoice ${saleTxn.invoiceNumber} — ${devTitle} (${formatCurrency(saleTxn.amount)})`
                     )
                   }
-                  className="inline-flex min-h-0 items-center gap-1.5 rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-[#134E35] hover:bg-emerald-100"
+                  className="inline-flex min-h-0 items-center gap-1.5 rounded-lg bg-[#EFEFEF] px-3 py-1.5 text-xs font-semibold text-[#171717] hover:bg-[#CDE8CF]"
                 >
                   <Share2 className="h-3.5 w-3.5" /> WhatsApp
                 </button>
@@ -846,7 +846,7 @@ export const SoldPage: React.FC = () => {
                   <div className="rounded-xl border border-slate-200/80 px-3.5">
                     {rowItem('Selling Price', <span className="font-semibold text-slate-900">{formatCurrency(saleTxn.amount)}</span>)}
                     {Number(saleTxn.discount || 0) > 0 && rowItem('Discount', formatCurrency(saleTxn.discount))}
-                    {rowItem('Amount Received', <span className="font-semibold text-emerald-700">{formatCurrency(paid)}</span>)}
+                    {rowItem('Amount Received', <span className="font-semibold text-[#234E29]">{formatCurrency(paid)}</span>)}
                     {rowItem(
                       'Outstanding Due',
                       <span className={`font-semibold ${due > 0.01 ? 'text-rose-600' : 'text-slate-600'}`}>
@@ -867,7 +867,7 @@ export const SoldPage: React.FC = () => {
                         profit === null ? (
                           '—'
                         ) : (
-                          <span className={`font-bold ${profit > 0 ? 'text-emerald-700' : profit < 0 ? 'text-rose-600' : 'text-slate-700'}`}>
+                          <span className={`font-bold ${profit > 0 ? 'text-[#234E29]' : profit < 0 ? 'text-rose-600' : 'text-slate-700'}`}>
                             {formatSignedCurrency(profit)}
                           </span>
                         )
@@ -919,10 +919,10 @@ export const SoldPage: React.FC = () => {
                             type="button"
                             onClick={() => handleCopyImei(`drw-1-${dev.id}`, fullImei1)}
                             title="Copy IMEI 1"
-                            className="min-h-0 rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-[#134E35]"
+                            className="min-h-0 rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-[#171717]"
                           >
                             {copiedKey === `drw-1-${dev.id}` ? (
-                              <Check className="h-3.5 w-3.5 text-[#134E35]" />
+                              <Check className="h-3.5 w-3.5 text-[#171717]" />
                             ) : (
                               <Copy className="h-3.5 w-3.5" />
                             )}
@@ -941,10 +941,10 @@ export const SoldPage: React.FC = () => {
                             type="button"
                             onClick={() => handleCopyImei(`drw-2-${dev.id}`, fullImei2)}
                             title="Copy IMEI 2"
-                            className="min-h-0 rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-[#134E35]"
+                            className="min-h-0 rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-[#171717]"
                           >
                             {copiedKey === `drw-2-${dev.id}` ? (
-                              <Check className="h-3.5 w-3.5 text-[#134E35]" />
+                              <Check className="h-3.5 w-3.5 text-[#171717]" />
                             ) : (
                               <Copy className="h-3.5 w-3.5" />
                             )}
@@ -979,7 +979,7 @@ export const SoldPage: React.FC = () => {
                         <span className="font-semibold text-slate-900">
                           Sale Payment · {saleTxn.paymentMode || 'Recorded'}
                         </span>
-                        <span className="font-bold text-emerald-700 tabular-nums">
+                        <span className="font-bold text-[#234E29] tabular-nums">
                           {formatCurrency(saleTxn.paidAmount || paid)}
                         </span>
                       </div>
@@ -1006,7 +1006,7 @@ export const SoldPage: React.FC = () => {
                             className={`font-semibold tabular-nums ${
                               entry.entryType === 'Credit'
                                 ? entry.settled ? 'text-slate-500' : 'text-rose-600'
-                                : 'text-emerald-700'
+                                : 'text-[#234E29]'
                             }`}
                           >
                             {formatCurrency(entry.entryType === 'Credit' ? entry.originalAmount || entry.amount : entry.amount)}
@@ -1053,7 +1053,7 @@ export const SoldPage: React.FC = () => {
       {/* INVOICE PREVIEW MODAL */}
       {previewRec && (
         <div
-          className="mc-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[2px]"
+          className="mc-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-[#171717]/45 p-4 backdrop-blur-[2px]"
           onClick={() => setPreviewRec(null)}
         >
           <div
@@ -1082,7 +1082,7 @@ export const SoldPage: React.FC = () => {
               <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                 <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-4">
                   <div>
-                    <p className="text-base font-extrabold uppercase tracking-wide text-[#134E35]">
+                    <p className="text-base font-extrabold uppercase tracking-wide text-[#171717]">
                       {shopConfig.shopName || 'MobiCart Store'}
                     </p>
                     {shopConfig.address && <p className="mt-0.5 text-[11px] text-slate-500">{shopConfig.address}</p>}
@@ -1166,7 +1166,7 @@ export const SoldPage: React.FC = () => {
                     <span>Total</span>
                     <span className="tabular-nums">{formatCurrency(previewRec.saleTxn.amount)}</span>
                   </div>
-                  <div className="flex justify-between text-emerald-700">
+                  <div className="flex justify-between text-[#234E29]">
                     <span>Received</span>
                     <span className="font-semibold tabular-nums">{formatCurrency(previewRec.paid)}</span>
                   </div>
@@ -1182,7 +1182,7 @@ export const SoldPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => printSaleInvoiceDirectly(previewRec.saleTxn, previewRec.dev, shopConfig, true)}
-                className="min-h-0 rounded-xl border border-[#134E35]/40 bg-white px-3.5 py-2 text-xs font-semibold text-[#134E35] hover:bg-emerald-50"
+                className="min-h-0 rounded-xl border border-[#171717]/40 bg-white px-3.5 py-2 text-xs font-semibold text-[#171717] hover:bg-[#EFEFEF]"
               >
                 80mm Print
               </button>
@@ -1196,7 +1196,7 @@ export const SoldPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => printSaleInvoiceDirectly(previewRec.saleTxn, previewRec.dev, shopConfig, false)}
-                className="inline-flex min-h-0 items-center gap-1.5 rounded-xl bg-[#134E35] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0e3c29]"
+                className="inline-flex min-h-0 items-center gap-1.5 rounded-xl bg-[#171717] px-4 py-2 text-xs font-semibold text-white hover:bg-[#2A2A2A]"
               >
                 <Printer className="h-3.5 w-3.5" /> Print Invoice
               </button>

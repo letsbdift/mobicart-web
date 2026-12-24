@@ -22,7 +22,7 @@ const IntakeThumbBox: React.FC<{
     <button
       type="button"
       onClick={onClick}
-      className="relative flex h-[60px] w-[60px] shrink-0 items-center justify-center overflow-hidden rounded-[8px] border border-slate-200 bg-slate-100 transition hover:ring-2 hover:ring-emerald-300"
+      className="relative flex h-[60px] w-[60px] shrink-0 items-center justify-center overflow-hidden rounded-[8px] border border-slate-200 bg-slate-100 transition hover:ring-2 hover:ring-[#CFCFCF]"
       title={cleanPhotos.length ? `View ${cleanPhotos.length} mobile photograph(s)` : 'No mobile intake photos'}
     >
       {primary && !errored ? (
@@ -37,7 +37,7 @@ const IntakeThumbBox: React.FC<{
         <Smartphone className="h-5 w-5 text-slate-400" />
       )}
       {extraCount > 0 && (
-        <span className="absolute bottom-1 right-1 rounded bg-slate-900/80 px-1 py-0.5 text-[10px] font-extrabold leading-none text-white">
+        <span className="absolute bottom-1 right-1 rounded bg-[#171717]/80 px-1 py-0.5 text-[10px] font-extrabold leading-none text-white">
           +{extraCount}
         </span>
       )}
@@ -85,7 +85,7 @@ export const TransactionHistoryPage: React.FC = () => {
     <div className="mx-auto max-w-5xl space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="flex items-center gap-2 text-xl font-extrabold text-slate-900">
-          <Receipt className="h-5 w-5 text-[#134E35]" /> Transaction History ({filtered.length})
+          <Receipt className="h-5 w-5 text-[#171717]" /> Transaction History ({filtered.length})
         </h1>
       </div>
 
@@ -134,12 +134,12 @@ export const TransactionHistoryPage: React.FC = () => {
               <div
                 key={t.id}
                 onClick={() => setDetailEntry({ txn: t, dev: linkedDev })}
-                className="flex cursor-pointer items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-emerald-300 hover:bg-emerald-50/20"
+                className="flex cursor-pointer items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-[#CFCFCF] hover:bg-[#EFEFEF]/20"
               >
                 <div className="min-w-0 flex-1 space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs font-extrabold text-[#134E35]">{t.invoiceNumber}</span>
-                    <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-900">
+                    <span className="text-xs font-extrabold text-[#171717]">{t.invoiceNumber}</span>
+                    <span className="rounded-full bg-[#CDE8CF] px-2.5 py-0.5 text-[10px] font-extrabold text-[#171717]">
                       {t.type}
                     </span>
                     <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">
@@ -157,7 +157,7 @@ export const TransactionHistoryPage: React.FC = () => {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-0.5 text-xs">
-                    <span className="font-extrabold text-[#134E35] tabular-nums">
+                    <span className="font-extrabold text-[#171717] tabular-nums">
                       Amount: {formatCurrency(t.amount)}
                     </span>
                     {t.dueAmount > 0 && (
@@ -185,7 +185,7 @@ export const TransactionHistoryPage: React.FC = () => {
                           setReadyCheck(true);
                           setRepairNotes('');
                         }}
-                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-emerald-700"
+                        className="inline-flex items-center gap-1 rounded-lg bg-[#171717] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#2A2A2A]"
                       >
                         <Wrench className="h-3.5 w-3.5" /> Move to Stock
                       </button>
@@ -270,7 +270,7 @@ export const TransactionHistoryPage: React.FC = () => {
                 className="mt-1 w-full rounded-xl border px-3 py-2 text-sm font-semibold"
               />
             </div>
-            <label className="flex items-center gap-2 rounded-xl bg-emerald-50 p-2.5 text-xs font-bold text-emerald-950">
+            <label className="flex items-center gap-2 rounded-xl bg-[#EFEFEF] p-2.5 text-xs font-bold text-[#171717]">
               <input type="checkbox" checked={readyCheck} onChange={(e) => setReadyCheck(e.target.checked)} />
               Mark Ready for Sale immediately
             </label>
@@ -295,7 +295,7 @@ export const TransactionHistoryPage: React.FC = () => {
                   setRepairDev(null);
                   showToast('Moved to In Stock!');
                 }}
-                className="rounded-xl bg-[#134E35] px-4 py-2 text-xs font-bold text-white"
+                className="rounded-xl bg-[#171717] px-4 py-2 text-xs font-bold text-white"
               >
                 Move to In Stock
               </button>
