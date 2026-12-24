@@ -196,6 +196,80 @@ interface MobiCartContextValue {
   recordPartialDuePayment: (entry: LedgerEntry, paidAmount: number, mode: string, paymentDate: number, nextDueDate: number) => Promise<void>;
   createRepairTicket: (ticket: Omit<RepairTicket, 'id' | 'ticketNumber' | 'createdAt' | 'updatedAt'>) => Promise<string>;
   updateRepairTicketStage: (ticket: RepairTicket, nextStage: RepairTicket['stage'], partsCost?: number, labor?: number) => Promise<void>;
+  createInventoryTicketFromDevice: (device: PhoneDevice, purchaseId?: string) => Promise<string>;
+  createCustomerServiceTicket: (input: {
+    branchId: string;
+    customerName: string;
+    customerPhone: string;
+    imei: string;
+    brand: string;
+    model: string;
+    ram: string;
+    storage: string;
+    color: string;
+    issueDescription: string;
+    physicalCondition: string;
+    devicePhotoUrls: string[];
+  }) => Promise<RepairTicket>;
+  saveRepairDiagnosis: (
+    ticket: RepairTicket,
+    diagnosis: {
+      actualFault: string;
+      repairDescription: string;
+      requiredSpareParts: string;
+      estimatedPartsCost: number;
+      estimatedLaborCost: number;
+      estimatedCompletionTime?: string;
+      technicianNotes: string;
+    },
+    submitForApproval: boolean
+  ) => Promise<void>;
+  reviewRepairCostApproval: (
+    ticket: RepairTicket,
+    decision: 'approved' | 'rejected',
+    rejectionReason?: string
+  ) => Promise<void>;
+  startRepairWork: (ticket: RepairTicket) => Promise<void>;
+  updateCustomerServiceRepair: (
+    ticket: RepairTicket,
+    patch: {
+      sparePartsUsed: string;
+      actualRepairExpenses: number;
+      repairDescription: string;
+      finalServiceCharge: number;
+      stage?: RepairTicket['stage'];
+    }
+  ) => Promise<void>;
+  completeInventoryRepair: (
+    ticket: RepairTicket,
+    completion: {
+      actualRepairExpenses: number;
+      sparePartsUsed: string;
+      finalRepairDescription: string;
+      updatedCondition: string;
+      updatedGrade: string;
+    }
+  ) => Promise<number>;
+  completeCustomerService: (
+    ticket: RepairTicket,
+    completion: {
+      finalRepairDescription: string;
+      componentsReplaced: string;
+      finalServiceCharge: number;
+      taxRatePercent: number;
+      repairWarranty: string;
+      completedAt: number;
+    }
+  ) => Promise<RepairTicket>;
+  recordServicePaymentAndDelivery: (
+    ticket: RepairTicket,
+    payment: {
+      paidAmount: number;
+      paymentMode: string;
+    },
+    markDelivered: boolean
+  ) => Promise<void>;
+  markCustomerServiceNotified: (ticket: RepairTicket) => Promise<void>;
   completeDeviceRepair: (device: PhoneDevice, addedRepairCost: number, markReadyForSale?: boolean, notes?: string) => Promise<void>;
   createReturnRequest: (params: { invoiceNumber: string; device: PhoneDevice; reason: string; refundAmount: number; refundMode: string }) => Promise<void>;
   approveRestockDisposition: (rst: RestockRequest, disposition: NonNullable<RestockRequest['disposition']>) => Promise<void>;
@@ -731,6 +805,44 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       });
     });
 
+    if (fullDevice.status === DeviceStatus.IN_REPAIR) {
+      const repNo = await generateSeqNumber('REPAIR', 'REP');
+      const repRef = doc(collection(db, Collections.REPAIR_TICKETS));
+      const nowMs = Date.now();
+      batch.set(repRef, stripUndefined<RepairTicket>({
+        id: repRef.id,
+        ticketNumber: repNo,
+        branchId,
+        repairType: 'inventory',
+        purchaseId: invNo,
+        deviceId: devRef.id,
+        imei: fullDevice.imei,
+        brand: fullDevice.brand,
+        model: fullDevice.model,
+        ram: fullDevice.ram,
+        storage: fullDevice.storage,
+        color: fullDevice.color,
+        grade: fullDevice.grade,
+        brandModel: `${fullDevice.brand} ${fullDevice.model}`.trim(),
+        customerName: fullDevice.customerName || fullDevice.dealerName || 'Seller',
+        customerPhone: fullDevice.customerPhone || '',
+        issueDescription: fullDevice.notes || 'Marked Under Repair during purchase',
+        warrantyType: 'Out-of-Warranty Paid',
+        stage: 'Received',
+        originalPurchaseCost: Number(fullDevice.buyPrice || 0),
+        revisedPurchaseCost: Number(fullDevice.buyPrice || 0),
+        expenseApplied: false,
+        costApprovalStatus: 'not_required',
+        sparePartsCost: 0,
+        laborCharge: 0,
+        totalCharge: 0,
+        technicianName: currentUser?.name || 'Tech Desk',
+        notes: fullDevice.notes || '',
+        createdAt: nowMs,
+        updatedAt: nowMs
+      }));
+    }
+
     await batch.commit();
     void logAudit({
       action: 'BUY_DEVICE',
@@ -778,7 +890,7 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       unique[0].branchId && unique[0].branchId !== 'ALL' ? unique[0].branchId : activeWriteBranch();
     let totalBuy = 0;
 
-    unique.forEach((item) => {
+    for (const item of unique) {
       const dRef = doc(collection(db, Collections.DEVICES));
       const bId = item.branchId && item.branchId !== 'ALL' ? item.branchId : primaryBranch;
       const cleanDevice = stripUndefined<PhoneDevice>({
@@ -790,7 +902,45 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       });
       totalBuy += cleanDevice.buyPrice || 0;
       batch.set(dRef, cleanDevice);
-    });
+
+      if (cleanDevice.status === DeviceStatus.IN_REPAIR) {
+        const repNo = await generateSeqNumber('REPAIR', 'REP');
+        const repRef = doc(collection(db, Collections.REPAIR_TICKETS));
+        const nowMs = Date.now();
+        batch.set(repRef, stripUndefined<RepairTicket>({
+          id: repRef.id,
+          ticketNumber: repNo,
+          branchId: bId,
+          repairType: 'inventory',
+          purchaseId: lotId,
+          deviceId: dRef.id,
+          imei: cleanDevice.imei,
+          brand: cleanDevice.brand,
+          model: cleanDevice.model,
+          ram: cleanDevice.ram,
+          storage: cleanDevice.storage,
+          color: cleanDevice.color,
+          grade: cleanDevice.grade,
+          brandModel: `${cleanDevice.brand} ${cleanDevice.model}`.trim(),
+          customerName: cleanDevice.customerName || cleanDevice.dealerName || 'Bulk Vendor',
+          customerPhone: cleanDevice.customerPhone || '',
+          issueDescription: cleanDevice.notes || 'Marked Under Repair during bulk import',
+          warrantyType: 'Out-of-Warranty Paid',
+          stage: 'Received',
+          originalPurchaseCost: Number(cleanDevice.buyPrice || 0),
+          revisedPurchaseCost: Number(cleanDevice.buyPrice || 0),
+          expenseApplied: false,
+          costApprovalStatus: 'not_required',
+          sparePartsCost: 0,
+          laborCharge: 0,
+          totalCharge: 0,
+          technicianName: currentUser?.name || 'Tech Desk',
+          notes: cleanDevice.notes || '',
+          createdAt: nowMs,
+          updatedAt: nowMs
+        }));
+      }
+    }
 
     const txnRef = doc(collection(db, Collections.TRANSACTIONS));
     batch.set(txnRef, {
@@ -1877,6 +2027,385 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     await batch.commit();
   };
 
+  const generateSeqPadded = async (key: string, prefix: string, digits = 5): Promise<string> => {
+    const seqRef = doc(db, Collections.SYSTEM_SEQUENCES, key);
+    try {
+      const nextNum = await runTransaction(db, async (tx) => {
+        const snap = await tx.get(seqRef);
+        const cur = snap.exists() ? Number((snap.data() as { count?: number }).count || 0) : 0;
+        const next = cur + 1;
+        tx.set(seqRef, { count: next, updatedAt: Date.now() }, { merge: true });
+        return next;
+      });
+      return `${prefix}-${String(nextNum).padStart(digits, '0')}`;
+    } catch {
+      return `${prefix}-${String(Date.now() % Math.pow(10, digits)).padStart(digits, '0')}`;
+    }
+  };
+
+  const formatCurrencyLocal = (n: number) => `₹${Math.round(n || 0).toLocaleString('en-IN')}`;
+
+  const createInventoryTicketFromDevice: MobiCartContextValue['createInventoryTicketFromDevice'] = async (
+    device,
+    purchaseId
+  ) => {
+    const existingActive = repairTickets.find(
+      (t) =>
+        (t.repairType === 'inventory' || Boolean(t.deviceId)) &&
+        t.deviceId === device.id &&
+        t.stage !== 'Ready' &&
+        t.stage !== 'Delivered'
+    );
+    if (existingActive) return existingActive.ticketNumber;
+
+    const ticketNumber = await generateSeqNumber('REPAIR', 'REP');
+    const refDoc = doc(collection(db, Collections.REPAIR_TICKETS));
+    const now = Date.now();
+    const buyCost = Number(device.buyPrice ?? device.BuyingPrice ?? 0) || 0;
+    const matchedPur = rawTransactions.find(
+      (tx) =>
+        (tx.type === TransactionType.CUSTOMER_BUY || tx.type === TransactionType.DEALER_BUY) &&
+        (tx.deviceId === device.id || (device.imei && tx.imei === device.imei))
+    );
+
+    const payload = stripUndefined<RepairTicket>({
+      id: refDoc.id,
+      ticketNumber,
+      branchId: device.branchId || activeWriteBranch(),
+      repairType: 'inventory',
+      purchaseId: purchaseId || matchedPur?.invoiceNumber || device.lotId || '',
+      deviceId: device.id,
+      imei: device.imei || device.IMEI1 || '',
+      brand: device.brand || device.Brand || '',
+      model: device.model || device.Model || '',
+      ram: device.ram || device.RAM || '',
+      storage: device.storage || device.Storage || '',
+      color: device.color || device.Color || '',
+      grade: device.grade || device.Grade || '',
+      brandModel: `${device.brand || device.Brand || ''} ${device.model || device.Model || ''}`.trim(),
+      customerName: device.customerName || device.dealerName || device.SellerName || 'Seller',
+      customerPhone: device.customerPhone || device.SellerPhone || '',
+      issueDescription: device.notes || device.Notes || 'Marked Under Repair',
+      warrantyType: 'Out-of-Warranty Paid',
+      stage: 'Received',
+      originalPurchaseCost: buyCost,
+      revisedPurchaseCost: buyCost + Number(device.repairCost || 0),
+      expenseApplied: false,
+      costApprovalStatus: 'not_required',
+      sparePartsCost: 0,
+      laborCharge: 0,
+      totalCharge: 0,
+      technicianName: currentUser?.name || 'Tech Desk',
+      notes: device.notes || device.Notes || '',
+      createdAt: now,
+      updatedAt: now
+    });
+    await setDoc(refDoc, payload);
+    return ticketNumber;
+  };
+
+  const createCustomerServiceTicket: MobiCartContextValue['createCustomerServiceTicket'] = async (input) => {
+    const ticketNumber = await generateSeqPadded('SRV_TICKET', 'SRV', 5);
+    const refDoc = doc(collection(db, Collections.REPAIR_TICKETS));
+    const now = Date.now();
+    const bId = input.branchId && input.branchId !== 'ALL' ? input.branchId : activeWriteBranch();
+    // NEVER write walk-in customer-owned devices to Collections.DEVICES!
+    const ticket = stripUndefined<RepairTicket>({
+      id: refDoc.id,
+      ticketNumber,
+      branchId: bId,
+      repairType: 'customer_service',
+      imei: input.imei.trim(),
+      brand: input.brand.trim(),
+      model: input.model.trim(),
+      ram: input.ram.trim(),
+      storage: input.storage.trim(),
+      color: input.color.trim(),
+      brandModel: `${input.brand.trim()} ${input.model.trim()}`.trim(),
+      customerName: input.customerName.trim(),
+      customerPhone: input.customerPhone.trim(),
+      issueDescription: input.issueDescription.trim(),
+      physicalCondition: input.physicalCondition.trim(),
+      devicePhotoUrls: Array.from(new Set((input.devicePhotoUrls || []).filter(Boolean))),
+      warrantyType: 'Out-of-Warranty Paid',
+      stage: 'Received',
+      costApprovalStatus: 'not_required',
+      sparePartsCost: 0,
+      laborCharge: 0,
+      totalCharge: 0,
+      paidAmount: 0,
+      balanceDue: 0,
+      paymentStatus: 'Due',
+      technicianName: currentUser?.name || 'Tech Desk',
+      notes: '',
+      createdAt: now,
+      updatedAt: now
+    });
+    await setDoc(refDoc, ticket);
+    void logAudit({
+      action: 'CREATE_SERVICE_TICKET',
+      module: 'Customer Service',
+      severity: 'info',
+      branchId: bId,
+      summary: `Created walk-in service ticket ${ticketNumber} for ${ticket.customerName} (${ticket.brandModel})`
+    }).catch(() => {});
+    return ticket;
+  };
+
+  const saveRepairDiagnosis: MobiCartContextValue['saveRepairDiagnosis'] = async (
+    ticket,
+    diagnosis,
+    submitForApproval
+  ) => {
+    const estParts = Math.max(0, Number(diagnosis.estimatedPartsCost) || 0);
+    const estLabor = Math.max(0, Number(diagnosis.estimatedLaborCost) || 0);
+    const estTotal = estParts + estLabor;
+    const isInventory = (ticket.repairType || (ticket.deviceId ? 'inventory' : 'customer_service')) === 'inventory';
+    const needsApproval = isInventory && submitForApproval;
+    const origCost = Number(ticket.originalPurchaseCost ?? 0) || 0;
+
+    await updateDoc(doc(db, Collections.REPAIR_TICKETS, ticket.id), stripUndefined({
+      actualFault: diagnosis.actualFault.trim(),
+      repairDescription: diagnosis.repairDescription.trim(),
+      requiredSpareParts: diagnosis.requiredSpareParts.trim(),
+      estimatedPartsCost: estParts,
+      estimatedLaborCost: estLabor,
+      estimatedExtraCost: estTotal,
+      estimatedCompletionTime: (diagnosis.estimatedCompletionTime || '').trim(),
+      technicianNotes: diagnosis.technicianNotes.trim(),
+      diagnosedAt: Date.now(),
+      diagnosedBy: currentUser?.name || currentUser?.email || 'Technician',
+      sparePartsCost: estParts,
+      laborCharge: estLabor,
+      totalCharge: estTotal,
+      // Customer Service NEVER requires approval!
+      costApprovalStatus: needsApproval ? 'pending' : isInventory ? 'approved' : 'not_required',
+      stage: needsApproval ? 'Awaiting Cost Approval' : 'Diagnosed',
+      revisedPurchaseCost: isInventory ? origCost + estTotal : undefined,
+      updatedAt: Date.now()
+    }));
+  };
+
+  const reviewRepairCostApproval: MobiCartContextValue['reviewRepairCostApproval'] = async (
+    ticket,
+    decision,
+    rejectionReason
+  ) => {
+    if (!isAdmin) {
+      throw new Error('Only Admin users can approve or reject extra repair costs.');
+    }
+    const now = Date.now();
+    await updateDoc(doc(db, Collections.REPAIR_TICKETS, ticket.id), stripUndefined({
+      costApprovalStatus: decision,
+      costApprovedBy: currentUser?.name || currentUser?.email || 'Admin',
+      costApprovedAt: now,
+      costRejectionReason: decision === 'rejected' ? (rejectionReason || '').trim() : '',
+      stage: decision === 'approved' ? 'Diagnosed' : 'Rejected',
+      updatedAt: now
+    }));
+    void logAudit({
+      action: decision === 'approved' ? 'REPAIR_COST_APPROVED' : 'REPAIR_COST_REJECTED',
+      module: 'Inventory Repair',
+      severity: decision === 'approved' ? 'info' : 'warning',
+      branchId: ticket.branchId,
+      summary: `${decision} extra repair cost ${formatCurrencyLocal(ticket.estimatedExtraCost || 0)} for ${ticket.ticketNumber}`
+    }).catch(() => {});
+  };
+
+  const startRepairWork: MobiCartContextValue['startRepairWork'] = async (ticket) => {
+    const isInventory = (ticket.repairType || (ticket.deviceId ? 'inventory' : 'customer_service')) === 'inventory';
+    if (isInventory && ticket.costApprovalStatus === 'pending') {
+      throw new Error('Waiting for Admin approval before starting repair.');
+    }
+    await updateDoc(doc(db, Collections.REPAIR_TICKETS, ticket.id), {
+      stage: 'Repairing',
+      technicianName: currentUser?.name || ticket.technicianName || 'Tech Desk',
+      updatedAt: Date.now()
+    });
+  };
+
+  const updateCustomerServiceRepair: MobiCartContextValue['updateCustomerServiceRepair'] = async (
+    ticket,
+    patch
+  ) => {
+    const charge = Math.max(0, Number(patch.finalServiceCharge) || 0);
+    const expense = Math.max(0, Number(patch.actualRepairExpenses) || 0);
+    await updateDoc(doc(db, Collections.REPAIR_TICKETS, ticket.id), stripUndefined({
+      sparePartsUsed: patch.sparePartsUsed.trim(),
+      actualRepairExpenses: expense,
+      repairDescription: patch.repairDescription.trim(),
+      finalServiceCharge: charge,
+      totalCharge: charge,
+      stage: patch.stage || ticket.stage,
+      updatedAt: Date.now()
+    }));
+  };
+
+  const completeInventoryRepair: MobiCartContextValue['completeInventoryRepair'] = async (
+    ticket,
+    completion
+  ) => {
+    const actualExpense = Math.max(0, Number(completion.actualRepairExpenses) || 0);
+    const dev =
+      (ticket.deviceId ? rawDevices.find((d) => d.id === ticket.deviceId) : undefined) ||
+      rawDevices.find((d) => ticket.imei && d.imei === ticket.imei && d.status !== DeviceStatus.SOLD);
+
+    const origBuyCost = Number(
+      ticket.originalPurchaseCost ?? dev?.buyPrice ?? dev?.BuyingPrice ?? 0
+    ) || 0;
+    const now = Date.now();
+    const batch = writeBatch(db);
+
+    // IDEMPOTENCY: Never double-add the same ticket's repair expense!
+    const shouldAddExpense = !ticket.expenseApplied && actualExpense > 0;
+    const revisedCost = origBuyCost + (ticket.expenseApplied ? Number(ticket.appliedRepairExpense || 0) : actualExpense);
+
+    batch.update(doc(db, Collections.REPAIR_TICKETS, ticket.id), stripUndefined({
+      stage: 'Ready',
+      actualRepairExpenses: actualExpense,
+      sparePartsUsed: completion.sparePartsUsed.trim(),
+      finalRepairDescription: completion.finalRepairDescription.trim(),
+      updatedCondition: completion.updatedCondition.trim(),
+      updatedGrade: completion.updatedGrade.trim(),
+      originalPurchaseCost: origBuyCost,
+      revisedPurchaseCost: revisedCost,
+      expenseApplied: true,
+      appliedRepairExpense: ticket.expenseApplied ? Number(ticket.appliedRepairExpense || 0) : actualExpense,
+      sparePartsCost: actualExpense,
+      totalCharge: actualExpense,
+      completedAt: now,
+      updatedAt: now
+    }));
+
+    if (dev) {
+      // NEVER overwrite device.buyPrice or device.BuyingPrice!
+      const nextRepairCost = shouldAddExpense
+        ? Number(dev.repairCost || 0) + actualExpense
+        : Number(dev.repairCost || 0);
+      const nextGrade = completion.updatedGrade.trim() || dev.grade;
+      batch.update(doc(db, Collections.DEVICES, dev.id), {
+        repairCost: nextRepairCost,
+        grade: nextGrade,
+        Grade: nextGrade,
+        status: DeviceStatus.IN_STOCK,
+        Status: 'Ready to sell',
+        readyToSell: true,
+        diagnosticPassed: true
+      });
+
+      if (shouldAddExpense) {
+        const tRef = doc(collection(db, Collections.TRANSACTIONS));
+        batch.set(tRef, {
+          id: tRef.id,
+          branchId: dev.branchId,
+          type: TransactionType.REPAIR,
+          invoiceNumber: ticket.ticketNumber || `REP-${now.toString().slice(-4)}`,
+          deviceId: dev.id,
+          imei: dev.imei,
+          itemTitle: `${dev.brand} ${dev.model} (Inventory Repair)`,
+          partyId: dev.id,
+          partyName: currentUser?.name || ticket.technicianName || 'Repair Desk',
+          partyPhone: '',
+          amount: actualExpense,
+          discount: 0,
+          costBasis: actualExpense,
+          profit: 0,
+          paidAmount: actualExpense,
+          cashAmount: actualExpense,
+          upiAmount: 0,
+          dueAmount: 0,
+          dueDate: 0,
+          warrantyDays: 0,
+          gstNumber: '',
+          paymentMode: PaymentMode.CASH,
+          paymentStatus: PaymentStatus.PAID,
+          itemCount: 1,
+          timestamp: now,
+          notes: `${ticket.ticketNumber}: ${completion.finalRepairDescription.trim() || 'Repair completed'}`
+        });
+      }
+    }
+
+    await batch.commit();
+    void logAudit({
+      action: 'INVENTORY_REPAIR_COMPLETED',
+      module: 'Inventory Repair',
+      severity: 'info',
+      branchId: ticket.branchId,
+      summary: `Completed ${ticket.ticketNumber} (Orig ${formatCurrencyLocal(origBuyCost)} + Repair ${formatCurrencyLocal(actualExpense)} = Revised ${formatCurrencyLocal(revisedCost)}) → Ready to Sell`
+    }).catch(() => {});
+    return revisedCost;
+  };
+
+  const completeCustomerService: MobiCartContextValue['completeCustomerService'] = async (
+    ticket,
+    completion
+  ) => {
+    const subtotal = Math.max(0, Number(completion.finalServiceCharge) || 0);
+    const taxRate = Math.max(0, Number(completion.taxRatePercent) || 0);
+    const taxAmount = Math.round(((subtotal * taxRate) / 100) * 100) / 100;
+    const total = Math.round((subtotal + taxAmount) * 100) / 100;
+    const alreadyPaid = Math.max(0, Number(ticket.paidAmount || 0));
+    const balance = Math.max(0, Math.round((total - alreadyPaid) * 100) / 100);
+    const paymentStatus: 'Paid' | 'Partial' | 'Due' =
+      balance <= 0.01 && total > 0 ? 'Paid' : alreadyPaid > 0.01 ? 'Partial' : 'Due';
+
+    const invNo =
+      ticket.serviceInvoiceNumber || (await generateSeqPadded('SRV_INV', 'SINV', 5));
+    const now = Date.now();
+    const patch = stripUndefined<Partial<RepairTicket>>({
+      stage: 'Ready',
+      serviceInvoiceNumber: invNo,
+      finalRepairDescription: completion.finalRepairDescription.trim(),
+      componentsReplaced: completion.componentsReplaced.trim(),
+      finalServiceCharge: subtotal,
+      taxRatePercent: taxRate,
+      taxAmount,
+      totalCharge: total,
+      paidAmount: alreadyPaid,
+      balanceDue: balance,
+      paymentStatus,
+      repairWarranty: completion.repairWarranty.trim() || 'No Warranty',
+      completedAt: completion.completedAt || now,
+      updatedAt: now
+    });
+    // NEVER add customer-owned device to Collections.DEVICES!
+    await updateDoc(doc(db, Collections.REPAIR_TICKETS, ticket.id), patch);
+    return { ...ticket, ...patch } as RepairTicket;
+  };
+
+  const recordServicePaymentAndDelivery: MobiCartContextValue['recordServicePaymentAndDelivery'] = async (
+    ticket,
+    payment,
+    markDelivered
+  ) => {
+    const subtotal = Math.max(0, Number(ticket.finalServiceCharge ?? ticket.totalCharge ?? 0));
+    const taxRate = Math.max(0, Number(ticket.taxRatePercent ?? 0));
+    const total = Math.round((subtotal + (subtotal * taxRate) / 100) * 100) / 100;
+    const paid = Math.max(0, Number(payment.paidAmount) || 0);
+    const balance = Math.max(0, Math.round((total - paid) * 100) / 100);
+    const paymentStatus: 'Paid' | 'Partial' | 'Due' =
+      balance <= 0.01 ? 'Paid' : paid > 0.01 ? 'Partial' : 'Due';
+    const now = Date.now();
+
+    await updateDoc(doc(db, Collections.REPAIR_TICKETS, ticket.id), stripUndefined({
+      paidAmount: paid,
+      balanceDue: balance,
+      paymentMode: payment.paymentMode,
+      paymentStatus,
+      stage: markDelivered ? 'Delivered' : ticket.stage,
+      deliveredAt: markDelivered ? now : ticket.deliveredAt,
+      updatedAt: now
+    }));
+  };
+
+  const markCustomerServiceNotified: MobiCartContextValue['markCustomerServiceNotified'] = async (ticket) => {
+    await updateDoc(doc(db, Collections.REPAIR_TICKETS, ticket.id), {
+      customerNotifiedAt: Date.now(),
+      updatedAt: Date.now()
+    });
+  };
+
   const completeDeviceRepair = async (device: PhoneDevice, addedRepairCost: number, markReadyForSale = true, notes = '') => {
     if (!Number.isFinite(addedRepairCost) || addedRepairCost < 0) {
       throw new Error('Repair cost must be a valid non-negative number.');
@@ -2357,6 +2886,16 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         recordPartialDuePayment,
         createRepairTicket,
         updateRepairTicketStage,
+        createInventoryTicketFromDevice,
+        createCustomerServiceTicket,
+        saveRepairDiagnosis,
+        reviewRepairCostApproval,
+        startRepairWork,
+        updateCustomerServiceRepair,
+        completeInventoryRepair,
+        completeCustomerService,
+        recordServicePaymentAndDelivery,
+        markCustomerServiceNotified,
         completeDeviceRepair,
         createReturnRequest,
         approveRestockDisposition,

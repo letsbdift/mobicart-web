@@ -433,20 +433,78 @@ export interface OverrideRequest {
 
 export interface RepairTicket {
   id: string;
-  ticketNumber: string; // REP-YYYYMMDD-XXX
+  ticketNumber: string; // REP-YYYYMMDD-XXX or SRV-00001
   branchId: string;
+  repairType?: 'inventory' | 'customer_service';
+  purchaseId?: string;
   deviceId?: string;
   imei: string;
+  brand?: string;
+  model?: string;
+  ram?: string;
+  storage?: string;
+  color?: string;
+  grade?: string;
+  physicalCondition?: string;
+  devicePhotoUrls?: string[];
   brandModel: string;
   customerName: string;
   customerPhone: string;
   passcode?: string;
   issueDescription: string;
   warrantyType: 'Brand Authorized' | 'Out-of-Warranty Paid' | 'Store Warranty';
-  stage: 'Received' | 'Diagnosed' | 'Repairing' | 'Ready' | 'Delivered';
+  stage:
+    | 'Received'
+    | 'Diagnosed'
+    | 'Awaiting Cost Approval'
+    | 'Repairing'
+    | 'Ready'
+    | 'Delivered'
+    | 'Rejected';
+  // Inventory cost preservation (originalPurchaseCost is never overwritten)
+  originalPurchaseCost?: number;
+  revisedPurchaseCost?: number;
+  expenseApplied?: boolean;
+  appliedRepairExpense?: number;
+  // Diagnosis
+  actualFault?: string;
+  repairDescription?: string;
+  requiredSpareParts?: string;
+  estimatedPartsCost?: number;
+  estimatedLaborCost?: number;
+  estimatedExtraCost?: number;
+  estimatedCompletionTime?: string;
+  technicianNotes?: string;
+  diagnosedAt?: number;
+  diagnosedBy?: string;
+  // Extra cost approval (Inventory Repair only)
+  costApprovalStatus?: 'not_required' | 'pending' | 'approved' | 'rejected';
+  costApprovedBy?: string;
+  costApprovedAt?: number;
+  costRejectionReason?: string;
+  // Repair & completion
+  sparePartsUsed?: string;
   sparePartsCost: number;
   laborCharge: number;
   totalCharge: number;
+  actualRepairExpenses?: number;
+  finalRepairDescription?: string;
+  updatedCondition?: string;
+  updatedGrade?: string;
+  componentsReplaced?: string;
+  finalServiceCharge?: number;
+  repairWarranty?: string;
+  completedAt?: number;
+  // Customer Service Invoice & Payment
+  serviceInvoiceNumber?: string;
+  taxRatePercent?: number;
+  taxAmount?: number;
+  paidAmount?: number;
+  balanceDue?: number;
+  paymentMode?: string;
+  paymentStatus?: 'Paid' | 'Partial' | 'Due';
+  customerNotifiedAt?: number;
+  deliveredAt?: number;
   technicianName: string;
   notes: string;
   createdAt: number;

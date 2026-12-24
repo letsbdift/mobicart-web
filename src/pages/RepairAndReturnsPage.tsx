@@ -1,10 +1,9 @@
 import React, { useState } from 'react';
-import { FileText, RotateCcw, Wrench } from 'lucide-react';
+import { RotateCcw, Wrench } from 'lucide-react';
 import { useMobiCart } from '../context/MobiCartContext';
-import { DeviceStatus, PaymentMode, RepairTicket, RestockRequest } from '../types/models';
-import { exportRepairServicePdf } from '../services/exporters';
-import { DeviceDataTable } from '../components/DeviceDataTable';
+import { DeviceStatus, PaymentMode, RestockRequest } from '../types/models';
 import { formatCurrency } from '../services/gstAndMath';
+import { RepairDeskModule } from '../components/RepairDeskModule';
 
 export const RepairAndReturnsPage: React.FC<{ initialTab?: 'repair' | 'returns' | 'lots' }> = ({ initialTab = 'repair' }) => {
   const {
@@ -13,10 +12,7 @@ export const RepairAndReturnsPage: React.FC<{ initialTab?: 'repair' | 'returns' 
     returnRequests,
     restockRequests,
     liquidationLots,
-    shopConfig,
     isAdmin,
-    createRepairTicket,
-    updateRepairTicketStage,
     createReturnRequest,
     approveRestockDisposition,
     createLiquidationLot,
@@ -24,20 +20,6 @@ export const RepairAndReturnsPage: React.FC<{ initialTab?: 'repair' | 'returns' 
   } = useMobiCart();
 
   const [tab, setTab] = useState(initialTab);
-  // Repair form
-  const [rImei, setRImei] = useState('');
-  const [rModel, setRModel] = useState('');
-  const [rCust, setRCust] = useState('');
-  const [rPhone, setRPhone] = useState('');
-  const [rIssue, setRIssue] = useState('');
-  const [rWarranty, setRWarranty] = useState<RepairTicket['warrantyType']>('Out-of-Warranty Paid');
-  const [partsCost, setPartsCost] = useState('0');
-  const [laborCharge, setLaborCharge] = useState('500');
-
-  // Repair completion modal (when moving to Ready / Delivered)
-  const [stagePrompt, setStagePrompt] = useState<{ ticket: RepairTicket; nextStage: RepairTicket['stage'] } | null>(null);
-  const [stagePartsCost, setStagePartsCost] = useState('0');
-  const [stageLaborCost, setStageLaborCost] = useState('0');
 
   // Return form
   const [retInv, setRetInv] = useState('');
@@ -52,122 +34,57 @@ export const RepairAndReturnsPage: React.FC<{ initialTab?: 'repair' | 'returns' 
   const [lotUnits, setLotUnits] = useState('');
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5">
-      <div className="flex flex-wrap gap-2">
-        <button onClick={() => setTab('repair')} className={`flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold ${tab === 'repair' ? 'bg-[#134E35] text-white' : 'bg-white shadow-sm'}`}>
-          <Wrench className="h-4 w-4" /> Repair Service Desk ({repairTickets.length})
+    <div className="mx-auto max-w-7xl space-y-5">
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Service &amp; Returns</h1>
+        <p className="mt-0.5 text-xs text-slate-500">Inventory repair, walk-in customer service, returns &amp; liquidation lots.</p>
+      </div>
+
+      {/* Main 3 Tabs preserved intact */}
+      <div className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-slate-200/80 bg-slate-100/80 p-1">
+        <button
+          type="button"
+          onClick={() => setTab('repair')}
+          className={`inline-flex min-h-0 items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-semibold transition ${
+            tab === 'repair' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <Wrench className="h-3.5 w-3.5" /> Repair Desk
+          <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600 tabular-nums">
+            {repairTickets.length}
+          </span>
         </button>
         {isAdmin && (
           <>
-            <button onClick={() => setTab('returns')} className={`flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold ${tab === 'returns' ? 'bg-[#134E35] text-white' : 'bg-white shadow-sm'}`}>
-              <RotateCcw className="h-4 w-4" /> Returns &amp; Restock Approvals ({restockRequests.filter((r) => r.status === 'pending').length})
+            <button
+              type="button"
+              onClick={() => setTab('returns')}
+              className={`inline-flex min-h-0 items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-semibold transition ${
+                tab === 'returns' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <RotateCcw className="h-3.5 w-3.5" /> Returns &amp; Restock
+              <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600 tabular-nums">
+                {restockRequests.filter((r) => r.status === 'pending').length}
+              </span>
             </button>
-            <button onClick={() => setTab('lots')} className={`rounded-xl px-4 py-2 text-xs font-bold ${tab === 'lots' ? 'bg-[#134E35] text-white' : 'bg-white shadow-sm'}`}>
-              Liquidation Lots ({liquidationLots.length})
+            <button
+              type="button"
+              onClick={() => setTab('lots')}
+              className={`inline-flex min-h-0 items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-semibold transition ${
+                tab === 'lots' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              Liquidation Lots
+              <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600 tabular-nums">
+                {liquidationLots.length}
+              </span>
             </button>
           </>
         )}
       </div>
 
-      {tab === 'repair' && (
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
-          <div className="space-y-3 rounded-2xl bg-white p-5 shadow-sm">
-            <h2 className="text-sm font-extrabold">New Repair Ticket (REP-)</h2>
-            <input value={rImei} onChange={(e) => setRImei(e.target.value)} placeholder="Device IMEI *" className="w-full rounded-xl border px-3 py-2 text-xs" />
-            <input value={rModel} onChange={(e) => setRModel(e.target.value)} placeholder="Brand & Model *" className="w-full rounded-xl border px-3 py-2 text-xs" />
-            <input value={rCust} onChange={(e) => setRCust(e.target.value)} placeholder="Customer Name *" className="w-full rounded-xl border px-3 py-2 text-xs" />
-            <input value={rPhone} onChange={(e) => setRPhone(e.target.value)} placeholder="Phone" className="w-full rounded-xl border px-3 py-2 text-xs" />
-            <select value={rWarranty} onChange={(e) => setRWarranty(e.target.value as RepairTicket['warrantyType'])} className="w-full rounded-xl border px-3 py-2 text-xs">
-              <option>Out-of-Warranty Paid</option><option>Store Warranty</option><option>Brand Authorized</option>
-            </select>
-            <div className="grid grid-cols-2 gap-2">
-              <input value={partsCost} onChange={(e) => setPartsCost(e.target.value)} type="number" placeholder="Parts Cost ₹" className="rounded-xl border px-3 py-2 text-xs" />
-              <input value={laborCharge} onChange={(e) => setLaborCharge(e.target.value)} type="number" placeholder="Labor ₹" className="rounded-xl border px-3 py-2 text-xs" />
-            </div>
-            <textarea value={rIssue} onChange={(e) => setRIssue(e.target.value)} placeholder="Issue description..." className="w-full rounded-xl border px-3 py-2 text-xs" />
-            <button
-              onClick={async () => {
-                if (!rImei || !rModel || !rCust) return;
-                const matchedDev = devices.find((d) => d.imei === rImei);
-                const sp = Number(partsCost) || 0;
-                const lb = Number(laborCharge) || 0;
-                const num = await createRepairTicket({
-                  branchId: matchedDev?.branchId || 'branch-kora',
-                  deviceId: matchedDev?.id,
-                  imei: rImei,
-                  brandModel: rModel,
-                  customerName: rCust,
-                  customerPhone: rPhone,
-                  issueDescription: rIssue,
-                  warrantyType: rWarranty,
-                  stage: 'Received',
-                  sparePartsCost: sp,
-                  laborCharge: lb,
-                  totalCharge: sp + lb,
-                  technicianName: 'Tech Desk',
-                  notes: ''
-                });
-                setRImei('');
-                setRModel('');
-                setRCust('');
-                showToast(`Created ${num}`);
-              }}
-              className="w-full rounded-xl bg-[#134E35] py-2.5 text-xs font-bold text-white"
-            >
-              Create Repair Intake
-            </button>
-          </div>
-
-          <div className="lg:col-span-2">
-            <DeviceDataTable
-              items={repairTickets}
-              rowKey={(t) => t.id}
-              defaultSortId="ticket"
-              emptyMessage="No repair tickets yet."
-              columns={[
-                { id: 'ticket', label: 'Ticket #', sortValue: (t) => t.ticketNumber, render: (t) => <span className="font-extrabold text-[#134E35]">{t.ticketNumber}</span> },
-                { id: 'device', label: 'Device Name', sortValue: (t) => t.brandModel, render: (t) => <span className="font-bold">{t.brandModel}</span> },
-                { id: 'imei', label: 'IMEI', sortValue: (t) => t.imei, render: (t) => t.imei || '-' },
-                { id: 'customer', label: 'Customer', sortValue: (t) => t.customerName, render: (t) => `${t.customerName} (${t.customerPhone})` },
-                { id: 'issue', label: 'Issue', render: (t) => t.issueDescription },
-                { id: 'cost', label: 'Cost', align: 'right', sortValue: (t) => t.totalCharge, render: (t) => formatCurrency(t.totalCharge) },
-                {
-                  id: 'stage',
-                  label: 'Stage',
-                  render: (t) => (
-                    <select
-                      value={t.stage}
-                      onChange={(e) => {
-                        const nextStage = e.target.value as RepairTicket['stage'];
-                        if ((nextStage === 'Ready' || nextStage === 'Delivered') && t.stage !== 'Ready' && t.stage !== 'Delivered') {
-                          setStagePrompt({ ticket: t, nextStage });
-                          setStagePartsCost(String(t.sparePartsCost || 0));
-                          setStageLaborCost(String(t.laborCharge || 0));
-                        } else {
-                          updateRepairTicketStage(t, nextStage);
-                        }
-                      }}
-                      className="rounded-lg border px-2 py-1 text-xs font-bold"
-                    >
-                      {['Received', 'Diagnosed', 'Repairing', 'Ready', 'Delivered'].map((s) => <option key={s}>{s}</option>)}
-                    </select>
-                  )
-                },
-                {
-                  id: 'actions',
-                  label: 'Actions',
-                  align: 'right',
-                  render: (t) => (
-                    <button onClick={() => exportRepairServicePdf(t, shopConfig)} className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs font-bold text-[#134E35]">
-                      <FileText className="h-3.5 w-3.5" /> PDF
-                    </button>
-                  )
-                }
-              ]}
-            />
-          </div>
-        </div>
-      )}
+      {tab === 'repair' && <RepairDeskModule />}
 
       {tab === 'returns' && isAdmin && (
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
@@ -193,7 +110,7 @@ export const RepairAndReturnsPage: React.FC<{ initialTab?: 'repair' | 'returns' 
               Process Return &amp; Queue Restock
             </button>
 
-            <div className="border-t pt-3 space-y-2">
+            <div className="space-y-2 border-t pt-3">
               <p className="text-xs font-bold">Recent Returns ({returnRequests.length})</p>
               {returnRequests.map((r) => (
                 <div key={r.id} className="rounded-xl bg-slate-50 p-2.5 text-xs">
@@ -259,69 +176,11 @@ export const RepairAndReturnsPage: React.FC<{ initialTab?: 'repair' | 'returns' 
           </div>
           <div className="space-y-3 lg:col-span-2">
             {liquidationLots.map((l) => (
-              <div key={l.id} className="rounded-2xl bg-white p-4 shadow-sm text-xs">
+              <div key={l.id} className="rounded-2xl bg-white p-4 text-xs shadow-sm">
                 <p className="font-extrabold text-[#134E35]">{l.lotCode} • {l.vendorName}</p>
                 <p className="mt-1">Total Cost: {formatCurrency(l.totalCost)} | Units: {l.unitCount} | Weighted Unit Cost: {l.unitCount > 0 ? formatCurrency(l.totalCost / l.unitCount) : '-'}</p>
               </div>
             ))}
-          </div>
-        </div>
-      )}
-      {stagePrompt && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-          <div className="w-full max-w-md space-y-3 rounded-2xl bg-white p-5 shadow-2xl">
-            <h3 className="text-base font-extrabold text-slate-900">
-              Complete Repair → In Stock ({stagePrompt.ticket.ticketNumber})
-            </h3>
-            <p className="text-xs font-semibold text-slate-600">
-              {stagePrompt.ticket.brandModel} (IMEI {stagePrompt.ticket.imei})
-            </p>
-            <div className="grid grid-cols-2 gap-2">
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-700">Parts Cost (₹)</label>
-                <input
-                  type="number"
-                  min="0"
-                  value={stagePartsCost}
-                  onChange={(e) => setStagePartsCost(e.target.value)}
-                  className="w-full rounded-xl border px-3 py-2 text-sm font-semibold"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-700">Labor Cost (₹)</label>
-                <input
-                  type="number"
-                  min="0"
-                  value={stageLaborCost}
-                  onChange={(e) => setStageLaborCost(e.target.value)}
-                  className="w-full rounded-xl border px-3 py-2 text-sm font-semibold"
-                />
-              </div>
-            </div>
-            <p className="text-xs font-bold text-[#134E35]">
-              Total Repair Cost: {formatCurrency((Number(stagePartsCost) || 0) + (Number(stageLaborCost) || 0))}
-            </p>
-            <div className="flex justify-end gap-2 pt-1">
-              <button onClick={() => setStagePrompt(null)} className="rounded-xl border px-4 py-2 text-xs font-bold">
-                Cancel
-              </button>
-              <button
-                onClick={async () => {
-                  const sp = Number(stagePartsCost);
-                  const lb = Number(stageLaborCost);
-                  if (Number.isNaN(sp) || sp < 0 || Number.isNaN(lb) || lb < 0) {
-                    showToast('Parts and labor costs must be 0 or greater.');
-                    return;
-                  }
-                  await updateRepairTicketStage(stagePrompt.ticket, stagePrompt.nextStage, sp, lb);
-                  setStagePrompt(null);
-                  showToast('Repair completed & device moved to In Stock + Ready to Sell!');
-                }}
-                className="rounded-xl bg-[#134E35] px-4 py-2.5 text-xs font-bold text-white"
-              >
-                Confirm &amp; Move to In Stock
-              </button>
-            </div>
           </div>
         </div>
       )}
