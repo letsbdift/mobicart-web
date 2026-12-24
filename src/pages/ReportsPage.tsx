@@ -61,7 +61,7 @@ export const ReportsPage: React.FC = () => {
   const cardColl = filteredSales.reduce((a, t) => a + (t.cardAmount || (t.paymentMode === PaymentMode.CARD ? t.paidAmount : 0)), 0);
 
   return (
-    <div className="page-section space-y-6">
+    <div className="page-section--dashboard space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="flex items-center gap-2 text-xl font-extrabold text-slate-900">

@@ -566,7 +566,7 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
   };
 
   return (
-    <div className="page-section space-y-5">
+    <div className="page-section--checkout space-y-5">
       {scannerOpen && (
         <BarcodeScannerModal
           title="Scan IMEI for Cart"

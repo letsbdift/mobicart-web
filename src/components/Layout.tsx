@@ -261,10 +261,10 @@ export const Layout: React.FC<{
 
   return (
     <div className="flex min-h-dvh w-full bg-[#F7F7F7] text-[#171717]">
-      {/* Desktop Sidebar (232px expanded / 72px collapsed) */}
+      {/* Desktop Sidebar (240px expanded / 72px collapsed) */}
       <aside
         className={`no-print hidden shrink-0 transition-[width] duration-200 lg:block ${
-          sidebarCollapsed ? 'w-[72px]' : 'w-[232px]'
+          sidebarCollapsed ? 'w-[72px]' : 'w-[240px]'
         }`}
       >
         <div className="sticky top-0 h-dvh overflow-y-auto overflow-x-hidden">
@@ -283,8 +283,8 @@ export const Layout: React.FC<{
       )}
 
       <div className="main-workspace flex flex-col">
-        {/* Topbar (60px height) */}
-        <header className="no-print sticky top-0 z-30 flex h-[60px] shrink-0 items-center justify-between gap-3 border-b border-[#E6E6E6] bg-[#F7F7F7]/90 px-4 sm:px-6 lg:px-7 backdrop-blur">
+        {/* Topbar (58px height) */}
+        <header className="no-print sticky top-0 z-30 flex h-[58px] shrink-0 items-center justify-between gap-3 border-b border-[#E6E6E6] bg-[#F7F7F7]/90 px-4 sm:px-6 lg:px-7 backdrop-blur">
           <div className="flex items-center gap-2.5">
             <button onClick={() => setMobileOpen(true)} className="min-h-0 rounded-full p-2 hover:bg-[#E5E5E5] lg:hidden">
               <Menu className="h-5 w-5 text-[#171717]" />

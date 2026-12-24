@@ -905,7 +905,9 @@ export const BuyPhonePage: React.FC = () => {
         <button
           type="button"
           onClick={() => setActivePhotoSlot(slot.key)}
-          className="flex flex-1 flex-col items-center justify-center gap-1.5 py-2 text-center"
+          className={`flex flex-1 flex-col items-center justify-center gap-1.5 text-center ${
+            photos.length === 0 ? 'photo-upload-card' : 'py-2'
+          }`}
         >
           <div className="flex h-10 w-10 items-center justify-center rounded-full bg-white text-[#171717] shadow-sm">
             <Camera className="h-5 w-5" />
@@ -919,12 +921,12 @@ export const BuyPhonePage: React.FC = () => {
         {photos.length > 0 && (
           <div className="mt-2 grid grid-cols-3 gap-1.5 border-t border-[#E2E2E2] pt-2">
             {photos.map((url, idx) => (
-              <div key={`${slot.key}-${idx}`} className="group relative aspect-square overflow-hidden rounded-lg border bg-white">
+              <div key={`${slot.key}-${idx}`} className="group relative aspect-[3/4] overflow-hidden rounded-lg border border-[#E2E2E2] bg-white">
                 <img
                   src={url}
                   alt={`${slot.label} ${idx + 1}`}
                   onClick={() => setLightbox({ urls: photos, index: idx, title: slot.label })}
-                  className="h-full w-full cursor-pointer object-cover"
+                  className="h-full w-full cursor-pointer object-contain"
                 />
                 <button
                   type="button"
@@ -945,7 +947,7 @@ export const BuyPhonePage: React.FC = () => {
   const activeSlotMeta = activePhotoSlot ? ALL_PHOTO_SLOTS.find((s) => s.key === activePhotoSlot) : null;
 
   return (
-    <div className="page-section space-y-5">
+    <div className="page-section--form space-y-5">
       {scannerTarget && (
         <BarcodeScannerModal
           title={scannerTarget === 'imei2' ? 'Scan IMEI 2 Barcode' : 'Scan IMEI 1 Barcode'}

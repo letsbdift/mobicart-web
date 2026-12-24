@@ -115,7 +115,7 @@ export function DeviceDataTable<T>({
   return (
     <div className="mc-table-shell">
       <div className="mc-table-scroll">
-        <table className={`mc-table w-full ${tableMinWidthClass} ${compact ? 'mc-table--compact' : ''}`}>
+        <table className={`mc-table w-full min-w-full ${tableMinWidthClass} ${compact ? 'mc-table--compact' : ''}`}>
           {columns.some((c) => c.colWidth) && (
             <colgroup>
               {columns.map((col) => (

@@ -162,7 +162,7 @@ export const AdminGovernancePage: React.FC<{ section: 'points' | 'audit' | 'gove
   const allRoles = roles.length ? roles : DEFAULT_ROLES;
 
   return (
-    <div className="page-section space-y-6">
+    <div className="page-section--settings space-y-6">
       <h1 className="flex items-center gap-2 text-xl font-extrabold text-slate-900">
         <Shield className="h-5 w-5 text-[#171717]" /> User Management, RBAC &amp; Store Governance
       </h1>

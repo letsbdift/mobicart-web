@@ -11,13 +11,13 @@
   --space-6: 24px;
   --space-8: 32px;
 
-  --sidebar-expanded: 232px;
+  --sidebar-expanded: 240px;
   --sidebar-collapsed: 72px;
-  --topbar-height: 60px;
+  --topbar-height: 58px;
 
   --radius-sm: 8px;
   --radius-md: 12px;
-  --radius-lg: 16px;
+  --radius-lg: 18px;
   --radius-xl: 20px;
 
   --control-height: 44px;
@@ -29,7 +29,7 @@
 
   --app-background: #f5f5f5;
   --surface-primary: #ffffff;
-  --surface-secondary: #efefef;
+  --surface-secondary: #eeeeee;
   --surface-tertiary: #e9e9e9;
 
   --border-default: #e2e2e2;
@@ -40,16 +40,16 @@
   --text-muted: #737373;
 
   --primary: #171717;
-  --primary-hover: #292929;
+  --primary-hover: #303030;
 
-  --success-bg: #cde8cf;
-  --success-text: #234e29;
+  --success-bg: #dcf2e4;
+  --success-text: #23613d;
 
-  --warning-bg: #ece4cf;
-  --warning-text: #524014;
+  --warning-bg: #fff1d6;
+  --warning-text: #855500;
 
-  --danger-bg: #ebd9d9;
-  --danger-text: #6b2121;
+  --danger-bg: #fde3e3;
+  --danger-text: #a52a2a;
 
   --info-bg: #dce3ec;
   --info-text: #1e2e42;
@@ -102,6 +102,88 @@
 .page-section {
   width: 100%;
   min-width: 0;
+}
+
+.page-section--dashboard {
+  width: 100%;
+  max-width: 1600px;
+  margin-inline: auto;
+  min-width: 0;
+}
+
+.page-section--wide {
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+}
+
+.page-section--form {
+  width: 100%;
+  max-width: 1120px;
+  margin-inline: auto;
+  min-width: 0;
+}
+
+.page-section--checkout {
+  width: 100%;
+  max-width: 1440px;
+  margin-inline: auto;
+  min-width: 0;
+}
+
+.page-section--settings {
+  width: 100%;
+  max-width: 1140px;
+  margin-inline: auto;
+  min-width: 0;
+}
+
+.dashboard-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(340px, 1fr);
+  gap: 16px;
+}
+
+.dashboard-kpis {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.dashboard-charts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+@media (max-width: 1080px) {
+  .dashboard-overview,
+  .dashboard-charts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 520px) {
+  .dashboard-kpis {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.photo-upload-card {
+  aspect-ratio: 3 / 4;
+  min-height: 148px;
+  max-height: 220px;
+}
+
+.mc-table .numeric {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.mc-table .wrap-content {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .page-title {
