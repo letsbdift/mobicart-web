@@ -1,5 +1,4 @@
 import React, { useState } from 'react';
-import { RotateCcw, Wrench } from 'lucide-react';
 import { useMobiCart } from '../context/MobiCartContext';
 import { DeviceStatus, PaymentMode, RestockRequest } from '../types/models';
 import { formatCurrency } from '../services/gstAndMath';
@@ -8,7 +7,6 @@ import { RepairDeskModule } from '../components/RepairDeskModule';
 export const RepairAndReturnsPage: React.FC<{ initialTab?: 'repair' | 'returns' | 'lots' }> = ({ initialTab = 'repair' }) => {
   const {
     devices,
-    repairTickets,
     returnRequests,
     restockRequests,
     liquidationLots,
@@ -19,7 +17,7 @@ export const RepairAndReturnsPage: React.FC<{ initialTab?: 'repair' | 'returns' 
     showToast
   } = useMobiCart();
 
-  const [tab, setTab] = useState(initialTab);
+  const [tab] = useState(initialTab);
 
   // Return form
   const [retInv, setRetInv] = useState('');
@@ -36,52 +34,8 @@ export const RepairAndReturnsPage: React.FC<{ initialTab?: 'repair' | 'returns' 
   return (
     <div className="mx-auto max-w-7xl space-y-5">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Service &amp; Returns</h1>
-        <p className="mt-0.5 text-xs text-slate-500">Inventory repair, walk-in customer service, returns &amp; liquidation lots.</p>
-      </div>
-
-      {/* Main 3 Tabs preserved intact */}
-      <div className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-slate-200/80 bg-slate-100/80 p-1">
-        <button
-          type="button"
-          onClick={() => setTab('repair')}
-          className={`inline-flex min-h-0 items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-semibold transition ${
-            tab === 'repair' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'
-          }`}
-        >
-          <Wrench className="h-3.5 w-3.5" /> Repair Desk
-          <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600 tabular-nums">
-            {repairTickets.length}
-          </span>
-        </button>
-        {isAdmin && (
-          <>
-            <button
-              type="button"
-              onClick={() => setTab('returns')}
-              className={`inline-flex min-h-0 items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-semibold transition ${
-                tab === 'returns' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'
-              }`}
-            >
-              <RotateCcw className="h-3.5 w-3.5" /> Returns &amp; Restock
-              <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600 tabular-nums">
-                {restockRequests.filter((r) => r.status === 'pending').length}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('lots')}
-              className={`inline-flex min-h-0 items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-semibold transition ${
-                tab === 'lots' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'
-              }`}
-            >
-              Liquidation Lots
-              <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600 tabular-nums">
-                {liquidationLots.length}
-              </span>
-            </button>
-          </>
-        )}
+        <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Service Desk</h1>
+        <p className="mt-0.5 text-xs text-slate-500">Inventory repair &amp; walk-in customer service.</p>
       </div>
 
       {tab === 'repair' && <RepairDeskModule />}
