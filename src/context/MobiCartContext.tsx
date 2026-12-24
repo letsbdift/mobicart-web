@@ -227,7 +227,8 @@ interface MobiCartContextValue {
   reviewRepairCostApproval: (
     ticket: RepairTicket,
     decision: 'approved' | 'rejected',
-    rejectionReason?: string
+    rejectionReason?: string,
+    newSellingPrice?: number
   ) => Promise<void>;
   startRepairWork: (ticket: RepairTicket) => Promise<void>;
   updateCustomerServiceRepair: (
@@ -2189,26 +2190,107 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const reviewRepairCostApproval: MobiCartContextValue['reviewRepairCostApproval'] = async (
     ticket,
     decision,
-    rejectionReason
+    rejectionReason,
+    newSellingPrice
   ) => {
     if (!isAdmin) {
       throw new Error('Only Admin users can approve or reject extra repair costs.');
     }
     const now = Date.now();
-    await updateDoc(doc(db, Collections.REPAIR_TICKETS, ticket.id), stripUndefined({
+    const batch = writeBatch(db);
+    const dev =
+      (ticket.deviceId ? rawDevices.find((d) => d.id === ticket.deviceId) : undefined) ||
+      rawDevices.find((d) => ticket.imei && d.imei === ticket.imei && d.status !== DeviceStatus.SOLD);
+
+    const approvedExtra = Math.max(0, Number(ticket.estimatedExtraCost ?? ticket.totalCharge ?? 0) || 0);
+    const alreadyApplied = ticket.expenseApplied ? Math.max(0, Number(ticket.appliedRepairExpense || 0)) : 0;
+    const deltaExtra = decision === 'approved' ? approvedExtra - alreadyApplied : 0;
+
+    const origBuyCost = Number(
+      ticket.originalPurchaseCost ?? dev?.buyPrice ?? dev?.BuyingPrice ?? 0
+    ) || 0;
+    const currentSell = Number(dev?.targetSellPrice ?? dev?.SellingPrice ?? 0) || 0;
+    const finalSell =
+      decision === 'approved'
+        ? newSellingPrice !== undefined && Number.isFinite(newSellingPrice) && newSellingPrice > 0
+          ? Math.round(newSellingPrice)
+          : currentSell > 0
+            ? Math.round(currentSell + approvedExtra)
+            : 0
+        : currentSell;
+
+    batch.update(doc(db, Collections.REPAIR_TICKETS, ticket.id), stripUndefined({
       costApprovalStatus: decision,
       costApprovedBy: currentUser?.name || currentUser?.email || 'Admin',
       costApprovedAt: now,
       costRejectionReason: decision === 'rejected' ? (rejectionReason || '').trim() : '',
       stage: decision === 'approved' ? 'Diagnosed' : 'Rejected',
+      ...(decision === 'approved'
+        ? {
+            originalPurchaseCost: origBuyCost,
+            revisedPurchaseCost: origBuyCost + approvedExtra,
+            expenseApplied: true,
+            appliedRepairExpense: approvedExtra,
+            approvedSellingPrice: finalSell > 0 ? finalSell : undefined
+          }
+        : {}),
       updatedAt: now
     }));
+
+    if (decision === 'approved' && dev) {
+      const nextRepairCost = Math.max(0, Number(dev.repairCost || 0) + deltaExtra);
+      const devPatch: Record<string, unknown> = {
+        repairCost: nextRepairCost
+      };
+      if (finalSell > 0) {
+        devPatch.targetSellPrice = finalSell;
+        devPatch.SellingPrice = finalSell;
+      }
+      batch.update(doc(db, Collections.DEVICES, dev.id), devPatch);
+
+      if (deltaExtra > 0) {
+        const tRef = doc(collection(db, Collections.TRANSACTIONS));
+        batch.set(tRef, {
+          id: tRef.id,
+          branchId: dev.branchId,
+          type: TransactionType.REPAIR,
+          invoiceNumber: ticket.ticketNumber || `REP-${now.toString().slice(-4)}`,
+          deviceId: dev.id,
+          imei: dev.imei,
+          itemTitle: `${dev.brand} ${dev.model} (Approved Repair Cost)`,
+          partyId: dev.id,
+          partyName: currentUser?.name || 'Admin Approval',
+          partyPhone: '',
+          amount: deltaExtra,
+          discount: 0,
+          costBasis: deltaExtra,
+          profit: 0,
+          paidAmount: deltaExtra,
+          cashAmount: deltaExtra,
+          upiAmount: 0,
+          dueAmount: 0,
+          dueDate: 0,
+          warrantyDays: 0,
+          gstNumber: '',
+          paymentMode: PaymentMode.CASH,
+          paymentStatus: PaymentStatus.PAID,
+          itemCount: 1,
+          timestamp: now,
+          notes: `${ticket.ticketNumber}: Approved extra repair cost`
+        });
+      }
+    }
+
+    await batch.commit();
     void logAudit({
       action: decision === 'approved' ? 'REPAIR_COST_APPROVED' : 'REPAIR_COST_REJECTED',
       module: 'Inventory Repair',
       severity: decision === 'approved' ? 'info' : 'warning',
       branchId: ticket.branchId,
-      summary: `${decision} extra repair cost ${formatCurrencyLocal(ticket.estimatedExtraCost || 0)} for ${ticket.ticketNumber}`
+      summary:
+        decision === 'approved'
+          ? `Approved extra repair cost ${formatCurrencyLocal(approvedExtra)} for ${ticket.ticketNumber}${finalSell > 0 ? ` — new sell price ${formatCurrencyLocal(finalSell)}` : ''}`
+          : `Rejected extra repair cost ${formatCurrencyLocal(approvedExtra)} for ${ticket.ticketNumber}`
     }).catch(() => {});
   };
 
@@ -2256,9 +2338,10 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const now = Date.now();
     const batch = writeBatch(db);
 
-    // IDEMPOTENCY: Never double-add the same ticket's repair expense!
-    const shouldAddExpense = !ticket.expenseApplied && actualExpense > 0;
-    const revisedCost = origBuyCost + (ticket.expenseApplied ? Number(ticket.appliedRepairExpense || 0) : actualExpense);
+    // IDEMPOTENCY (delta-safe): If extra cost was already applied at Approval, only adjust by (actual - applied)!
+    const alreadyApplied = ticket.expenseApplied ? Math.max(0, Number(ticket.appliedRepairExpense || 0)) : 0;
+    const deltaExpense = actualExpense - alreadyApplied;
+    const revisedCost = origBuyCost + actualExpense;
 
     batch.update(doc(db, Collections.REPAIR_TICKETS, ticket.id), stripUndefined({
       stage: 'Ready',
@@ -2270,7 +2353,7 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       originalPurchaseCost: origBuyCost,
       revisedPurchaseCost: revisedCost,
       expenseApplied: true,
-      appliedRepairExpense: ticket.expenseApplied ? Number(ticket.appliedRepairExpense || 0) : actualExpense,
+      appliedRepairExpense: actualExpense,
       sparePartsCost: actualExpense,
       totalCharge: actualExpense,
       completedAt: now,
@@ -2279,9 +2362,7 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     if (dev) {
       // NEVER overwrite device.buyPrice or device.BuyingPrice!
-      const nextRepairCost = shouldAddExpense
-        ? Number(dev.repairCost || 0) + actualExpense
-        : Number(dev.repairCost || 0);
+      const nextRepairCost = Math.max(0, Number(dev.repairCost || 0) + deltaExpense);
       const nextGrade = completion.updatedGrade.trim() || dev.grade;
       batch.update(doc(db, Collections.DEVICES, dev.id), {
         repairCost: nextRepairCost,
@@ -2293,7 +2374,7 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         diagnosticPassed: true
       });
 
-      if (shouldAddExpense) {
+      if (deltaExpense > 0) {
         const tRef = doc(collection(db, Collections.TRANSACTIONS));
         batch.set(tRef, {
           id: tRef.id,
@@ -2306,12 +2387,12 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           partyId: dev.id,
           partyName: currentUser?.name || ticket.technicianName || 'Repair Desk',
           partyPhone: '',
-          amount: actualExpense,
+          amount: deltaExpense,
           discount: 0,
-          costBasis: actualExpense,
+          costBasis: deltaExpense,
           profit: 0,
-          paidAmount: actualExpense,
-          cashAmount: actualExpense,
+          paidAmount: deltaExpense,
+          cashAmount: deltaExpense,
           upiAmount: 0,
           dueAmount: 0,
           dueDate: 0,
@@ -2321,7 +2402,7 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           paymentStatus: PaymentStatus.PAID,
           itemCount: 1,
           timestamp: now,
-          notes: `${ticket.ticketNumber}: ${completion.finalRepairDescription.trim() || 'Repair completed'}`
+          notes: `${ticket.ticketNumber}: ${completion.finalRepairDescription.trim() || 'Repair cost adjustment'}`
         });
       }
     }

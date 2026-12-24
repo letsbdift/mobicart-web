@@ -482,6 +482,7 @@ export interface RepairTicket {
   costApprovedBy?: string;
   costApprovedAt?: number;
   costRejectionReason?: string;
+  approvedSellingPrice?: number;
   // Repair & completion
   sparePartsUsed?: string;
   sparePartsCost: number;

@@ -215,6 +215,7 @@ export const RepairDeskModule: React.FC = () => {
   const [dLaborCost, setDLaborCost] = useState('');
   const [dNotes, setDNotes] = useState('');
   const [dRejectReason, setDRejectReason] = useState('');
+  const [dNewSellPrice, setDNewSellPrice] = useState('');
 
   // Inventory Completion state
   const [cActualCost, setCActualCost] = useState('');
@@ -232,6 +233,18 @@ export const RepairDeskModule: React.FC = () => {
     setDLaborCost(String(t.estimatedLaborCost ?? t.laborCharge ?? 0));
     setDNotes(t.technicianNotes || '');
     setDRejectReason(t.costRejectionReason || '');
+    const linkedDev =
+      (t.deviceId ? devices.find((d) => d.id === t.deviceId) : undefined) ||
+      devices.find((d) => t.imei && d.imei === t.imei && d.status !== DeviceStatus.SOLD);
+    const curSell = Number(linkedDev?.targetSellPrice ?? linkedDev?.SellingPrice ?? 0) || 0;
+    const estExtra = Number(t.estimatedExtraCost ?? t.totalCharge ?? 0) || 0;
+    const suggestedSell =
+      t.approvedSellingPrice && t.approvedSellingPrice > 0
+        ? t.approvedSellingPrice
+        : curSell > 0
+          ? curSell + estExtra
+          : 0;
+    setDNewSellPrice(suggestedSell > 0 ? String(Math.round(suggestedSell)) : '');
     setCActualCost(String(t.actualRepairExpenses ?? t.estimatedExtraCost ?? t.totalCharge ?? 0));
     setCPartsUsed(t.sparePartsUsed || t.requiredSpareParts || '');
     setCFinalDesc(t.finalRepairDescription || t.repairDescription || '');
@@ -646,10 +659,18 @@ export const RepairDeskModule: React.FC = () => {
       {/* ================= INVENTORY REPAIR WORKFLOW DRAWER ================= */}
       {activeInv && (() => {
         const badge = getInventoryStageBadge(activeInv);
-        const origCost = Number(activeInv.originalPurchaseCost ?? 0) || 0;
+        const linkedDev =
+          (activeInv.deviceId ? devices.find((d) => d.id === activeInv.deviceId) : undefined) ||
+          devices.find((d) => activeInv.imei && d.imei === activeInv.imei && d.status !== DeviceStatus.SOLD);
+        const origCost = Number(activeInv.originalPurchaseCost ?? linkedDev?.buyPrice ?? linkedDev?.BuyingPrice ?? 0) || 0;
+        const curSellPrice = Number(linkedDev?.targetSellPrice ?? linkedDev?.SellingPrice ?? 0) || 0;
+        const estExtraApproved = Number(activeInv.estimatedExtraCost ?? activeInv.totalCharge ?? 0) || 0;
+        const proposedTotalCost = origCost + estExtraApproved;
+        const parsedNewSell = Number(dNewSellPrice);
+        const effectiveNewSell = Number.isFinite(parsedNewSell) && parsedNewSell > 0 ? Math.round(parsedNewSell) : curSellPrice > 0 ? curSellPrice + estExtraApproved : 0;
         const estTotal = (Number(dPartsCost) || 0) + (Number(dLaborCost) || 0);
         const actualNum = Number(cActualCost) || 0;
-        const liveRevised = origCost + (activeInv.expenseApplied ? Number(activeInv.appliedRepairExpense || 0) : actualNum);
+        const liveRevised = origCost + actualNum;
 
         return (
           <div className="mc-backdrop-in fixed inset-0 z-50 flex justify-end bg-slate-900/35 backdrop-blur-[2px]" onClick={() => setActiveInvId(null)}>
@@ -784,11 +805,15 @@ export const RepairDeskModule: React.FC = () => {
                       </div>
                       <div className="flex justify-between">
                         <span className="text-slate-600">Estimated Extra Repair Cost</span>
-                        <span className="font-semibold text-amber-700 tabular-nums">+{formatCurrency(activeInv.estimatedExtraCost || 0)}</span>
+                        <span className="font-semibold text-amber-700 tabular-nums">+{formatCurrency(estExtraApproved)}</span>
                       </div>
                       <div className="flex justify-between border-t border-slate-200 pt-1.5 text-sm font-bold text-slate-900">
-                        <span>Proposed Revised Purchase Cost</span>
-                        <span className="tabular-nums">{formatCurrency(origCost + (activeInv.estimatedExtraCost || 0))}</span>
+                        <span>New Total Cost (Stock)</span>
+                        <span className="tabular-nums">{formatCurrency(proposedTotalCost)}</span>
+                      </div>
+                      <div className="flex justify-between pt-1 text-slate-500">
+                        <span>Current Selling Price</span>
+                        <span className="tabular-nums">{curSellPrice > 0 ? formatCurrency(curSellPrice) : '—'}</span>
                       </div>
                     </div>
                     <p className="text-slate-700">
@@ -796,6 +821,25 @@ export const RepairDeskModule: React.FC = () => {
                     </p>
                     {isAdmin ? (
                       <div className="space-y-2.5">
+                        <div className="rounded-xl border border-emerald-200 bg-white p-3 space-y-1.5">
+                          <label className="block text-[11px] font-bold text-slate-700">
+                            New Selling Price (₹) — updates in Stock immediately on Approve
+                          </label>
+                          <input
+                            type="number"
+                            min="0"
+                            value={dNewSellPrice}
+                            onChange={(e) => setDNewSellPrice(e.target.value)}
+                            placeholder={String(curSellPrice > 0 ? curSellPrice + estExtraApproved : proposedTotalCost)}
+                            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold text-[#134E35]"
+                          />
+                          {effectiveNewSell > 0 && (
+                            <p className={`text-[11px] font-semibold ${effectiveNewSell - proposedTotalCost >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                              Projected Profit: {effectiveNewSell - proposedTotalCost >= 0 ? '+' : ''}
+                              {formatCurrency(effectiveNewSell - proposedTotalCost)}
+                            </p>
+                          )}
+                        </div>
                         <input value={dRejectReason} onChange={(e) => setDRejectReason(e.target.value)} placeholder="Rejection reason (optional, only if rejecting)" className="w-full rounded-xl border bg-white px-3 py-2" />
                         <div className="grid grid-cols-2 gap-2">
                           <button
@@ -820,15 +864,19 @@ export const RepairDeskModule: React.FC = () => {
                             onClick={async () => {
                               setBusy(true);
                               try {
-                                await reviewRepairCostApproval(activeInv, 'approved');
-                                showToast('Extra cost approved — technician can start repair');
+                                const sellVal = Number(dNewSellPrice);
+                                const validSell = Number.isFinite(sellVal) && sellVal > 0 ? sellVal : undefined;
+                                await reviewRepairCostApproval(activeInv, 'approved', undefined, validSell);
+                                showToast(
+                                  `Approved! Stock Total Cost updated to ${formatCurrency(proposedTotalCost)}${effectiveNewSell > 0 ? ` · Sell Price ${formatCurrency(effectiveNewSell)}` : ''}`
+                                );
                               } finally {
                                 setBusy(false);
                               }
                             }}
                             className="rounded-xl bg-[#134E35] py-2.5 font-bold text-white hover:bg-[#0e3c29]"
                           >
-                            Approve
+                            Approve &amp; Update Stock
                           </button>
                         </div>
                       </div>

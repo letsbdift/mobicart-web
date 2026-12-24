@@ -691,13 +691,15 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
     if (!isSeller) {
       cols.push({
         id: 'buyPrice',
-        label: 'Buy Price',
+        label: 'Total Cost',
         align: 'right',
-        sortValue: (d) => Number(d.buyPrice ?? d.BuyingPrice ?? 0) || 0,
+        sortValue: (d) => (Number(d.buyPrice ?? d.BuyingPrice ?? 0) || 0) + (Number(d.repairCost ?? 0) || 0),
         render: (d) => {
-          const v = Number(d.buyPrice ?? d.BuyingPrice ?? 0) || 0;
+          const buy = Number(d.buyPrice ?? d.BuyingPrice ?? 0) || 0;
+          const repair = Number(d.repairCost ?? 0) || 0;
+          const totalCost = buy + repair;
           const warn = getReadyPriceWarning(d);
-          if (v <= 0) {
+          if (totalCost <= 0) {
             return (
               <span className="inline-flex items-center justify-end gap-1 text-[12px] font-medium text-slate-400">
                 {warn.missingBuy && (
@@ -709,7 +711,16 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
               </span>
             );
           }
-          return <span className="text-[12px] font-medium text-slate-700">{formatCurrency(v)}</span>;
+          return (
+            <div className="text-right">
+              <span className="text-[12px] font-semibold text-slate-800">{formatCurrency(totalCost)}</span>
+              {repair > 0 && (
+                <p className="text-[10px] font-medium text-amber-700" title={`Purchase ${formatCurrency(buy)} + Repair ${formatCurrency(repair)}`}>
+                  {formatCurrency(buy)} + {formatCurrency(repair)} rep
+                </p>
+              )}
+            </div>
+          );
         }
       });
     }
@@ -2109,8 +2120,15 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                       Pricing &amp; Payment
                     </h4>
                     <div className="rounded-xl border border-slate-200/80 px-3.5">
-                      {!isSeller && rowItem('Buy Price', formatCurrency(liveDev.buyPrice || 0))}
+                      {!isSeller && rowItem('Purchase Cost', formatCurrency(liveDev.buyPrice || 0))}
                       {!isSeller && rowItem('Repair Cost', formatCurrency(liveDev.repairCost || 0))}
+                      {!isSeller &&
+                        rowItem(
+                          'Total Cost',
+                          <span className="font-bold text-slate-900">
+                            {formatCurrency((Number(liveDev.buyPrice || 0) || 0) + (Number(liveDev.repairCost || 0) || 0))}
+                          </span>
+                        )}
                       {rowItem('Sell Price', <span className="font-semibold text-[#134E35]">{formatCurrency(liveDev.targetSellPrice || 0)}</span>)}
                       {!isSeller &&
                         rowItem(
