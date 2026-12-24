@@ -345,7 +345,29 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
     });
   }, [isSeller, isBulkSale, cartDevices, cartSubtotal, disc, netPayable, effectiveSingleFloor, unitPrices]);
 
+  // Negative margin check (ALL roles): cannot sell below Total Cost (buyPrice + repairCost) without approval!
+  const belowCostDevices = useMemo(() => {
+    if (cartDevices.length === 0 || cartSubtotal <= 0) return [];
+    return cartDevices.filter((d) => {
+      const cost = (d.buyPrice || 0) + (d.repairCost || 0);
+      if (cost <= 0) return false;
+      const uPrice = priceOf(d);
+      const uNet = Math.max(0, uPrice - disc * (uPrice / cartSubtotal));
+      return uNet < cost;
+    });
+  }, [cartDevices, cartSubtotal, disc, unitPrices]);
+
+  const overrideApprovedForSingle =
+    Boolean(singleCartDevice) &&
+    !isBulkSale &&
+    ((activeOverride?.status === 'approved' && netPayable >= activeOverride.requestedPrice) ||
+      (activeOverride?.status === 'counter_offer' &&
+        netPayable >= (activeOverride.counterOfferPrice || 0)) ||
+      Boolean(overrideCodeInput.trim()));
+
+  const belowCostBlocked = belowCostDevices.length > 0 && !overrideApprovedForSingle;
   const belowMin = belowMinDevices.length > 0;
+  const saleBlocked = belowMin || belowCostBlocked;
   const pendingAdminOverrides = overrideRequests.filter((o) => o.status === 'pending');
 
   const buildWhatsAppMessage = (txn: Transaction) => {
@@ -387,6 +409,10 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
     }
     if (netPayable <= 0) {
       showToast('Enter valid selling price(s) greater than 0.');
+      return;
+    }
+    if (belowCostBlocked) {
+      showToast('Negative margin: selling price is below total cost. Request Super Admin / Admin / Branch Manager approval.');
       return;
     }
     if (belowMin && (cartDevices.length > 1 || isBulkSale || !overrideCodeInput)) {
@@ -1157,12 +1183,77 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
               </div>
             )}
 
+            {/* Negative Margin Block & Manager Approval Request */}
+            {belowCostDevices.length > 0 && (
+              <div className="space-y-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs">
+                <p className="flex items-center gap-1.5 font-extrabold text-rose-800">
+                  <ShieldAlert className="h-4 w-4 shrink-0" />
+                  {overrideApprovedForSingle
+                    ? 'Negative Margin Approved — Ready to Sell'
+                    : 'Below Total Cost (Negative Margin Blocked)'}
+                </p>
+                <p className="text-[11px] text-rose-700">
+                  {belowCostDevices.map((d) => {
+                    const cost = (d.buyPrice || 0) + (d.repairCost || 0);
+                    return `${d.brand} ${d.model}${!isSeller ? ` (Total Cost ${formatCurrency(cost)})` : ''}`;
+                  }).join(', ')}
+                  . Change selling price above total cost, or get <strong>Super Admin / Admin / Branch Manager</strong> approval.
+                </p>
+
+                {singleCartDevice && !isBulkSale && !overrideApprovedForSingle && (
+                  <div className="space-y-2 pt-1">
+                    {activeOverride?.status === 'pending' ? (
+                      <p className="rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-semibold text-amber-800">
+                        Approval request {activeOverride.requestNumber} is pending manager review…
+                      </p>
+                    ) : (
+                      <div className="flex gap-1.5">
+                        <input
+                          value={overrideReason}
+                          onChange={(e) => setOverrideReason(e.target.value)}
+                          placeholder="Reason for selling below cost..."
+                          className="min-w-0 flex-1 rounded-lg border bg-white px-2.5 py-1.5 text-[11px]"
+                        />
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await requestPriceOverride(
+                              singleCartDevice,
+                              netPayable,
+                              overrideReason || 'Selling below total cost'
+                            );
+                            setOverrideReason('');
+                            showToast('Sent to Super Admin / Admin / Branch Manager for approval');
+                          }}
+                          className="min-h-0 shrink-0 rounded-lg bg-rose-700 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-rose-800"
+                        >
+                          Request Approval
+                        </button>
+                      </div>
+                    )}
+                    <input
+                      value={overrideCodeInput}
+                      onChange={(e) => setOverrideCodeInput(e.target.value)}
+                      placeholder="Or enter approved override code (OVR-XXXXXX)"
+                      className="w-full rounded-lg border bg-white px-2.5 py-1.5 font-mono text-[11px]"
+                    />
+                  </div>
+                )}
+
+                {overrideApprovedForSingle && activeOverride?.overrideCode && (
+                  <p className="rounded-lg bg-emerald-100 px-2.5 py-1 text-[11px] font-bold text-emerald-900">
+                    Approved Code: <span className="font-mono">{activeOverride.overrideCode}</span>
+                  </p>
+                )}
+              </div>
+            )}
+
             {/* Two Save Action Buttons */}
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <button
                 type="button"
                 onClick={() => handleCheckout('print')}
-                disabled={isCompleting || Boolean(soldImeiAlert?.isSold) || cartDevices.length === 0 || belowMin}
+                disabled={isCompleting || Boolean(soldImeiAlert?.isSold) || cartDevices.length === 0 || saleBlocked}
                 className="flex items-center justify-center gap-1.5 rounded-xl bg-[#134E35] px-3 py-3 text-xs font-extrabold text-white hover:bg-[#0e3c29] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Printer className="h-4 w-4" />
@@ -1171,7 +1262,7 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
               <button
                 type="button"
                 onClick={() => handleCheckout('whatsapp')}
-                disabled={isCompleting || Boolean(soldImeiAlert?.isSold) || cartDevices.length === 0 || belowMin}
+                disabled={isCompleting || Boolean(soldImeiAlert?.isSold) || cartDevices.length === 0 || saleBlocked}
                 className="flex items-center justify-center gap-1.5 rounded-xl border border-[#134E35] bg-emerald-50 px-3 py-3 text-xs font-extrabold text-[#134E35] hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Share2 className="h-4 w-4" />

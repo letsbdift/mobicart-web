@@ -214,6 +214,8 @@ export interface PhoneDevice {
   hasBill: boolean;
   gstTreatment?: 'normal' | 'margin_scheme';
   buyPrice: number;
+  originalBuyPrice?: number;
+  lastApprovedRepairCost?: number;
   repairCost: number;
   mrp?: number;
   wholesalePrice?: number;

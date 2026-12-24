@@ -808,7 +808,7 @@ export const RepairDeskModule: React.FC = () => {
                         <span className="font-semibold text-amber-700 tabular-nums">+{formatCurrency(estExtraApproved)}</span>
                       </div>
                       <div className="flex justify-between border-t border-slate-200 pt-1.5 text-sm font-bold text-slate-900">
-                        <span>New Total Cost (Stock)</span>
+                        <span>New Buying Price (Total Cost)</span>
                         <span className="tabular-nums">{formatCurrency(proposedTotalCost)}</span>
                       </div>
                       <div className="flex justify-between pt-1 text-slate-500">
@@ -835,8 +835,9 @@ export const RepairDeskModule: React.FC = () => {
                           />
                           {effectiveNewSell > 0 && (
                             <p className={`text-[11px] font-semibold ${effectiveNewSell - proposedTotalCost >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
-                              Projected Profit: {effectiveNewSell - proposedTotalCost >= 0 ? '+' : ''}
-                              {formatCurrency(effectiveNewSell - proposedTotalCost)}
+                              {effectiveNewSell - proposedTotalCost >= 0
+                                ? `Projected Profit: +${formatCurrency(effectiveNewSell - proposedTotalCost)}`
+                                : `Negative Margin: ${formatCurrency(effectiveNewSell - proposedTotalCost)} (below new buying cost!)`}
                             </p>
                           )}
                         </div>

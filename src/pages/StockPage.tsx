@@ -698,6 +698,8 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
           const buy = Number(d.buyPrice ?? d.BuyingPrice ?? 0) || 0;
           const repair = Number(d.repairCost ?? 0) || 0;
           const totalCost = buy + repair;
+          const foldedRepair = Number(d.lastApprovedRepairCost ?? 0) || 0;
+          const origBuy = Number(d.originalBuyPrice ?? buy) || 0;
           const warn = getReadyPriceWarning(d);
           if (totalCost <= 0) {
             return (
@@ -714,11 +716,15 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
           return (
             <div className="text-right">
               <span className="text-[12px] font-semibold text-slate-800">{formatCurrency(totalCost)}</span>
-              {repair > 0 && (
+              {repair > 0 ? (
                 <p className="text-[10px] font-medium text-amber-700" title={`Purchase ${formatCurrency(buy)} + Repair ${formatCurrency(repair)}`}>
                   {formatCurrency(buy)} + {formatCurrency(repair)} rep
                 </p>
-              )}
+              ) : foldedRepair > 0 ? (
+                <p className="text-[10px] font-medium text-amber-700" title={`Original ${formatCurrency(origBuy)} + Approved Repair ${formatCurrency(foldedRepair)}`}>
+                  {formatCurrency(origBuy)} + {formatCurrency(foldedRepair)} rep
+                </p>
+              ) : null}
             </div>
           );
         }
@@ -2120,11 +2126,11 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                       Pricing &amp; Payment
                     </h4>
                     <div className="rounded-xl border border-slate-200/80 px-3.5">
-                      {!isSeller && rowItem('Purchase Cost', formatCurrency(liveDev.buyPrice || 0))}
-                      {!isSeller && rowItem('Repair Cost', formatCurrency(liveDev.repairCost || 0))}
+                      {!isSeller && rowItem('Purchase Cost', formatCurrency(liveDev.originalBuyPrice ?? liveDev.buyPrice ?? 0))}
+                      {!isSeller && rowItem('Repair Cost', formatCurrency((liveDev.repairCost || 0) || (liveDev.lastApprovedRepairCost || 0)))}
                       {!isSeller &&
                         rowItem(
-                          'Total Cost',
+                          'New Buying Price (Total)',
                           <span className="font-bold text-slate-900">
                             {formatCurrency((Number(liveDev.buyPrice || 0) || 0) + (Number(liveDev.repairCost || 0) || 0))}
                           </span>

@@ -1034,6 +1034,16 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       throw new Error(`Device ${realDevice.imei} is currently In Transit and locked from sale.`);
     }
     const netSale = Math.max(0, sellingPrice - discount);
+    const totalDeviceCost = (realDevice.buyPrice || 0) + (realDevice.repairCost || 0);
+    if (
+      totalDeviceCost > 0 &&
+      netSale < totalDeviceCost &&
+      !params.overrideCodeUsed
+    ) {
+      throw new Error(
+        `Cannot sell below total cost (₹${Math.round(totalDeviceCost)}). Request Super Admin / Admin / Branch Manager approval.`
+      );
+    }
     if (
       isSeller &&
       realDevice.minSellingPrice > 0 &&
@@ -1233,6 +1243,12 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     resolved.forEach(({ device, sellingPrice }) => {
       const ratio = grossTotal > 0 ? sellingPrice / grossTotal : 0;
       const unitNet = Math.max(0, sellingPrice - effectiveDiscount * ratio);
+      const unitCost = (device.buyPrice || 0) + (device.repairCost || 0);
+      if (unitCost > 0 && unitNet < unitCost) {
+        throw new Error(
+          `${device.brand} ${device.model} net price ₹${Math.round(unitNet)} is below total cost ₹${Math.round(unitCost)}. Request Super Admin / Admin / Branch Manager approval.`
+        );
+      }
       if (isSeller && device.minSellingPrice > 0 && unitNet < device.minSellingPrice) {
         throw new Error(
           `${device.brand} ${device.model} net price ₹${Math.round(unitNet)} is below Admin Minimum ₹${device.minSellingPrice}.`
@@ -2238,9 +2254,17 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }));
 
     if (decision === 'approved' && dev) {
-      const nextRepairCost = Math.max(0, Number(dev.repairCost || 0) + deltaExtra);
+      // Fold approved repair cost directly into buyPrice so buyPrice IS the new total cost everywhere (no double-counting!)
+      const preservedOrigBuy = Number(
+        dev.originalBuyPrice ?? ticket.originalPurchaseCost ?? dev.buyPrice ?? dev.BuyingPrice ?? 0
+      ) || 0;
+      const newBuyingPrice = preservedOrigBuy + approvedExtra;
       const devPatch: Record<string, unknown> = {
-        repairCost: nextRepairCost
+        originalBuyPrice: preservedOrigBuy,
+        lastApprovedRepairCost: approvedExtra,
+        buyPrice: newBuyingPrice,
+        BuyingPrice: newBuyingPrice,
+        repairCost: 0
       };
       if (finalSell > 0) {
         devPatch.targetSellPrice = finalSell;
@@ -2361,11 +2385,18 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }));
 
     if (dev) {
-      // NEVER overwrite device.buyPrice or device.BuyingPrice!
-      const nextRepairCost = Math.max(0, Number(dev.repairCost || 0) + deltaExpense);
+      // Fold actual repair cost directly into buyPrice (keep originalBuyPrice for audit, repairCost = 0 to avoid double-counting!)
+      const preservedOrigBuy = Number(
+        dev.originalBuyPrice ?? ticket.originalPurchaseCost ?? dev.buyPrice ?? dev.BuyingPrice ?? 0
+      ) || 0;
+      const newBuyingPrice = preservedOrigBuy + actualExpense;
       const nextGrade = completion.updatedGrade.trim() || dev.grade;
       batch.update(doc(db, Collections.DEVICES, dev.id), {
-        repairCost: nextRepairCost,
+        originalBuyPrice: preservedOrigBuy,
+        lastApprovedRepairCost: actualExpense,
+        buyPrice: newBuyingPrice,
+        BuyingPrice: newBuyingPrice,
+        repairCost: 0,
         grade: nextGrade,
         Grade: nextGrade,
         status: DeviceStatus.IN_STOCK,

@@ -1385,6 +1385,12 @@ export const BuyPhonePage: React.FC = () => {
               </div>
             </div>
 
+            {stockStatus === 'repair' && (
+              <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">
+                Marked <strong>Under Repair</strong>: a repair ticket will be created automatically in Service Desk. Once repair cost is approved, the device&apos;s buying price will update to <strong>Purchase + Repair Cost</strong>.
+              </p>
+            )}
+
             {/* Mobile Condition Checklist, Battery Health % & Company Warranty */}
             <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
