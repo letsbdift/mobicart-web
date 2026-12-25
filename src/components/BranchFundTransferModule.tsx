@@ -83,7 +83,11 @@ export type FundSubTab = 'overview' | 'new_transfer' | 'register' | 'ledger';
 export const BranchFundTransferModule: React.FC<{
   activeTab: FundSubTab;
   onChangeTab: (t: FundSubTab) => void;
-}> = ({ activeTab, onChangeTab }) => {
+  forcedSendAccount?: BranchAccountType;
+  forcedRecvAccount?: BranchAccountType;
+  transitOnly?: boolean;
+  pendingApprovalOnly?: boolean;
+}> = ({ activeTab, onChangeTab, forcedSendAccount, forcedRecvAccount, transitOnly = false, pendingApprovalOnly = false }) => {
   const {
     branches,
     currentUser,
@@ -145,13 +149,25 @@ export const BranchFundTransferModule: React.FC<{
   const defaultRecvBranch = branches.find((b) => b.id !== defaultSendBranch)?.id || '';
 
   const [sendBranchId, setSendBranchId] = useState(defaultSendBranch);
-  const [sendAccountType, setSendAccountType] = useState<BranchAccountType>('cash_drawer');
+  const [sendAccountType, setSendAccountType] = useState<BranchAccountType>(forcedSendAccount || 'cash_drawer');
   const [recvBranchId, setRecvBranchId] = useState(defaultRecvBranch);
-  const [recvAccountType, setRecvAccountType] = useState<BranchAccountType>('cash_drawer');
+  const [recvAccountType, setRecvAccountType] = useState<BranchAccountType>(forcedRecvAccount || 'cash_drawer');
   const [amountInput, setAmountInput] = useState('');
   const [chargesInput, setChargesInput] = useState('0');
   const [purpose, setPurpose] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState(getAllowedMethodsForCombo('cash_drawer', 'cash_drawer')[0]);
+  const [paymentMethod, setPaymentMethod] = useState(
+    getAllowedMethodsForCombo(forcedSendAccount || 'cash_drawer', forcedRecvAccount || 'cash_drawer')[0]
+  );
+
+  // Sync forced combo when user switches nested Branch-to-Branch mode pill
+  React.useEffect(() => {
+    if (forcedSendAccount && forcedRecvAccount) {
+      setSendAccountType(forcedSendAccount);
+      setRecvAccountType(forcedRecvAccount);
+      const methods = getAllowedMethodsForCombo(forcedSendAccount, forcedRecvAccount);
+      setPaymentMethod((cur) => (methods.includes(cur) ? cur : methods[0]));
+    }
+  }, [forcedSendAccount, forcedRecvAccount]);
   const [extRef, setExtRef] = useState('');
   const [remarks, setRemarks] = useState('');
   const [proofUrls, setProofUrls] = useState<string[]>([]);
@@ -287,6 +303,8 @@ export const BranchFundTransferModule: React.FC<{
     const endMs = fEndDate ? new Date(`${fEndDate}T23:59:59.999`).getTime() : null;
 
     return branchFundTransfers.filter((t) => {
+      if (transitOnly && !['In Transit', 'Pending Receipt', 'Partially Received', 'Disputed'].includes(t.status)) return false;
+      if (pendingApprovalOnly && !['Pending Approval', 'Draft'].includes(t.status)) return false;
       if (fFromBranch !== 'ALL' && t.sendingBranchId !== fFromBranch) return false;
       if (fToBranch !== 'ALL' && t.receivingBranchId !== fToBranch) return false;
       if (fFromAcc !== 'ALL' && t.sendingAccountType !== fFromAcc) return false;

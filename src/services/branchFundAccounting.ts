@@ -866,3 +866,134 @@ export function computeCompanyFundSummary(
     byBranch
   };
 }
+
+/**
+ * Pure atomic state transition: Same-branch Internal Account Transfer (Cash ↔ Wallet).
+ * Validates balance, enforces settlement method, and produces linked debit & credit ledger entries.
+ */
+export function applyInternalAccountTransferState(params: {
+  sourceAccount: BranchAccount;
+  destAccount: BranchAccount;
+  amountPaise: number;
+  chargesPaise?: number;
+  paymentMethod: string;
+  referenceId: string;
+  externalReferenceNumber?: string;
+  remarks?: string;
+  branchNameLabel: string;
+  actor: AccountingActor;
+  now: number;
+  idFactory: (prefix: string) => string;
+}): {
+  sourceAccount: BranchAccount;
+  destAccount: BranchAccount;
+  ledgerEntries: BranchFundLedgerEntry[];
+} {
+  const { sourceAccount, destAccount, amountPaise, paymentMethod, referenceId, branchNameLabel, actor, now, idFactory } = params;
+  if (sourceAccount.branchId !== destAccount.branchId) {
+    throw new Error('Use Branch-to-Branch Transfer for transfers between different branches.');
+  }
+  if (sourceAccount.accountType === destAccount.accountType) {
+    throw new Error('Source and destination accounts must be different.');
+  }
+  const amt = Math.round(amountPaise);
+  if (amt <= 0) throw new Error('Transfer amount must be greater than ₹0.');
+  const chg = Math.max(0, Math.round(params.chargesPaise || 0));
+  const allowed = getAllowedMethodsForCombo(sourceAccount.accountType, destAccount.accountType);
+  if (!allowed.includes(paymentMethod)) {
+    throw new Error(`Select a valid settlement method (${allowed.join(', ')}).`);
+  }
+  if (sourceAccount.balancePaise < amt + chg) {
+    throw new Error(
+      `Insufficient balance in ${branchNameLabel} ${ACCOUNT_LABELS[sourceAccount.accountType]}. Available ${formatPaiseINR(sourceAccount.balancePaise)}, required ${formatPaiseINR(amt + chg)}.`
+    );
+  }
+
+  const afterDebit = sourceAccount.balancePaise - amt;
+  const debitEntry: BranchFundLedgerEntry = {
+    id: idFactory('led'),
+    branchId: sourceAccount.branchId,
+    accountId: sourceAccount.id,
+    accountType: sourceAccount.accountType,
+    transactionType: 'Internal Account Transfer',
+    direction: 'debit',
+    amountPaise: amt,
+    balanceBeforePaise: sourceAccount.balancePaise,
+    balanceAfterPaise: afterDebit,
+    referenceId,
+    counterpartyBranchId: destAccount.branchId,
+    counterpartyAccountType: destAccount.accountType,
+    paymentMethod,
+    externalReferenceNumber: params.externalReferenceNumber,
+    description: `Internal transfer from ${ACCOUNT_LABELS[sourceAccount.accountType]} to ${ACCOUNT_LABELS[destAccount.accountType]} (${paymentMethod}).`,
+    remarks: params.remarks,
+    recordedBy: actor.name,
+    recordedByUserId: actor.id,
+    timestamp: now
+  };
+
+  const ledgerEntries: BranchFundLedgerEntry[] = [debitEntry];
+  let finalSrcBal = afterDebit;
+  if (chg > 0) {
+    finalSrcBal = afterDebit - chg;
+    ledgerEntries.push({
+      id: idFactory('led'),
+      branchId: sourceAccount.branchId,
+      accountId: sourceAccount.id,
+      accountType: sourceAccount.accountType,
+      transactionType: 'Transfer Charge Expense',
+      direction: 'debit',
+      amountPaise: chg,
+      balanceBeforePaise: afterDebit,
+      balanceAfterPaise: finalSrcBal,
+      referenceId,
+      paymentMethod,
+      description: `Charges on internal transfer ${referenceId}.`,
+      remarks: params.remarks,
+      recordedBy: actor.name,
+      recordedByUserId: actor.id,
+      timestamp: now
+    });
+  }
+
+  const nextDestBal = destAccount.balancePaise + amt;
+  ledgerEntries.push({
+    id: idFactory('led'),
+    branchId: destAccount.branchId,
+    accountId: destAccount.id,
+    accountType: destAccount.accountType,
+    transactionType: 'Internal Account Transfer',
+    direction: 'credit',
+    amountPaise: amt,
+    balanceBeforePaise: destAccount.balancePaise,
+    balanceAfterPaise: nextDestBal,
+    referenceId,
+    counterpartyBranchId: sourceAccount.branchId,
+    counterpartyAccountType: sourceAccount.accountType,
+    paymentMethod,
+    externalReferenceNumber: params.externalReferenceNumber,
+    description: `Internal transfer received from ${ACCOUNT_LABELS[sourceAccount.accountType]} into ${ACCOUNT_LABELS[destAccount.accountType]} (${paymentMethod}).`,
+    remarks: params.remarks,
+    recordedBy: actor.name,
+    recordedByUserId: actor.id,
+    timestamp: now
+  });
+
+  return {
+    sourceAccount: {
+      ...sourceAccount,
+      balancePaise: finalSrcBal,
+      balance: fromPaise(finalSrcBal),
+      updatedAt: now,
+      updatedBy: actor.name
+    },
+    destAccount: {
+      ...destAccount,
+      balancePaise: nextDestBal,
+      balance: fromPaise(nextDestBal),
+      updatedAt: now,
+      updatedBy: actor.name
+    },
+    ledgerEntries
+  };
+}

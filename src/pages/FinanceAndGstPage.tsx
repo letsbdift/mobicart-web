@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
-import { CreditCard, FileCheck2, FileSpreadsheet, Image as ImageIcon, Truck, Wallet, X } from 'lucide-react';
+import { CreditCard, FileCheck2, FileSpreadsheet, Image as ImageIcon, Truck, X } from 'lucide-react';
 import { useMobiCart } from '../context/MobiCartContext';
 import { PaymentMode, PhoneDevice, TransactionType } from '../types/models';
 import { computeGstrSummary, formatCurrency, formatDate } from '../services/gstAndMath';
 import { exportKycRegisterPdf } from '../services/exporters';
 import { LightboxState, PhotoGallerySection, PhotoLightboxModal } from '../components/PhotoGalleryLightbox';
-import { BranchFundTransferModule, CashWalletTabBar, FundSubTab } from '../components/BranchFundTransferModule';
+import { CashWalletHub } from '../components/CashWalletHub';
 
 export const FinanceAndGstPage: React.FC<{ section: 'cash_register' | 'dues' | 'kyc' | 'vendors_po' | 'gst' }> = ({ section }) => {
   const {
@@ -14,15 +14,10 @@ export const FinanceAndGstPage: React.FC<{ section: 'cash_register' | 'dues' | '
     transactions,
     dealers,
     ledgerEntries,
-    cashDeposits,
-    branchFundTransfers,
-    expenses,
     purchaseOrders,
     gstPeriodLocks,
     shopConfig,
     isAdmin,
-    submitCashDeposit,
-    confirmCashDeposit,
     recordPartialDuePayment,
     saveDealer,
     createPurchaseOrder,
@@ -30,11 +25,6 @@ export const FinanceAndGstPage: React.FC<{ section: 'cash_register' | 'dues' | '
     lockGstPeriod,
     showToast
   } = useMobiCart();
-
-  // Cash Register state
-  const [cashSubTab, setCashSubTab] = useState<FundSubTab | 'deposits'>('overview');
-  const [declareAmt, setDeclareAmt] = useState('');
-  const [countedMap, setCountedMap] = useState<Record<string, string>>({});
 
   // Partial Due state
   const [payEntryId, setPayEntryId] = useState<string | null>(null);
@@ -60,87 +50,7 @@ export const FinanceAndGstPage: React.FC<{ section: 'cash_register' | 'dues' | '
   const [lightbox, setLightbox] = useState<LightboxState | null>(null);
 
   if (section === 'cash_register') {
-    const cashSales = transactions.filter((t) => t.type === TransactionType.PHONE_SALE && t.cashAmount > 0).reduce((a, t) => a + t.cashAmount, 0);
-    const pettyExpenses = expenses.filter((e) => e.isPettyCash).reduce((a, e) => a + e.amount, 0);
-    const confirmedDeps = cashDeposits.filter((d) => d.status !== 'pending').reduce((a, d) => a + (d.countedAmount || 0), 0);
-    const openingFloat = shopConfig.openingFloatDefault || 5000;
-    const liveDrawer = Math.max(0, openingFloat + cashSales - pettyExpenses - confirmedDeps);
-    const pendingBtrCount = branchFundTransfers.filter((t) =>
-      ['Pending Approval', 'In Transit', 'Pending Receipt', 'Partially Received', 'Disputed'].includes(t.status)
-    ).length;
-
-    return (
-      <div className="page-section--wide space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="page-title flex items-center gap-2 text-[#171717]">
-              <Wallet className="h-5 w-5 text-[#171717]" /> Cash &amp; Wallet Management
-            </h1>
-            <p className="mt-0.5 text-xs text-[#646464]">
-              Independent branch Cash Drawers, Business Wallets, Funds in Transit &amp; vault deposits (DEP-).
-            </p>
-          </div>
-          <CashWalletTabBar active={cashSubTab} onChange={setCashSubTab} pendingCount={pendingBtrCount} />
-        </div>
-
-        {cashSubTab !== 'deposits' ? (
-          <BranchFundTransferModule activeTab={cashSubTab} onChangeTab={setCashSubTab} />
-        ) : (
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <div className="rounded-[18px] border border-[#E2E2E2] bg-[#EEEEEE] p-4"><p className="text-xs text-[#646464]">Opening Float</p><p className="metric-value mt-1 text-[#171717]">{formatCurrency(openingFloat)}</p></div>
-              <div className="rounded-[18px] border border-[#E2E2E2] bg-[#EEEEEE] p-4"><p className="text-xs text-[#646464]">+ Cash Sales</p><p className="metric-value mt-1 mc-profit">{formatCurrency(cashSales)}</p></div>
-              <div className="rounded-[18px] border border-[#E2E2E2] bg-[#EEEEEE] p-4"><p className="text-xs text-[#646464]">- Petty &amp; Confirmed Dep.</p><p className="metric-value mt-1 mc-loss">{formatCurrency(pettyExpenses + confirmedDeps)}</p></div>
-              <div className="rounded-[18px] bg-[#171717] p-4 text-white"><p className="text-xs text-[#CCCCCC]">Live Drawer Cash</p><p className="metric-value mt-1 text-white">{formatCurrency(liveDrawer)}</p></div>
-            </div>
-
-            <div className="flex flex-wrap gap-3 rounded-[18px] border border-[#E2E2E2] bg-white p-4">
-              <input value={declareAmt} onChange={(e) => setDeclareAmt(e.target.value)} type="number" placeholder="Cash amount to deposit (₹)" className="h-11 flex-1 rounded-xl border px-3 text-sm" />
-              <button
-                onClick={async () => {
-                  const num = await submitCashDeposit(currentUser?.branchId || 'branch-kora', Number(declareAmt) || liveDrawer);
-                  setDeclareAmt('');
-                  showToast(`Deposit ${num} submitted to Designated Cash Handler`);
-                }}
-                className="rounded-full bg-[#171717] px-5 py-2 text-xs font-bold text-white hover:bg-[#303030]"
-              >
-                Submit Deposit (DEP-)
-              </button>
-            </div>
-
-            <div className="space-y-2">
-              {cashDeposits.map((dep) => (
-                <div key={dep.id} className="flex flex-wrap items-center justify-between gap-2 rounded-[18px] border border-[#E2E2E2] bg-white p-4 text-xs">
-                  <div>
-                    <p className="font-extrabold text-[#171717]">{dep.depositNumber} • {dep.cashierName} ({dep.status})</p>
-                    <p>Declared: {formatCurrency(dep.declaredAmount)} {dep.countedAmount != null && `| Counted: ${formatCurrency(dep.countedAmount)} | Diff: ${formatCurrency(dep.discrepancy || 0)}`}</p>
-                  </div>
-                  {dep.status === 'pending' && (currentUser?.isCashHandler || isAdmin) && (
-                    <div className="flex gap-2">
-                      <input
-                        value={countedMap[dep.id] ?? String(dep.declaredAmount)}
-                        onChange={(e) => setCountedMap({ ...countedMap, [dep.id]: e.target.value })}
-                        type="number"
-                        className="w-28 rounded-lg border px-2 py-1"
-                      />
-                      <button
-                        onClick={async () => {
-                          await confirmCashDeposit(dep, Number(countedMap[dep.id] ?? dep.declaredAmount), 'Vault verified');
-                          showToast(`Confirmed ${dep.depositNumber}`);
-                        }}
-                        className="rounded-full bg-[#171717] px-3.5 py-1.5 font-bold text-white"
-                      >
-                        Confirm Count &amp; Reset
-                      </button>
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
-    );
+    return <CashWalletHub />;
   }
 
   if (section === 'dues') {

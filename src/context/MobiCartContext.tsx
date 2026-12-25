@@ -79,6 +79,7 @@ import {
   applyDevicePurchaseFromAccount,
   applyDiscrepancySettlementState,
   applyDispatchState,
+  applyInternalAccountTransferState,
   applyPreDispatchCancelOrReject,
   applyReceiveState,
   applyReturnState,
@@ -347,6 +348,16 @@ interface MobiCartContextValue {
     purchaseId: string;
     deviceTitle: string;
   }) => Promise<void>;
+  executeInternalAccountTransfer: (params: {
+    branchId: string;
+    fromAccountType: BranchAccountType;
+    toAccountType: BranchAccountType;
+    amountRupees: number;
+    chargesRupees?: number;
+    paymentMethod: string;
+    externalReferenceNumber?: string;
+    remarks?: string;
+  }) => Promise<string>;
   createPurchaseOrder: (po: Omit<PurchaseOrder, 'id' | 'poNumber' | 'createdAt'>) => Promise<void>;
   receivePurchaseOrder: (po: PurchaseOrder) => Promise<void>;
   recordExpense: (exp: Omit<ExpenseEntry, 'id'>) => Promise<void>;
@@ -3481,6 +3492,99 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
   };
 
+  const executeInternalAccountTransfer = async (params: {
+    branchId: string;
+    fromAccountType: BranchAccountType;
+    toAccountType: BranchAccountType;
+    amountRupees: number;
+    chargesRupees?: number;
+    paymentMethod: string;
+    externalReferenceNumber?: string;
+    remarks?: string;
+  }): Promise<string> => {
+    if (!canAccessBranchForFunds(params.branchId)) {
+      throw new Error('You do not have access to this branch.');
+    }
+    const refId = await generateSeqNumber('INTERNAL_TRANSFER', 'INT');
+    const srcId = makeBranchAccountId(params.branchId, params.fromAccountType);
+    const dstId = makeBranchAccountId(params.branchId, params.toAccountType);
+    const srcRef = doc(db, Collections.BRANCH_ACCOUNTS, srcId);
+    const dstRef = doc(db, Collections.BRANCH_ACCOUNTS, dstId);
+    const chargePaise = toPaise(params.chargesRupees || 0);
+
+    await runTransaction(db, async (tx) => {
+      const [srcSnap, dstSnap] = await Promise.all([tx.get(srcRef), tx.get(dstRef)]);
+      const srcAcc: BranchAccount = srcSnap.exists()
+        ? (srcSnap.data() as BranchAccount)
+        : {
+            id: srcId,
+            branchId: params.branchId,
+            accountType: params.fromAccountType,
+            accountName: `${branchName(params.branchId)} ${ACCOUNT_LABELS[params.fromAccountType]}`,
+            balancePaise: 0,
+            balance: 0,
+            inTransitOutPaise: 0,
+            updatedAt: Date.now()
+          };
+      const dstAcc: BranchAccount = dstSnap.exists()
+        ? (dstSnap.data() as BranchAccount)
+        : {
+            id: dstId,
+            branchId: params.branchId,
+            accountType: params.toAccountType,
+            accountName: `${branchName(params.branchId)} ${ACCOUNT_LABELS[params.toAccountType]}`,
+            balancePaise: 0,
+            balance: 0,
+            inTransitOutPaise: 0,
+            updatedAt: Date.now()
+          };
+
+      const res = applyInternalAccountTransferState({
+        sourceAccount: srcAcc,
+        destAccount: dstAcc,
+        amountPaise: toPaise(params.amountRupees),
+        chargesPaise: chargePaise,
+        paymentMethod: params.paymentMethod,
+        referenceId: refId,
+        externalReferenceNumber: params.externalReferenceNumber,
+        remarks: params.remarks,
+        branchNameLabel: branchName(params.branchId),
+        actor: { id: currentUser?.id || '', name: currentUser?.name || 'Admin' },
+        now: Date.now(),
+        idFactory: (prefix) => doc(collection(db, Collections.BRANCH_FUND_LEDGER)).id || `${prefix}_${Date.now()}`
+      });
+
+      tx.set(srcRef, res.sourceAccount);
+      tx.set(dstRef, res.destAccount);
+      for (const entry of res.ledgerEntries) {
+        tx.set(doc(db, Collections.BRANCH_FUND_LEDGER, entry.id), stripUndefined(entry));
+      }
+      if (chargePaise > 0) {
+        const expRef = doc(collection(db, Collections.EXPENSES));
+        tx.set(expRef, {
+          id: expRef.id,
+          branchId: params.branchId,
+          category: 'Other',
+          amount: fromPaise(chargePaise),
+          paymentMode: params.fromAccountType === 'cash_drawer' ? 'Cash' : 'Bank',
+          isPettyCash: params.fromAccountType === 'cash_drawer',
+          description: `Charges on internal transfer ${refId} (${ACCOUNT_LABELS[params.fromAccountType]} → ${ACCOUNT_LABELS[params.toAccountType]})`,
+          recordedBy: currentUser?.name || 'Admin',
+          timestamp: Date.now()
+        });
+      }
+    });
+
+    await logAudit({
+      action: 'INTERNAL_ACCOUNT_TRANSFER',
+      module: 'Cash & Wallet Management',
+      severity: 'info',
+      branchId: params.branchId,
+      summary: `${refId}: ${formatPaiseINR(toPaise(params.amountRupees))} (${ACCOUNT_LABELS[params.fromAccountType]} → ${ACCOUNT_LABELS[params.toAccountType]})`
+    });
+    return refId;
+  };
+
   const scopedBranchAccounts = useMemo(
     () => (selectedBranchId === 'ALL' && activeRole.branchRestriction === 'ALL_BRANCHES' ? rawBranchAccounts : branchScopeFilter(rawBranchAccounts)),
     [rawBranchAccounts, selectedBranchId, activeRole, currentUser]
@@ -3850,6 +3954,7 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         returnBranchFundTransfer,
         settleBranchFundDiscrepancy,
         recordBranchAccountDevicePurchase,
+        executeInternalAccountTransfer,
         createPurchaseOrder,
         receivePurchaseOrder,
         recordExpense,
