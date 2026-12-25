@@ -28,6 +28,8 @@ export const AdminGovernancePage: React.FC<{ section: 'audit' | 'governance' }> 
 
   const [severityFilter, setSeverityFilter] = useState('All');
   const [branchNameInput, setBranchNameInput] = useState('');
+  const [branchCodeInput, setBranchCodeInput] = useState('');
+  const [branchAddressInput, setBranchAddressInput] = useState('');
   const [shopNameInput, setShopNameInput] = useState(shopConfig.shopName);
   const [gstinInput, setGstinInput] = useState(shopConfig.gstin);
 
@@ -216,19 +218,39 @@ export const AdminGovernancePage: React.FC<{ section: 'audit' | 'governance' }> 
 
         <div className="space-y-3 rounded-2xl bg-white p-5 shadow-sm">
           <h2 className="text-sm font-extrabold">Branches ({branches.length})</h2>
-          <div className="flex gap-2">
-            <input value={branchNameInput} onChange={(e) => setBranchNameInput(e.target.value)} placeholder="New Branch Name" className="flex-1 rounded-xl border px-3 py-2" />
-            <button
-              onClick={async () => {
-                if (!branchNameInput.trim()) return;
-                await saveBranch({ id: `branch-${Date.now()}`, name: branchNameInput.trim(), code: branchNameInput.slice(0, 4).toUpperCase(), address: '', phone: '', gstin: shopConfig.gstin, isHeadquarters: false, isActive: true, createdAt: Date.now() });
-                setBranchNameInput('');
-                showToast('Branch created');
-              }}
-              className="rounded-xl bg-[#171717] px-4 py-2 font-bold text-white"
-            >
-              Add Branch
-            </button>
+          <div className="space-y-2">
+            <div className="flex flex-wrap gap-2">
+              <input value={branchNameInput} onChange={(e) => setBranchNameInput(e.target.value)} placeholder="New Branch Name *" className="min-w-[160px] flex-1 rounded-xl border px-3 py-2" />
+              <input value={branchCodeInput} onChange={(e) => setBranchCodeInput(e.target.value.toUpperCase())} placeholder="Code (Opt)" className="w-28 rounded-xl border px-3 py-2 uppercase" />
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <input value={branchAddressInput} onChange={(e) => setBranchAddressInput(e.target.value)} placeholder="Full Branch Address (with PIN)" className="min-w-[200px] flex-1 rounded-xl border px-3 py-2" />
+              <button
+                onClick={async () => {
+                  const cleanName = branchNameInput.trim();
+                  if (!cleanName) return;
+                  const cleanCode = branchCodeInput.trim().toUpperCase() || cleanName.replace(/[^A-Za-z0-9]/g, '').slice(0, 4).toUpperCase();
+                  await saveBranch({
+                    id: `branch-${Date.now()}`,
+                    name: cleanName,
+                    code: cleanCode,
+                    address: branchAddressInput.trim(),
+                    phone: '',
+                    gstin: shopConfig.gstin,
+                    isHeadquarters: branches.length === 0,
+                    isActive: true,
+                    createdAt: Date.now()
+                  });
+                  setBranchNameInput('');
+                  setBranchCodeInput('');
+                  setBranchAddressInput('');
+                  showToast(`Branch "${cleanName}" created`);
+                }}
+                className="rounded-xl bg-[#171717] px-4 py-2 font-bold text-white"
+              >
+                Add Branch
+              </button>
+            </div>
           </div>
           <div className="mc-table-shell">
             <div className="overflow-x-auto">
@@ -237,6 +259,7 @@ export const AdminGovernancePage: React.FC<{ section: 'audit' | 'governance' }> 
                   <tr>
                     <th>Branch Name</th>
                     <th>Code</th>
+                    <th>Address</th>
                     <th>Status</th>
                   </tr>
                 </thead>
@@ -245,8 +268,9 @@ export const AdminGovernancePage: React.FC<{ section: 'audit' | 'governance' }> 
                     <tr key={b.id}>
                       <td className="font-medium text-[#171717]">{b.name}</td>
                       <td className="font-mono text-[12px] text-[#646464] mc-num">{b.code || b.id}</td>
+                      <td className="wrap-content max-w-[260px] text-[12px] text-[#525252]">{b.address || '—'}</td>
                       <td>
-                        <span className="inline-flex rounded-full bg-[#DCE8E2] px-2.5 py-0.5 text-[11px] font-medium text-[#1A4A33]">
+                        <span className="inline-flex rounded-full bg-[#DCF2E4] px-2.5 py-0.5 text-[11px] font-medium text-[#23613D]">
                           {b.isActive === false ? 'Inactive' : 'Active'}
                         </span>
                       </td>
