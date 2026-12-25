@@ -1,9 +1,12 @@
-import type {
-  BranchAccount,
-  BranchAccountType,
-  BranchFundLedgerEntry,
-  BranchFundTransfer,
-  BranchTransferStatus
+import {
+  TransactionType,
+  type BranchAccount,
+  type BranchAccountType,
+  type BranchFundLedgerEntry,
+  type BranchFundTransfer,
+  type BranchTransferStatus,
+  type ExpenseEntry,
+  type Transaction
 } from '../types/models';
 
 export const ACCOUNT_LABELS: Record<BranchAccountType, string> = {
@@ -995,5 +998,388 @@ export function applyInternalAccountTransferState(params: {
       updatedBy: actor.name
     },
     ledgerEntries
+  };
+}
+
+/**
+ * Exact non-double-counting split of a Transaction's paid amount into Cash Drawer vs Business Wallet (paise).
+ * Handles Cash, UPI, Card, Bank, Split, Credit/Due (advance only), and Finance modes.
+ */
+export function splitTransactionCashWalletPaise(t: Pick<Transaction, 'cashAmount' | 'upiAmount' | 'cardAmount' | 'paidAmount' | 'paymentMode'>): {
+  cashPaise: number;
+  walletPaise: number;
+} {
+  const mode = (t.paymentMode || '').trim().toLowerCase();
+  const cashExp = Math.max(0, Number(t.cashAmount || 0));
+  const upiExp = Math.max(0, Number(t.upiAmount || 0));
+  const cardExp = Math.max(0, Number(t.cardAmount || 0));
+  const paid = Math.max(0, Number(t.paidAmount || 0));
+  const explicitSum = cashExp + upiExp + cardExp;
+
+  if (explicitSum > 0) {
+    const remainder = Math.max(0, paid - explicitSum);
+    const isCashMode = mode === 'cash';
+    const isSplitMode = mode.includes('split');
+    const cash = cashExp + (isCashMode ? remainder : isSplitMode && upiExp + cardExp === 0 ? remainder : 0);
+    const wallet = upiExp + cardExp + (!isCashMode && !(isSplitMode && upiExp + cardExp === 0) ? remainder : 0);
+    return { cashPaise: toPaise(cash), walletPaise: toPaise(wallet) };
+  }
+
+  if (paid <= 0) return { cashPaise: 0, walletPaise: 0 };
+  if (mode === 'cash') return { cashPaise: toPaise(paid), walletPaise: 0 };
+  // UPI, Card, Bank, Finance (with down/paid amount), or non-cash Credit advance go to Business Wallet
+  return { cashPaise: 0, walletPaise: toPaise(paid) };
+}
+
+export interface UnifiedAccountRow {
+  id: string;
+  branchId: string;
+  accountType: BranchAccountType;
+  source: 'fund_ledger' | 'sale' | 'purchase' | 'expense';
+  transactionType: string;
+  direction: 'credit' | 'debit';
+  amountPaise: number;
+  balanceBeforePaise: number;
+  balanceAfterPaise: number;
+  referenceId: string;
+  description: string;
+  recordedBy: string;
+  timestamp: number;
+  isPreBaseline: boolean;
+}
+
+export interface UnifiedAccountSummary {
+  totalCashPaise: number;
+  totalWalletPaise: number;
+  totalAvailablePaise: number;
+  totalInTransitPaise: number;
+  totalTrackedFundsPaise: number;
+  pendingIncomingCount: number;
+  pendingOutgoingCount: number;
+  completedCount: number;
+  disputedCount: number;
+  rowsByAccount: Record<BranchAccountType, UnifiedAccountRow[]>;
+  byBranch: Record<
+    string,
+    BranchFundSummary & {
+      hasBaselineAccount: boolean;
+      tradeCashInPaise: number;
+      tradeCashOutPaise: number;
+      tradeWalletInPaise: number;
+      tradeWalletOutPaise: number;
+    }
+  >;
+}
+
+/**
+ * Computes real-time Cash Drawer & Business Wallet balances and running ledgers combining:
+ *  - Explicit branch_accounts & branch_fund_ledger (Opening Balance, Adjustments, Transfers)
+ *  - Live POS Sales (Phone Sale -> credit Cash Drawer / Business Wallet)
+ *  - Live Device Purchases (Customer Buy / Dealer Buy -> debit, deduped against Device Purchase Out)
+ *  - Live Operating / Petty Expenses (debit, deduped against mirrored Transfer Charge Expenses)
+ *
+ * Baseline rule (prevents double-counting once an Opening Balance / Adjustment is set):
+ *  - If a branch account has an Opening Balance / Balance Adjustment entry at time T, only trades/expenses
+ *    with timestamp > T are layered on top of that account's Firestore balancePaise.
+ *  - If NO Opening Balance / Balance Adjustment exists yet for that branch account, ALL trades & expenses
+ *    for that branch are included in the live balance so sales immediately show up!
+ */
+export function computeUnifiedAccountActivity(params: {
+  branchIds: string[];
+  accounts: BranchAccount[];
+  transfers: BranchFundTransfer[];
+  fundLedger: BranchFundLedgerEntry[];
+  transactions: Transaction[];
+  expenses: ExpenseEntry[];
+  nowMs?: number;
+}): UnifiedAccountSummary {
+  const { branchIds, accounts, transfers, fundLedger, transactions, expenses, nowMs = Date.now() } = params;
+  const startOfToday = new Date(nowMs);
+  startOfToday.setHours(0, 0, 0, 0);
+  const todayStartMs = startOfToday.getTime();
+  const branchSet = new Set(branchIds);
+
+  // Determine latest Opening Balance / Balance Adjustment timestamp per branch+account
+  const baselineAt = new Map<string, number>();
+  const purchasedInLedger = new Set<string>();
+  const explicitAccountIds = new Set<string>();
+  const accountBasePaise = new Map<string, number>();
+
+  for (const acc of accounts) {
+    if (!branchSet.has(acc.branchId)) continue;
+    explicitAccountIds.add(acc.id);
+    accountBasePaise.set(acc.id, acc.balancePaise || 0);
+  }
+
+  for (const e of fundLedger) {
+    if (!branchSet.has(e.branchId)) continue;
+    if (e.transactionType === 'Opening Balance' || e.transactionType === 'Balance Adjustment') {
+      const prev = baselineAt.get(e.accountId) || 0;
+      if (e.timestamp > prev) baselineAt.set(e.accountId, e.timestamp);
+    }
+    if (e.transactionType === 'Device Purchase Out') {
+      if (e.purchaseId) purchasedInLedger.add(e.purchaseId);
+      if (e.referenceId) purchasedInLedger.add(e.referenceId);
+    }
+  }
+
+  const byBranch: UnifiedAccountSummary['byBranch'] = {};
+  const ensureBranch = (bid: string) => {
+    if (!byBranch[bid]) {
+      byBranch[bid] = {
+        branchId: bid,
+        cashBalancePaise: 0,
+        walletBalancePaise: 0,
+        totalAvailablePaise: 0,
+        incomingCount: 0,
+        outgoingCount: 0,
+        inTransitOutPaise: 0,
+        expectedInPaise: 0,
+        devicePurchasesCashPaise: 0,
+        devicePurchasesWalletPaise: 0,
+        todayInflowPaise: 0,
+        todayOutflowPaise: 0,
+        pendingApprovalsCount: 0,
+        pendingReceiptsCount: 0,
+        disputedCount: 0,
+        hasBaselineAccount: false,
+        tradeCashInPaise: 0,
+        tradeCashOutPaise: 0,
+        tradeWalletInPaise: 0,
+        tradeWalletOutPaise: 0
+      };
+    }
+    return byBranch[bid];
+  };
+
+  for (const bid of branchIds) {
+    const b = ensureBranch(bid);
+    const cashId = makeBranchAccountId(bid, 'cash_drawer');
+    const walletId = makeBranchAccountId(bid, 'business_wallet');
+    b.cashBalancePaise = accountBasePaise.get(cashId) || 0;
+    b.walletBalancePaise = accountBasePaise.get(walletId) || 0;
+    b.hasBaselineAccount = explicitAccountIds.has(cashId) || explicitAccountIds.has(walletId);
+  }
+
+  const allRows: Omit<UnifiedAccountRow, 'balanceBeforePaise' | 'balanceAfterPaise'>[] = [];
+
+  // 1. Explicit fund ledger entries
+  for (const e of fundLedger) {
+    if (!branchSet.has(e.branchId)) continue;
+    const b = ensureBranch(e.branchId);
+    if (e.transactionType === 'Device Purchase Out') {
+      if (e.accountType === 'cash_drawer') b.devicePurchasesCashPaise += e.amountPaise;
+      else b.devicePurchasesWalletPaise += e.amountPaise;
+    }
+    if (e.timestamp >= todayStartMs) {
+      if (e.direction === 'credit') b.todayInflowPaise += e.amountPaise;
+      else b.todayOutflowPaise += e.amountPaise;
+    }
+    allRows.push({
+      id: `fl-${e.id}`,
+      branchId: e.branchId,
+      accountType: e.accountType,
+      source: 'fund_ledger',
+      transactionType: e.transactionType,
+      direction: e.direction,
+      amountPaise: e.amountPaise,
+      referenceId: e.referenceId,
+      description: e.description,
+      recordedBy: e.recordedBy || 'Admin',
+      timestamp: e.timestamp,
+      isPreBaseline: false
+    });
+  }
+
+  // 2. Live Trade Transactions (Phone Sale -> credit, Customer/Dealer Buy -> debit)
+  for (const t of transactions) {
+    if (!branchSet.has(t.branchId)) continue;
+    const isSale = t.type === TransactionType.PHONE_SALE;
+    const isBuy = t.type === TransactionType.CUSTOMER_BUY || t.type === TransactionType.DEALER_BUY;
+    if (!isSale && !isBuy) continue;
+
+    if (isBuy && t.invoiceNumber && purchasedInLedger.has(t.invoiceNumber)) continue;
+
+    const { cashPaise, walletPaise } = splitTransactionCashWalletPaise(t);
+    const b = ensureBranch(t.branchId);
+
+    const pushTradeRow = (accType: BranchAccountType, amtPaise: number) => {
+      if (amtPaise <= 0) return;
+      const accId = makeBranchAccountId(t.branchId, accType);
+      const cut = baselineAt.get(accId);
+      const isPreBaseline = cut !== undefined ? t.timestamp <= cut : false;
+
+      if (isSale) {
+        if (accType === 'cash_drawer') b.tradeCashInPaise += amtPaise;
+        else b.tradeWalletInPaise += amtPaise;
+        if (!isPreBaseline) {
+          if (accType === 'cash_drawer') b.cashBalancePaise += amtPaise;
+          else b.walletBalancePaise += amtPaise;
+        }
+        if (t.timestamp >= todayStartMs) b.todayInflowPaise += amtPaise;
+      } else {
+        if (accType === 'cash_drawer') {
+          b.tradeCashOutPaise += amtPaise;
+          b.devicePurchasesCashPaise += amtPaise;
+        } else {
+          b.tradeWalletOutPaise += amtPaise;
+          b.devicePurchasesWalletPaise += amtPaise;
+        }
+        if (!isPreBaseline) {
+          if (accType === 'cash_drawer') b.cashBalancePaise -= amtPaise;
+          else b.walletBalancePaise -= amtPaise;
+        }
+        if (t.timestamp >= todayStartMs) b.todayOutflowPaise += amtPaise;
+      }
+
+      allRows.push({
+        id: `tx-${t.id}-${accType}`,
+        branchId: t.branchId,
+        accountType: accType,
+        source: isSale ? 'sale' : 'purchase',
+        transactionType: isSale ? 'Phone Sale' : t.type === TransactionType.DEALER_BUY ? 'Dealer Buy' : 'Customer Buy',
+        direction: isSale ? 'credit' : 'debit',
+        amountPaise: amtPaise,
+        referenceId: t.invoiceNumber || '—',
+        description: `${t.itemTitle}${t.partyName ? ` · ${t.partyName}` : ''}${t.imei ? ` (${String(t.imei).slice(-5)})` : ''}${t.paymentMode ? ` · ${t.paymentMode}` : ''}`,
+        recordedBy: t.staffName || '—',
+        timestamp: t.timestamp,
+        isPreBaseline
+      });
+    };
+
+    pushTradeRow('cash_drawer', cashPaise);
+    pushTradeRow('business_wallet', walletPaise);
+  }
+
+  // 3. Operating & Petty Cash Expenses (dedup mirrored transfer charge expenses)
+  for (const ex of expenses) {
+    if (!branchSet.has(ex.branchId)) continue;
+    const desc = ex.description || '';
+    if (desc.startsWith('Transfer charges for ') || desc.startsWith('Charges on internal transfer ')) continue;
+    const amtPaise = toPaise(Number(ex.amount || 0));
+    if (amtPaise <= 0) continue;
+
+    const accType: BranchAccountType =
+      ex.isPettyCash || (ex.paymentMode || '').toLowerCase() === 'cash' ? 'cash_drawer' : 'business_wallet';
+    const accId = makeBranchAccountId(ex.branchId, accType);
+    const cut = baselineAt.get(accId);
+    const isPreBaseline = cut !== undefined ? ex.timestamp <= cut : false;
+    const b = ensureBranch(ex.branchId);
+
+    if (accType === 'cash_drawer') b.tradeCashOutPaise += amtPaise;
+    else b.tradeWalletOutPaise += amtPaise;
+
+    if (!isPreBaseline) {
+      if (accType === 'cash_drawer') b.cashBalancePaise -= amtPaise;
+      else b.walletBalancePaise -= amtPaise;
+    }
+    if (ex.timestamp >= todayStartMs) b.todayOutflowPaise += amtPaise;
+
+    allRows.push({
+      id: `ex-${ex.id}`,
+      branchId: ex.branchId,
+      accountType: accType,
+      source: 'expense',
+      transactionType: `Expense (${ex.category})`,
+      direction: 'debit',
+      amountPaise: amtPaise,
+      referenceId: 'EXP',
+      description: desc || ex.category,
+      recordedBy: ex.recordedBy || 'Admin',
+      timestamp: ex.timestamp,
+      isPreBaseline
+    });
+  }
+
+  // Compute running Before/After per branch+account chronologically, then sort newest-first for UI
+  const runningBal = new Map<string, number>();
+  const chronological = [...allRows].sort((a, b) => a.timestamp - b.timestamp);
+  const computedRows: UnifiedAccountRow[] = chronological.map((row) => {
+    const key = `${row.branchId}__${row.accountType}`;
+    if (row.transactionType === 'Opening Balance' || row.transactionType === 'Balance Adjustment') {
+      // Exact snapshot from fundLedger takes precedence
+      const match = fundLedger.find((f) => `fl-${f.id}` === row.id);
+      const before = match ? match.balanceBeforePaise : runningBal.get(key) || 0;
+      const after = match ? match.balanceAfterPaise : before + (row.direction === 'credit' ? row.amountPaise : -row.amountPaise);
+      runningBal.set(key, after);
+      return { ...row, balanceBeforePaise: before, balanceAfterPaise: after };
+    }
+    const before = runningBal.get(key) || 0;
+    const after = row.direction === 'credit' ? before + row.amountPaise : before - row.amountPaise;
+    if (!row.isPreBaseline || baselineAt.get(key) === undefined) {
+      runningBal.set(key, after);
+    }
+    return { ...row, balanceBeforePaise: before, balanceAfterPaise: after };
+  });
+
+  const rowsByAccount: Record<BranchAccountType, UnifiedAccountRow[]> = {
+    cash_drawer: computedRows.filter((r) => r.accountType === 'cash_drawer').sort((a, b) => b.timestamp - a.timestamp),
+    business_wallet: computedRows.filter((r) => r.accountType === 'business_wallet').sort((a, b) => b.timestamp - a.timestamp)
+  };
+
+  // Compute transfer pipeline & total company sums
+  let totalCashPaise = 0;
+  let totalWalletPaise = 0;
+  for (const bid of branchIds) {
+    const b = ensureBranch(bid);
+    b.totalAvailablePaise = b.cashBalancePaise + b.walletBalancePaise;
+    totalCashPaise += b.cashBalancePaise;
+    totalWalletPaise += b.walletBalancePaise;
+  }
+
+  let totalInTransitPaise = 0;
+  let pendingIncomingCount = 0;
+  let pendingOutgoingCount = 0;
+  let completedCount = 0;
+  let disputedCount = 0;
+
+  const activeInTransitStatuses = new Set<BranchTransferStatus>([
+    'In Transit',
+    'Pending Receipt',
+    'Partially Received',
+    'Disputed'
+  ]);
+
+  for (const t of transfers) {
+    const sendB = ensureBranch(t.sendingBranchId);
+    const recvB = ensureBranch(t.receivingBranchId);
+    if (t.status === 'Pending Approval') {
+      sendB.pendingApprovalsCount += 1;
+    }
+    if (activeInTransitStatuses.has(t.status)) {
+      const out = Math.max(0, t.outstandingInTransitPaise || 0);
+      totalInTransitPaise += out;
+      sendB.outgoingCount += 1;
+      sendB.inTransitOutPaise += out;
+      recvB.incomingCount += 1;
+      recvB.expectedInPaise += out;
+      recvB.pendingReceiptsCount += 1;
+      pendingOutgoingCount += 1;
+      pendingIncomingCount += 1;
+    }
+    if (t.status === 'Disputed') {
+      disputedCount += 1;
+      sendB.disputedCount += 1;
+      recvB.disputedCount += 1;
+    }
+    if (t.status === 'Completed') {
+      completedCount += 1;
+    }
+  }
+
+  const totalAvailablePaise = totalCashPaise + totalWalletPaise;
+  return {
+    totalCashPaise,
+    totalWalletPaise,
+    totalAvailablePaise,
+    totalInTransitPaise,
+    totalTrackedFundsPaise: totalAvailablePaise + totalInTransitPaise,
+    pendingIncomingCount,
+    pendingOutgoingCount,
+    completedCount,
+    disputedCount,
+    rowsByAccount,
+    byBranch
   };
 }

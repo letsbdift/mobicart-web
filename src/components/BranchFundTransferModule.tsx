@@ -26,7 +26,7 @@ import type {
 } from '../types/models';
 import {
   ACCOUNT_LABELS,
-  computeCompanyFundSummary,
+  computeUnifiedAccountActivity,
   formatPaiseINR,
   fromPaise,
   getAllowedMethodsForCombo,
@@ -97,6 +97,8 @@ export const BranchFundTransferModule: React.FC<{
     allBranchAccounts,
     branchFundTransfers,
     branchFundLedger,
+    transactions,
+    expenses,
     selectedBranchId,
     branchName,
     uploadCompressedImage,
@@ -125,17 +127,19 @@ export const BranchFundTransferModule: React.FC<{
     [authorizedBranches, selectedBranchId]
   );
 
-  // Company-wide & per-branch summary computed from exact integer paise
+  // Company-wide & per-branch live summary computed from exact integer paise (accounts + sales + buys + expenses)
   const summary = useMemo(() => {
     const ids = visibleBranches.map((b) => b.id);
     const idSet = new Set(ids);
-    return computeCompanyFundSummary(
-      ids,
-      allBranchAccounts.filter((a) => idSet.has(a.branchId)),
-      branchFundTransfers,
-      branchFundLedger
-    );
-  }, [visibleBranches, allBranchAccounts, branchFundTransfers, branchFundLedger]);
+    return computeUnifiedAccountActivity({
+      branchIds: ids,
+      accounts: allBranchAccounts.filter((a) => idSet.has(a.branchId)),
+      transfers: branchFundTransfers,
+      fundLedger: branchFundLedger,
+      transactions,
+      expenses
+    });
+  }, [visibleBranches, allBranchAccounts, branchFundTransfers, branchFundLedger, transactions, expenses]);
 
   const accountBalancePaise = (branchId: string, accountType: BranchAccountType): number => {
     const id = makeBranchAccountId(branchId, accountType);
@@ -445,13 +449,13 @@ export const BranchFundTransferModule: React.FC<{
           <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-5">
             <div className="rounded-[18px] border border-[#E2E2E2] bg-[#EEEEEE] p-4">
               <p className="text-[11px] font-semibold uppercase tracking-wide text-[#646464]">Total Cash (Branches)</p>
-              <p className="metric-value mt-1.5 text-[#171717]">{formatPaiseINR(summary.totalCashPaise)}</p>
-              <p className="mt-1 text-[11px] text-[#737373]">Sum of Cash Drawers</p>
+              <p className={`metric-value mt-1.5 ${summary.totalCashPaise < 0 ? 'mc-loss' : 'text-[#171717]'}`}>{formatPaiseINR(summary.totalCashPaise)}</p>
+              <p className="mt-1 text-[11px] text-[#737373]">Live Cash Drawers + Sales</p>
             </div>
             <div className="rounded-[18px] border border-[#E2E2E2] bg-[#EEEEEE] p-4">
               <p className="text-[11px] font-semibold uppercase tracking-wide text-[#646464]">Total Wallet (Branches)</p>
-              <p className="metric-value mt-1.5 text-[#171717]">{formatPaiseINR(summary.totalWalletPaise)}</p>
-              <p className="mt-1 text-[11px] text-[#737373]">Sum of Business Wallets</p>
+              <p className={`metric-value mt-1.5 ${summary.totalWalletPaise < 0 ? 'mc-loss' : 'text-[#171717]'}`}>{formatPaiseINR(summary.totalWalletPaise)}</p>
+              <p className="mt-1 text-[11px] text-[#737373]">Live Business Wallets + UPI/Card</p>
             </div>
             <div className="rounded-[18px] border border-[#E2E2E2] bg-[#FFF1D6] p-4">
               <p className="text-[11px] font-semibold uppercase tracking-wide text-[#855500]">Funds in Transit</p>
@@ -495,14 +499,16 @@ export const BranchFundTransferModule: React.FC<{
           {allBranchAccounts.length === 0 && branchFundLedger.length === 0 && visibleBranches.length > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-[18px] border border-[#E2E2E2] bg-white px-4 py-3 text-xs">
               <p className="text-[#525252]">
-                <strong className="text-[#171717]">No opening balances initialized yet.</strong> Historical POS sales and buybacks stay in Sales History &amp; Device Purchase Ledger. Set each branch&apos;s starting Cash Drawer &amp; Business Wallet below.
+                <strong className="text-[#171717]">Showing live trade flow (Sales − Buys &amp; Expenses).</strong> Set opening balances to lock an audited starting float for branch-to-branch &amp; internal fund transfers.
               </p>
               {(isAdmin || isSuperAdmin || currentUser?.isCashHandler) && (
                 <button
                   type="button"
                   onClick={() => {
-                    setBalModal({ branchId: visibleBranches[0].id, accountType: 'cash_drawer' });
-                    setBalAmount('0');
+                    const first = visibleBranches[0];
+                    const liveCash = summary.byBranch[first.id]?.cashBalancePaise || 0;
+                    setBalModal({ branchId: first.id, accountType: 'cash_drawer' });
+                    setBalAmount(String(Math.max(0, fromPaise(liveCash))));
                     setBalNote('Initial opening balance');
                     setBalError('');
                   }}
@@ -572,9 +578,9 @@ export const BranchFundTransferModule: React.FC<{
                               </div>
                             </div>
                           </td>
-                          <td className="numeric font-semibold text-[#171717]">{formatPaiseINR(s?.cashBalancePaise || 0)}</td>
-                          <td className="numeric font-semibold text-[#171717]">{formatPaiseINR(s?.walletBalancePaise || 0)}</td>
-                          <td className="numeric font-bold text-[#171717]">{formatPaiseINR(s?.totalAvailablePaise || 0)}</td>
+                          <td className={`numeric font-semibold ${(s?.cashBalancePaise || 0) < 0 ? 'mc-loss' : 'text-[#171717]'}`}>{formatPaiseINR(s?.cashBalancePaise || 0)}</td>
+                          <td className={`numeric font-semibold ${(s?.walletBalancePaise || 0) < 0 ? 'mc-loss' : 'text-[#171717]'}`}>{formatPaiseINR(s?.walletBalancePaise || 0)}</td>
+                          <td className={`numeric font-bold ${(s?.totalAvailablePaise || 0) < 0 ? 'mc-loss' : 'text-[#171717]'}`}>{formatPaiseINR(s?.totalAvailablePaise || 0)}</td>
                           <td className="numeric text-[#855500]">{formatPaiseINR(s?.inTransitOutPaise || 0)}</td>
                           <td className="numeric text-[#525252]">{formatPaiseINR(s?.expectedInPaise || 0)}</td>
                           <td className="numeric text-[11px] leading-tight whitespace-nowrap">

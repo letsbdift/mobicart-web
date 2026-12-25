@@ -492,6 +492,9 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
       const useLotSale = isBulkSale || cartDevices.length > 1;
       const partyGstinValue = isBulkSale ? (includeGst ? gstin.trim().toUpperCase() : '') : gstin.trim().toUpperCase();
 
+      const todayLocal = new Date().toLocaleDateString('en-CA');
+      const saleTimestamp = sellingDate === todayLocal ? Date.now() : new Date(sellingDate).getTime();
+
       const txn = useLotSale
         ? await sellDealerLotPos({
             items: cartDevices.map((d) => ({ device: d, sellingPrice: priceOf(d) })),
@@ -507,7 +510,7 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
             paymentMode,
             warrantyDays: Number(warrantyDays) || 7,
             gstTreatment: effectiveGstTreatment,
-            sellingDate: new Date(sellingDate).getTime()
+            sellingDate: saleTimestamp
           })
         : await sellPhonePos({
             device: cartDevices[0],
@@ -526,7 +529,7 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
             gstTreatment: effectiveGstTreatment,
             overrideCodeUsed: overrideCodeInput || activeOverride?.overrideCode || '',
             overrideRequestId: activeOverride?.id,
-            sellingDate: new Date(sellingDate).getTime()
+            sellingDate: saleTimestamp
           });
 
       setCompletedTxn(txn);

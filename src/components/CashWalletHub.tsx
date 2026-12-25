@@ -23,11 +23,12 @@ import { useMobiCart } from '../context/MobiCartContext';
 import { TransactionType, type BranchAccountType, type ExpenseEntry } from '../types/models';
 import {
   ACCOUNT_LABELS,
-  computeCompanyFundSummary,
+  computeUnifiedAccountActivity,
   formatPaiseINR,
   fromPaise,
   getAllowedMethodsForCombo,
   makeBranchAccountId,
+  splitTransactionCashWalletPaise,
   toPaise
 } from '../services/branchFundAccounting';
 import { formatCurrency, formatDateTime } from '../services/gstAndMath';
@@ -168,16 +169,24 @@ export const CashWalletHub: React.FC = () => {
   const summary = useMemo(() => {
     const branchIds = visibleBranches.map((b) => b.id);
     const idSet = new Set(branchIds);
-    return computeCompanyFundSummary(
+    return computeUnifiedAccountActivity({
       branchIds,
-      allBranchAccounts.filter((a) => idSet.has(a.branchId)),
-      branchFundTransfers,
-      branchFundLedger
-    );
-  }, [visibleBranches, allBranchAccounts, branchFundTransfers, branchFundLedger]);
+      accounts: allBranchAccounts.filter((a) => idSet.has(a.branchId)),
+      transfers: branchFundTransfers,
+      fundLedger: branchFundLedger,
+      transactions,
+      expenses
+    });
+  }, [visibleBranches, allBranchAccounts, branchFundTransfers, branchFundLedger, transactions, expenses]);
 
   const getBalPaise = (branchId: string, type: BranchAccountType) =>
     allBranchAccounts.find((a) => a.id === makeBranchAccountId(branchId, type))?.balancePaise || 0;
+
+  const getLiveBalPaise = (branchId: string, type: BranchAccountType) => {
+    const b = summary.byBranch[branchId];
+    if (!b) return getBalPaise(branchId, type);
+    return type === 'cash_drawer' ? b.cashBalancePaise : b.walletBalancePaise;
+  };
 
   // Counters for nav badges
   const inTransitCount = branchFundTransfers.filter((t) =>
@@ -373,15 +382,14 @@ export const CashWalletHub: React.FC = () => {
     );
   };
 
-  // Single-account ledger view (Cash Drawer / Business Wallet)
+  // Single-account live ledger view (Cash Drawer / Business Wallet — includes live POS Sales, Buys, Expenses & Transfers)
   const renderAccountView = (accountType: BranchAccountType) => {
     const label = ACCOUNT_LABELS[accountType];
     const totalPaise = accountType === 'cash_drawer' ? summary.totalCashPaise : summary.totalWalletPaise;
-    const rows = branchFundLedger.filter((e) => {
-      if (e.accountType !== accountType) return false;
+    const rows = summary.rowsByAccount[accountType].filter((e) => {
       const q = acctSearch.trim().toLowerCase();
       if (!q) return true;
-      return `${e.referenceId} ${e.description} ${e.transactionType} ${e.recordedBy}`.toLowerCase().includes(q);
+      return `${e.referenceId} ${e.description} ${e.transactionType} ${e.recordedBy} ${branchName(e.branchId)}`.toLowerCase().includes(q);
     });
     const totalCredits = rows.filter((r) => r.direction === 'credit').reduce((a, r) => a + r.amountPaise, 0);
     const totalDebits = rows.filter((r) => r.direction === 'debit').reduce((a, r) => a + r.amountPaise, 0);
@@ -391,7 +399,7 @@ export const CashWalletHub: React.FC = () => {
         <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
           <div className="rounded-[18px] bg-[#171717] p-4 text-white">
             <p className="text-xs text-[#CCCCCC]">Total {label}</p>
-            <p className="metric-value mt-1 text-white">{formatPaiseINR(totalPaise)}</p>
+            <p className={`metric-value mt-1 ${totalPaise < 0 ? 'text-[#FCA5A5]' : 'text-white'}`}>{formatPaiseINR(totalPaise)}</p>
           </div>
           <div className="rounded-[18px] border border-[#E2E2E2] bg-[#EEEEEE] p-4">
             <p className="text-xs text-[#646464]">Total Credits (Inflow)</p>
@@ -406,19 +414,23 @@ export const CashWalletHub: React.FC = () => {
         {/* Per-Branch Cards */}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {visibleBranches.map((b) => {
-            const bal = getBalPaise(b.id, accountType);
+            const bal = getLiveBalPaise(b.id, accountType);
+            const hasExplicit = allBranchAccounts.some((a) => a.id === makeBranchAccountId(b.id, accountType));
             return (
               <div key={b.id} className="flex items-center justify-between rounded-[18px] border border-[#E2E2E2] bg-white p-4">
                 <div>
                   <p className="text-xs font-semibold text-[#646464]">{b.name}</p>
-                  <p className="mt-1 text-lg font-bold text-[#171717] mc-num">{formatPaiseINR(bal)}</p>
+                  <p className={`mt-1 text-lg font-bold mc-num ${bal < 0 ? 'mc-loss' : 'text-[#171717]'}`}>{formatPaiseINR(bal)}</p>
+                  <p className="mt-0.5 text-[10.5px] text-[#737373]">
+                    {hasExplicit ? 'Opening balance + live trades' : 'Live trade flow (no opening set)'}
+                  </p>
                 </div>
                 {(isAdmin || isSuperAdmin || currentUser?.isCashHandler) && (
                   <button
                     type="button"
                     onClick={() => {
                       setAdjTarget({ branchId: b.id, type: accountType });
-                      setAdjVal(String(fromPaise(bal)));
+                      setAdjVal(String(Math.max(0, fromPaise(bal))));
                       setAdjNote('');
                       setAdjError('');
                     }}
@@ -437,7 +449,7 @@ export const CashWalletHub: React.FC = () => {
           <input
             value={acctSearch}
             onChange={(e) => setAcctSearch(e.target.value)}
-            placeholder={`Search ${label} ledger by BTR-, INT-, PUR-, description...`}
+            placeholder={`Search ${label} by INV-, PUR-, BTR-, INT-, IMEI, customer...`}
             className="min-w-0 flex-1 border-0 bg-transparent px-2.5 py-2.5 text-xs focus:outline-none focus:ring-0"
           />
         </div>
@@ -462,10 +474,15 @@ export const CashWalletHub: React.FC = () => {
                 {rows.length === 0 ? (
                   <tr><td colSpan={9} className="py-10 text-center text-[#646464]">No {label} entries yet.</td></tr>
                 ) : rows.map((r) => (
-                  <tr key={r.id}>
+                  <tr key={r.id} className={r.isPreBaseline ? 'opacity-65' : ''}>
                     <td className="whitespace-nowrap mc-num">{formatDateTime(r.timestamp)}</td>
                     <td className="whitespace-nowrap">{branchName(r.branchId)}</td>
-                    <td className="whitespace-nowrap font-semibold">{r.transactionType}</td>
+                    <td className="whitespace-nowrap font-semibold">
+                      {r.transactionType}
+                      {r.isPreBaseline && (
+                        <span className="ml-1.5 rounded-full bg-[#DFDFDF] px-1.5 py-0.5 text-[9.5px] font-medium text-[#525252]">Pre-opening</span>
+                      )}
+                    </td>
                     <td className="whitespace-nowrap font-mono mc-num">{r.referenceId}</td>
                     <td className="wrap-content max-w-[280px] text-[#525252]">{r.description}</td>
                     <td className="numeric text-[#646464]">{formatPaiseINR(r.balanceBeforePaise)}</td>
@@ -492,27 +509,15 @@ export const CashWalletHub: React.FC = () => {
       .filter((t) => !q || `${t.invoiceNumber} ${t.itemTitle} ${t.imei} ${t.partyName} ${t.paymentMode}`.toLowerCase().includes(q));
     const splitSums = buyTxns.reduce(
       (acc, t) => {
-        const cashExplicit = Number(t.cashAmount || 0);
-        const upiExplicit = Number(t.upiAmount || 0);
-        const cardExplicit = Number(t.cardAmount || 0);
-        const paid = Number(t.paidAmount || 0);
-        const explicitSum = cashExplicit + upiExplicit + cardExplicit;
-        if (explicitSum > 0) {
-          const remainder = Math.max(0, paid - explicitSum);
-          const isCashMode = (t.paymentMode || '').toLowerCase() === 'cash';
-          acc.cash += cashExplicit + (isCashMode ? remainder : 0);
-          acc.wallet += upiExplicit + cardExplicit + (!isCashMode ? remainder : 0);
-        } else if ((t.paymentMode || '').toLowerCase() === 'cash') {
-          acc.cash += paid;
-        } else {
-          acc.wallet += paid;
-        }
+        const s = splitTransactionCashWalletPaise(t);
+        acc.cash += s.cashPaise;
+        acc.wallet += s.walletPaise;
         return acc;
       },
       { cash: 0, wallet: 0 }
     );
-    const cashBought = splitSums.cash;
-    const walletBought = splitSums.wallet;
+    const cashBought = fromPaise(splitSums.cash);
+    const walletBought = fromPaise(splitSums.wallet);
 
     return (
       <div className="space-y-4">
