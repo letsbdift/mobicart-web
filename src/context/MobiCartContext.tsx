@@ -368,6 +368,7 @@ interface MobiCartContextValue {
   transferSuperAdmin: (targetUser: StaffUser) => Promise<void>;
   saveRoleDefinition: (role: RoleDefinition) => Promise<void>;
   saveBranch: (branch: Branch) => Promise<void>;
+  shiftAllRecordsToBranch: (targetBranchId: string) => Promise<{ totalUpdated: number; breakdown: Record<string, number> }>;
   saveShopConfig: (cfg: ShopConfig) => Promise<void>;
   saveDealer: (dealer: Omit<Dealer, 'id'> & { id?: string }) => Promise<void>;
   saveDiagnosticReport: (device: PhoneDevice, report: NonNullable<PhoneDevice['diagnosticReport']>) => Promise<void>;
@@ -3720,6 +3721,81 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     await setDoc(doc(db, Collections.BRANCHES, id), { ...branch, id }, { merge: true });
   };
 
+  const shiftAllRecordsToBranch = async (
+    targetBranchId: string
+  ): Promise<{ totalUpdated: number; breakdown: Record<string, number> }> => {
+    if (!isSuperAdmin) {
+      throw new Error('Only Super Admin can shift all stock and records across branches.');
+    }
+    const targetBranch = branches.find((b) => b.id === targetBranchId);
+    if (!targetBranch) {
+      throw new Error('Selected target branch does not exist.');
+    }
+    const shortLabel = (targetBranch.code || targetBranch.name || targetBranchId).trim();
+
+    const collectionsToShift: string[] = [
+      Collections.DEVICES,
+      Collections.TRANSACTIONS,
+      Collections.LEDGER_ENTRIES,
+      Collections.DEALERS,
+      Collections.FOLLOW_UPS,
+      Collections.REPAIR_TICKETS,
+      Collections.RETURN_REQUESTS,
+      Collections.RESTOCK_REQUESTS,
+      Collections.LIQUIDATION_LOTS,
+      Collections.CASH_DEPOSITS,
+      Collections.PURCHASE_ORDERS,
+      Collections.EXPENSES,
+      Collections.SIM_SALES,
+      Collections.PENDING_ITEMS,
+      Collections.OVERRIDE_REQUESTS,
+      Collections.STOCK_AUDITS,
+      Collections.APP_NOTIFICATIONS
+    ];
+
+    const breakdown: Record<string, number> = {};
+    let totalUpdated = 0;
+
+    for (const colName of collectionsToShift) {
+      const snap = await getDocs(collection(db, colName));
+      const toUpdate = snap.docs.filter((d) => {
+        const data = d.data() as { branchId?: string; DefaultLocation?: string };
+        if (colName === Collections.DEVICES) {
+          return data.branchId !== targetBranchId || data.DefaultLocation !== shortLabel;
+        }
+        return data.branchId !== targetBranchId;
+      });
+
+      if (toUpdate.length === 0) continue;
+
+      for (let i = 0; i < toUpdate.length; i += 400) {
+        const chunk = toUpdate.slice(i, i + 400);
+        const batch = writeBatch(db);
+        for (const docSnap of chunk) {
+          const patch: Record<string, unknown> = { branchId: targetBranchId };
+          if (colName === Collections.DEVICES) {
+            patch.DefaultLocation = shortLabel;
+          }
+          batch.update(docSnap.ref, patch);
+        }
+        await batch.commit();
+      }
+
+      breakdown[colName] = toUpdate.length;
+      totalUpdated += toUpdate.length;
+    }
+
+    await logAudit({
+      action: 'ALL_RECORDS_SHIFTED_TO_BRANCH',
+      module: 'Admin & Roles',
+      severity: 'critical',
+      branchId: targetBranchId,
+      summary: `Shifted ${totalUpdated} record(s) across ${Object.keys(breakdown).length} collection(s) to ${targetBranch.name} (${shortLabel})`
+    });
+
+    return { totalUpdated, breakdown };
+  };
+
   const saveShopConfig = async (cfg: ShopConfig) => {
     await setDoc(doc(db, Collections.SHOP_CONFIG, 'default'), cfg, { merge: true });
   };
@@ -3965,6 +4041,7 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         transferSuperAdmin,
         saveRoleDefinition,
         saveBranch,
+        shiftAllRecordsToBranch,
         saveShopConfig,
         saveDealer,
         saveDiagnosticReport,

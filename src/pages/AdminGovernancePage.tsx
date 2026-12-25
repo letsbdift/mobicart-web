@@ -22,6 +22,7 @@ export const AdminGovernancePage: React.FC<{ section: 'audit' | 'governance' }> 
     transferSuperAdmin,
     saveRoleDefinition,
     saveBranch,
+    shiftAllRecordsToBranch,
     saveShopConfig,
     showToast
   } = useMobiCart();
@@ -30,6 +31,10 @@ export const AdminGovernancePage: React.FC<{ section: 'audit' | 'governance' }> 
   const [branchNameInput, setBranchNameInput] = useState('');
   const [branchCodeInput, setBranchCodeInput] = useState('');
   const [branchAddressInput, setBranchAddressInput] = useState('');
+  const [editingBranchId, setEditingBranchId] = useState<string | null>(null);
+  const [shiftTargetId, setShiftTargetId] = useState<string>('');
+  const [shiftBusy, setShiftBusy] = useState(false);
+  const [shiftResult, setShiftResult] = useState<{ totalUpdated: number; breakdown: Record<string, number> } | null>(null);
   const [shopNameInput, setShopNameInput] = useState(shopConfig.shopName);
   const [gstinInput, setGstinInput] = useState(shopConfig.gstin);
 
@@ -220,35 +225,66 @@ export const AdminGovernancePage: React.FC<{ section: 'audit' | 'governance' }> 
           <h2 className="text-sm font-extrabold">Branches ({branches.length})</h2>
           <div className="space-y-2">
             <div className="flex flex-wrap gap-2">
-              <input value={branchNameInput} onChange={(e) => setBranchNameInput(e.target.value)} placeholder="New Branch Name *" className="min-w-[160px] flex-1 rounded-xl border px-3 py-2" />
-              <input value={branchCodeInput} onChange={(e) => setBranchCodeInput(e.target.value.toUpperCase())} placeholder="Code (Opt)" className="w-28 rounded-xl border px-3 py-2 uppercase" />
+              <input value={branchNameInput} onChange={(e) => setBranchNameInput(e.target.value)} placeholder="Branch Name *" className="min-w-[160px] flex-1 rounded-xl border px-3 py-2" />
+              <input value={branchCodeInput} onChange={(e) => setBranchCodeInput(e.target.value.toUpperCase())} placeholder="Short Code (e.g. MK)" className="w-36 rounded-xl border px-3 py-2 uppercase" />
             </div>
             <div className="flex flex-wrap gap-2">
               <input value={branchAddressInput} onChange={(e) => setBranchAddressInput(e.target.value)} placeholder="Full Branch Address (with PIN)" className="min-w-[200px] flex-1 rounded-xl border px-3 py-2" />
+              {editingBranchId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingBranchId(null);
+                    setBranchNameInput('');
+                    setBranchCodeInput('');
+                    setBranchAddressInput('');
+                  }}
+                  className="rounded-xl border border-[#CFCFCF] bg-white px-3 py-2 font-bold text-[#525252]"
+                >
+                  Cancel
+                </button>
+              )}
               <button
                 onClick={async () => {
                   const cleanName = branchNameInput.trim();
                   if (!cleanName) return;
                   const cleanCode = branchCodeInput.trim().toUpperCase() || cleanName.replace(/[^A-Za-z0-9]/g, '').slice(0, 4).toUpperCase();
-                  await saveBranch({
-                    id: `branch-${Date.now()}`,
-                    name: cleanName,
-                    code: cleanCode,
-                    address: branchAddressInput.trim(),
-                    phone: '',
-                    gstin: shopConfig.gstin,
-                    isHeadquarters: branches.length === 0,
-                    isActive: true,
-                    createdAt: Date.now()
-                  });
+                  if (editingBranchId) {
+                    const existing = branches.find((x) => x.id === editingBranchId);
+                    await saveBranch({
+                      id: editingBranchId,
+                      name: cleanName,
+                      code: cleanCode,
+                      address: branchAddressInput.trim(),
+                      phone: existing?.phone || '',
+                      gstin: existing?.gstin || shopConfig.gstin,
+                      isHeadquarters: Boolean(existing?.isHeadquarters),
+                      isActive: existing?.isActive !== false,
+                      createdAt: existing?.createdAt || Date.now()
+                    });
+                    setEditingBranchId(null);
+                    showToast(`Updated branch "${cleanName}" (${cleanCode})`);
+                  } else {
+                    await saveBranch({
+                      id: `branch-${Date.now()}`,
+                      name: cleanName,
+                      code: cleanCode,
+                      address: branchAddressInput.trim(),
+                      phone: '',
+                      gstin: shopConfig.gstin,
+                      isHeadquarters: branches.length === 0,
+                      isActive: true,
+                      createdAt: Date.now()
+                    });
+                    showToast(`Branch "${cleanName}" (${cleanCode}) created`);
+                  }
                   setBranchNameInput('');
                   setBranchCodeInput('');
                   setBranchAddressInput('');
-                  showToast(`Branch "${cleanName}" created`);
                 }}
                 className="rounded-xl bg-[#171717] px-4 py-2 font-bold text-white"
               >
-                Add Branch
+                {editingBranchId ? 'Save Changes' : 'Add Branch'}
               </button>
             </div>
           </div>
@@ -258,21 +294,36 @@ export const AdminGovernancePage: React.FC<{ section: 'audit' | 'governance' }> 
                 <thead>
                   <tr>
                     <th>Branch Name</th>
-                    <th>Code</th>
+                    <th>Short Code</th>
                     <th>Address</th>
                     <th>Status</th>
+                    <th className="text-right">Action</th>
                   </tr>
                 </thead>
                 <tbody>
                   {branches.map((b) => (
                     <tr key={b.id}>
                       <td className="font-medium text-[#171717]">{b.name}</td>
-                      <td className="font-mono text-[12px] text-[#646464] mc-num">{b.code || b.id}</td>
+                      <td className="font-mono text-[12px] font-bold text-[#171717] mc-num">{b.code || b.id}</td>
                       <td className="wrap-content max-w-[260px] text-[12px] text-[#525252]">{b.address || '—'}</td>
                       <td>
                         <span className="inline-flex rounded-full bg-[#DCF2E4] px-2.5 py-0.5 text-[11px] font-medium text-[#23613D]">
                           {b.isActive === false ? 'Inactive' : 'Active'}
                         </span>
+                      </td>
+                      <td className="text-right">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingBranchId(b.id);
+                            setBranchNameInput(b.name);
+                            setBranchCodeInput(b.code || '');
+                            setBranchAddressInput(b.address || '');
+                          }}
+                          className="min-h-0 rounded-full border border-[#CFCFCF] bg-white px-3 py-1 text-[11px] font-semibold text-[#171717] hover:bg-[#171717] hover:text-white"
+                        >
+                          Edit
+                        </button>
                       </td>
                     </tr>
                   ))}
@@ -280,6 +331,61 @@ export const AdminGovernancePage: React.FC<{ section: 'audit' | 'governance' }> 
               </table>
             </div>
           </div>
+
+          {/* Super Admin Bulk Migration: Shift All Stock & Records to Target Branch */}
+          {isSuperAdmin && branches.length > 0 && (
+            <div className="space-y-2.5 rounded-xl border border-[#DCDCDC] bg-[#F5F5F5] p-3.5">
+              <p className="text-xs font-extrabold text-[#171717]">Shift All Stock &amp; Records to Branch</p>
+              <p className="text-[11px] text-[#646464]">
+                Reassigns all devices (plus DefaultLocation), transactions, ledgers, dealers, repair tickets, deposits, POs, expenses &amp; reminders to the selected branch. Immutable audit logs remain untouched.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <select
+                  aria-label="Target Branch for Shift"
+                  value={shiftTargetId}
+                  onChange={(e) => setShiftTargetId(e.target.value)}
+                  className="min-w-[180px] flex-1 rounded-xl border bg-white px-3 py-2 text-xs font-semibold"
+                >
+                  <option value="">Select Target Branch...</option>
+                  {branches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name} ({b.code || b.id})
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  disabled={!shiftTargetId || shiftBusy}
+                  onClick={async () => {
+                    setShiftBusy(true);
+                    setShiftResult(null);
+                    try {
+                      const res = await shiftAllRecordsToBranch(shiftTargetId);
+                      setShiftResult(res);
+                      showToast(`Shifted ${res.totalUpdated} record(s) cleanly`);
+                    } catch (err) {
+                      showToast(err instanceof Error ? err.message : 'Shift failed');
+                    } finally {
+                      setShiftBusy(false);
+                    }
+                  }}
+                  className="rounded-xl bg-[#171717] px-4 py-2 text-xs font-bold text-white disabled:opacity-50"
+                >
+                  {shiftBusy ? 'Shifting...' : 'Shift All Records'}
+                </button>
+              </div>
+              {shiftResult && (
+                <div className="rounded-xl bg-[#DCF2E4] px-3 py-2 text-[11px] font-semibold text-[#23613D]">
+                  Total updated: {shiftResult.totalUpdated} record(s)
+                  {Object.keys(shiftResult.breakdown).length > 0 && (
+                    <span className="ml-1 font-normal">
+                      ({Object.entries(shiftResult.breakdown).map(([k, v]) => `${k}: ${v}`).join(', ')})
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
     </div>
