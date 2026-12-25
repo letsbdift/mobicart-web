@@ -29,7 +29,11 @@ export const Collections = {
   GST_PERIOD_LOCKS: 'gst_period_locks',
   REWARD_LEDGER: 'reward_ledger',
   AUDIT_LOGS: 'audit_logs',
-  SYSTEM_SEQUENCES: 'system_sequences'
+  SYSTEM_SEQUENCES: 'system_sequences',
+  // Branch-to-Branch Cash & Wallet Management
+  BRANCH_ACCOUNTS: 'branch_accounts',
+  BRANCH_FUND_TRANSFERS: 'branch_fund_transfers',
+  BRANCH_FUND_LEDGER: 'branch_fund_ledger'
 } as const;
 
 export const DeviceStatus = {
@@ -736,4 +740,153 @@ export interface AppNotification {
   createdByUserId: string;
   createdAt: number;
   readByUserIds: string[];
+}
+
+/* ===== Branch-to-Branch Cash & Wallet Transfer Types ===== */
+
+export type BranchAccountType = 'cash_drawer' | 'business_wallet';
+
+export type BranchTransferStatus =
+  | 'Draft'
+  | 'Pending Approval'
+  | 'Approved'
+  | 'Rejected'
+  | 'In Transit'
+  | 'Pending Receipt'
+  | 'Partially Received'
+  | 'Completed'
+  | 'Disputed'
+  | 'Cancelled'
+  | 'Returned'
+  | 'Reversed';
+
+export type FundLedgerTxnType =
+  | 'Opening Balance'
+  | 'Branch Transfer Out'
+  | 'Branch Transfer In'
+  | 'Branch Transfer Return'
+  | 'Branch Transfer Discrepancy Settlement'
+  | 'Branch Transfer Reversal'
+  | 'Transfer Charge Expense'
+  | 'Device Purchase Out'
+  | 'Internal Account Transfer'
+  | 'Balance Adjustment';
+
+export interface BranchAccount {
+  id: string; // `${branchId}__${accountType}`
+  branchId: string;
+  accountType: BranchAccountType;
+  accountName: string;
+  balancePaise: number; // Integer minor units (1 INR = 100 paise)
+  balance: number; // Derived display value (balancePaise / 100)
+  inTransitOutPaise: number;
+  updatedAt: number;
+  updatedBy?: string;
+}
+
+export interface BranchTransferReceiptEntry {
+  id: string;
+  idempotencyKey: string;
+  amountPaise: number;
+  receivedBy: string;
+  receivedByUserId: string;
+  receivedAt: number;
+  remarks?: string;
+  ledgerEntryId: string;
+}
+
+export interface BranchTransferReturnEntry {
+  id: string;
+  idempotencyKey: string;
+  amountPaise: number;
+  returnToBranchId: string;
+  returnToAccountType: BranchAccountType;
+  returnedBy: string;
+  returnedByUserId: string;
+  returnedAt: number;
+  reason: string;
+  ledgerEntryId: string;
+}
+
+export interface BranchTransferSettlementEntry {
+  id: string;
+  idempotencyKey: string;
+  amountPaise: number;
+  settledBy: string;
+  settledByUserId: string;
+  settledAt: number;
+  reason: string;
+  ledgerEntryId: string;
+}
+
+export interface BranchFundTransfer {
+  id: string;
+  transferNumber: string; // BTR-0001, BTR-0002, ...
+  sendingBranchId: string;
+  sendingAccountId: string;
+  sendingAccountType: BranchAccountType;
+  receivingBranchId: string;
+  receivingAccountId: string;
+  receivingAccountType: BranchAccountType;
+  requestedAmountPaise: number;
+  dispatchedAmountPaise: number;
+  receivedAmountPaise: number;
+  returnedAmountPaise: number;
+  settledDiscrepancyPaise: number;
+  outstandingInTransitPaise: number;
+  transferChargesPaise: number;
+  purpose: string;
+  paymentMethod: string;
+  externalReferenceNumber?: string;
+  initiatedBy: string;
+  initiatedByUserId: string;
+  approvedBy?: string;
+  approvedByUserId?: string;
+  dispatchedBy?: string;
+  dispatchedByUserId?: string;
+  receivedBy?: string;
+  receivedByUserId?: string;
+  initiatedAt: number;
+  approvedAt?: number;
+  dispatchedAt?: number;
+  receivedAt?: number;
+  status: BranchTransferStatus;
+  remarks?: string;
+  discrepancyNote?: string;
+  supportingDocumentUrls?: string[];
+  linkedLedgerEntryIds: string[];
+  receiptEntries?: BranchTransferReceiptEntry[];
+  returnEntries?: BranchTransferReturnEntry[];
+  settlementEntries?: BranchTransferSettlementEntry[];
+  dispatchIdempotencyKey?: string;
+  reversalReferenceId?: string;
+  returnReferenceId?: string;
+  updatedAt: number;
+}
+
+export interface BranchFundLedgerEntry {
+  id: string;
+  branchId: string;
+  accountId: string;
+  accountType: BranchAccountType;
+  transactionType: FundLedgerTxnType;
+  direction: 'debit' | 'credit';
+  amountPaise: number;
+  balanceBeforePaise: number;
+  balanceAfterPaise: number;
+  referenceId: string; // BTR-0001 or PUR-...
+  transferDocId?: string;
+  counterpartyBranchId?: string;
+  counterpartyAccountType?: BranchAccountType;
+  paymentMethod?: string;
+  externalReferenceNumber?: string;
+  deviceId?: string;
+  imei?: string;
+  purchaseId?: string;
+  description: string;
+  remarks?: string;
+  idempotencyKey?: string;
+  recordedBy: string;
+  recordedByUserId: string;
+  timestamp: number;
 }

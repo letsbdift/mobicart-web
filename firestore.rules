@@ -1,4 +1,81 @@
 rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model (Added Collections)
+// ===============================================================
+//
+// Collection: branch_accounts
+// Document ID: ${branchId}__${accountType}
+// Fields:
+//   - id: string (required, immutable, matches doc ID, 1..150 chars)
+//   - branchId: string (required, immutable, != 'ALL', 1..100 chars)
+//   - accountType: string (required, immutable, 'cash_drawer' | 'business_wallet')
+//   - accountName: string (required, 1..150 chars)
+//   - balancePaise: int (required, >= 0)
+//   - balance: number (required, >= 0, derived from balancePaise / 100)
+//   - inTransitOutPaise: int (required, >= 0)
+//   - updatedAt: number (required, > 0, epoch ms)
+//   - updatedBy: string (optional, 0..120 chars)
+//
+// Collection: branch_fund_transfers
+// Document ID: transferId
+// Fields:
+//   - id: string (required, immutable, matches doc ID, 1..150 chars)
+//   - transferNumber: string (required, immutable, 1..50 chars, e.g. BTR-0001)
+//   - sendingBranchId: string (required, immutable, != 'ALL', != receivingBranchId)
+//   - sendingAccountId: string (required, immutable, 1..150 chars)
+//   - sendingAccountType: string (required, immutable, 'cash_drawer' | 'business_wallet')
+//   - receivingBranchId: string (required, immutable, != 'ALL')
+//   - receivingAccountId: string (required, immutable, 1..150 chars)
+//   - receivingAccountType: string (required, immutable, 'cash_drawer' | 'business_wallet')
+//   - requestedAmountPaise: int (required, immutable, > 0)
+//   - dispatchedAmountPaise: int (required, >= 0)
+//   - receivedAmountPaise: int (required, >= 0)
+//   - returnedAmountPaise: int (required, >= 0)
+//   - settledDiscrepancyPaise: int (required, >= 0)
+//   - outstandingInTransitPaise: int (required, >= 0)
+//   - transferChargesPaise: int (required, >= 0)
+//   - purpose: string (required, 1..500 chars)
+//   - paymentMethod: string (required, 1..100 chars)
+//   - externalReferenceNumber: string (optional, 0..120 chars)
+//   - initiatedBy: string (required, 1..120 chars)
+//   - initiatedByUserId: string (required, immutable, == auth.uid on create)
+//   - approvedBy/dispatchedBy/receivedBy: string (optional, 0..120 chars)
+//   - approvedByUserId/dispatchedByUserId/receivedByUserId: string (optional, 0..128 chars)
+//   - initiatedAt: number (required, immutable, > 0, epoch ms)
+//   - approvedAt/dispatchedAt/receivedAt: number (optional, >= 0, epoch ms)
+//   - status: string (required, enum BranchTransferStatus)
+//   - remarks/discrepancyNote: string (optional, 0..1000 chars)
+//   - supportingDocumentUrls: list (optional, max 20)
+//   - linkedLedgerEntryIds: list (required, max 200)
+//   - receiptEntries/returnEntries/settlementEntries: list (optional, max 100 each)
+//   - dispatchIdempotencyKey/reversalReferenceId/returnReferenceId: string (optional, 0..150 chars)
+//   - updatedAt: number (required, > 0, epoch ms)
+//
+// Collection: branch_fund_ledger (append-only, strictly immutable)
+// Document ID: ledgerId
+// Fields:
+//   - id: string (required, matches doc ID, 1..150 chars)
+//   - branchId: string (required, != 'ALL', 1..100 chars)
+//   - accountId: string (required, 1..150 chars)
+//   - accountType: string (required, 'cash_drawer' | 'business_wallet')
+//   - transactionType: string (required, enum FundLedgerTxnType)
+//   - direction: string (required, 'debit' | 'credit')
+//   - amountPaise: int (required, >= 0)
+//   - balanceBeforePaise: int (required)
+//   - balanceAfterPaise: int (required)
+//   - referenceId: string (required, 1..120 chars, BTR-0001 or PUR-...)
+//   - transferDocId/transferId/transferNumber/purchaseId/deviceId/idempotencyKey: string (optional)
+//   - counterpartyBranchId/paymentMethod/externalReferenceNumber/imei: string (optional)
+//   - counterpartyAccountType: string (optional, 'cash_drawer' | 'business_wallet')
+//   - description: string (required, 1..1000 chars)
+//   - remarks: string (optional, 0..1000 chars)
+//   - recordedBy: string (required, 1..120 chars)
+//   - recordedByUserId: string (required, == auth.uid on create)
+//   - timestamp: number (required, > 0, epoch ms)
+//
+// ===============================================================
+
 service cloud.firestore {
   match /databases/{database}/documents {
     function isSignedIn() {
@@ -49,6 +126,260 @@ service cloud.firestore {
         roleDoc().modulePermissions[moduleKey] != null &&
         roleDoc().modulePermissions[moduleKey][action] == true
       ));
+    }
+
+    function isCashHandlerOrAdmin() {
+      return isAdminOrAbove() ||
+        userDoc().get('isCashHandler', false) == true ||
+        hasModulePerm('cash_register', 'edit');
+    }
+
+    function isTransferEditor() {
+      return isCashHandlerOrAdmin() ||
+        hasModulePerm('cash_register', 'approve');
+    }
+
+    function isValidShortString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+        data[field] == null ||
+        isValidShortString(data[field], minLen, maxLen);
+    }
+
+    function isValidOptionalNumberNonNeg(data, field) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is number && data[field] >= 0);
+    }
+
+    function isValidOptionalList(data, field, maxSize) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is list && data[field].size() <= maxSize);
+    }
+
+    function isValidAccountType(t) {
+      return t in ['cash_drawer', 'business_wallet'];
+    }
+
+    function isValidTransferStatus(s) {
+      return s in [
+        'Draft',
+        'Pending Approval',
+        'Approved',
+        'Rejected',
+        'In Transit',
+        'Pending Receipt',
+        'Partially Received',
+        'Completed',
+        'Disputed',
+        'Cancelled',
+        'Returned',
+        'Reversed'
+      ];
+    }
+
+    function isValidLedgerTxnType(t) {
+      return t in [
+        'Opening Balance',
+        'Branch Transfer Out',
+        'Branch Transfer In',
+        'Branch Transfer Return',
+        'Branch Transfer Discrepancy Settlement',
+        'Branch Transfer Reversal',
+        'Transfer Charge Expense',
+        'Device Purchase Out',
+        'Internal Account Transfer',
+        'Balance Adjustment'
+      ];
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidBranchAccount(data, accountId) {
+      return data.keys().hasAll([
+          'id', 'branchId', 'accountType', 'accountName',
+          'balancePaise', 'balance', 'inTransitOutPaise', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'branchId', 'accountType', 'accountName',
+          'balancePaise', 'balance', 'inTransitOutPaise', 'updatedAt', 'updatedBy'
+        ]) &&
+        isValidShortString(data.id, 1, 150) &&
+        data.id == accountId &&
+        isValidShortString(data.branchId, 1, 100) &&
+        data.branchId != 'ALL' &&
+        isValidAccountType(data.accountType) &&
+        isValidShortString(data.accountName, 1, 150) &&
+        data.balancePaise is int &&
+        data.balancePaise >= 0 &&
+        data.balance is number &&
+        data.balance >= 0 &&
+        math.abs(data.balance * 100 - data.balancePaise) <= 1 &&
+        data.inTransitOutPaise is int &&
+        data.inTransitOutPaise >= 0 &&
+        data.updatedAt is number &&
+        data.updatedAt > 0 &&
+        isValidOptionalString(data, 'updatedBy', 0, 120);
+    }
+
+    function isValidBranchFundTransfer(data, transferId) {
+      let accounted = data.receivedAmountPaise + data.returnedAmountPaise + data.settledDiscrepancyPaise;
+      return data.keys().hasAll([
+          'id', 'transferNumber', 'sendingBranchId', 'sendingAccountId', 'sendingAccountType',
+          'receivingBranchId', 'receivingAccountId', 'receivingAccountType',
+          'requestedAmountPaise', 'dispatchedAmountPaise', 'receivedAmountPaise',
+          'returnedAmountPaise', 'settledDiscrepancyPaise', 'outstandingInTransitPaise',
+          'transferChargesPaise', 'purpose', 'paymentMethod',
+          'initiatedBy', 'initiatedByUserId', 'initiatedAt', 'status',
+          'linkedLedgerEntryIds', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'transferNumber', 'sendingBranchId', 'sendingAccountId', 'sendingAccountType',
+          'receivingBranchId', 'receivingAccountId', 'receivingAccountType',
+          'requestedAmountPaise', 'dispatchedAmountPaise', 'receivedAmountPaise',
+          'returnedAmountPaise', 'settledDiscrepancyPaise', 'outstandingInTransitPaise',
+          'transferChargesPaise', 'purpose', 'paymentMethod', 'externalReferenceNumber',
+          'initiatedBy', 'initiatedByUserId', 'approvedBy', 'approvedByUserId',
+          'dispatchedBy', 'dispatchedByUserId', 'receivedBy', 'receivedByUserId',
+          'initiatedAt', 'approvedAt', 'dispatchedAt', 'receivedAt',
+          'status', 'remarks', 'discrepancyNote', 'supportingDocumentUrls',
+          'linkedLedgerEntryIds', 'receiptEntries', 'returnEntries', 'settlementEntries',
+          'dispatchIdempotencyKey', 'reversalReferenceId', 'returnReferenceId', 'updatedAt'
+        ]) &&
+        isValidShortString(data.id, 1, 150) &&
+        data.id == transferId &&
+        isValidShortString(data.transferNumber, 1, 50) &&
+        isValidShortString(data.sendingBranchId, 1, 100) &&
+        data.sendingBranchId != 'ALL' &&
+        isValidShortString(data.receivingBranchId, 1, 100) &&
+        data.receivingBranchId != 'ALL' &&
+        data.sendingBranchId != data.receivingBranchId &&
+        isValidShortString(data.sendingAccountId, 1, 150) &&
+        isValidShortString(data.receivingAccountId, 1, 150) &&
+        isValidAccountType(data.sendingAccountType) &&
+        isValidAccountType(data.receivingAccountType) &&
+        data.requestedAmountPaise is int &&
+        data.requestedAmountPaise > 0 &&
+        data.dispatchedAmountPaise is int &&
+        data.dispatchedAmountPaise >= 0 &&
+        data.receivedAmountPaise is int &&
+        data.receivedAmountPaise >= 0 &&
+        data.returnedAmountPaise is int &&
+        data.returnedAmountPaise >= 0 &&
+        data.settledDiscrepancyPaise is int &&
+        data.settledDiscrepancyPaise >= 0 &&
+        data.outstandingInTransitPaise is int &&
+        data.outstandingInTransitPaise >= 0 &&
+        data.transferChargesPaise is int &&
+        data.transferChargesPaise >= 0 &&
+        accounted <= data.dispatchedAmountPaise &&
+        data.outstandingInTransitPaise <= data.dispatchedAmountPaise &&
+        (data.status == 'Reversed' || data.outstandingInTransitPaise == (data.dispatchedAmountPaise - accounted)) &&
+        isValidShortString(data.purpose, 1, 500) &&
+        isValidShortString(data.paymentMethod, 1, 100) &&
+        isValidOptionalString(data, 'externalReferenceNumber', 0, 120) &&
+        isValidShortString(data.initiatedBy, 1, 120) &&
+        isValidShortString(data.initiatedByUserId, 1, 128) &&
+        isValidOptionalString(data, 'approvedBy', 0, 120) &&
+        isValidOptionalString(data, 'approvedByUserId', 0, 128) &&
+        isValidOptionalString(data, 'dispatchedBy', 0, 120) &&
+        isValidOptionalString(data, 'dispatchedByUserId', 0, 128) &&
+        isValidOptionalString(data, 'receivedBy', 0, 120) &&
+        isValidOptionalString(data, 'receivedByUserId', 0, 128) &&
+        data.initiatedAt is number &&
+        data.initiatedAt > 0 &&
+        isValidOptionalNumberNonNeg(data, 'approvedAt') &&
+        isValidOptionalNumberNonNeg(data, 'dispatchedAt') &&
+        isValidOptionalNumberNonNeg(data, 'receivedAt') &&
+        isValidTransferStatus(data.status) &&
+        isValidOptionalString(data, 'remarks', 0, 1000) &&
+        isValidOptionalString(data, 'discrepancyNote', 0, 1000) &&
+        isValidOptionalList(data, 'supportingDocumentUrls', 20) &&
+        data.linkedLedgerEntryIds is list &&
+        data.linkedLedgerEntryIds.size() <= 200 &&
+        isValidOptionalList(data, 'receiptEntries', 100) &&
+        isValidOptionalList(data, 'returnEntries', 100) &&
+        isValidOptionalList(data, 'settlementEntries', 100) &&
+        isValidOptionalString(data, 'dispatchIdempotencyKey', 0, 150) &&
+        isValidOptionalString(data, 'reversalReferenceId', 0, 150) &&
+        isValidOptionalString(data, 'returnReferenceId', 0, 150) &&
+        data.updatedAt is number &&
+        data.updatedAt > 0;
+    }
+
+    function isValidTransferStatusTransition(prevStatus, nextStatus) {
+      return (prevStatus in ['Draft', 'Pending Approval', 'Approved'] &&
+          nextStatus in ['Draft', 'Pending Approval', 'Approved', 'Rejected', 'Cancelled', 'In Transit', 'Pending Receipt']) ||
+        (prevStatus in ['In Transit', 'Pending Receipt', 'Partially Received', 'Disputed'] &&
+          nextStatus in ['In Transit', 'Pending Receipt', 'Partially Received', 'Disputed', 'Completed', 'Returned']) ||
+        (prevStatus == 'Completed' && nextStatus == 'Reversed' && isSuperOrOwner());
+    }
+
+    function isValidLedgerBalanceMath(data) {
+      return !(data.transactionType in [
+          'Branch Transfer Out',
+          'Branch Transfer In',
+          'Branch Transfer Return',
+          'Transfer Charge Expense',
+          'Device Purchase Out'
+        ]) ||
+        (data.direction == 'debit' && data.balanceAfterPaise == data.balanceBeforePaise - data.amountPaise) ||
+        (data.direction == 'credit' && data.balanceAfterPaise == data.balanceBeforePaise + data.amountPaise);
+    }
+
+    function isValidBranchFundLedgerEntry(data, ledgerId) {
+      return data.keys().hasAll([
+          'id', 'branchId', 'accountId', 'accountType', 'transactionType',
+          'direction', 'amountPaise', 'balanceBeforePaise', 'balanceAfterPaise',
+          'referenceId', 'description', 'recordedBy', 'recordedByUserId', 'timestamp'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'branchId', 'accountId', 'accountType', 'transactionType',
+          'direction', 'amountPaise', 'balanceBeforePaise', 'balanceAfterPaise',
+          'referenceId', 'transferDocId', 'transferId', 'transferNumber',
+          'counterpartyBranchId', 'counterpartyAccountType', 'paymentMethod',
+          'externalReferenceNumber', 'deviceId', 'imei', 'purchaseId',
+          'description', 'remarks', 'idempotencyKey',
+          'recordedBy', 'recordedByUserId', 'timestamp'
+        ]) &&
+        isValidShortString(data.id, 1, 150) &&
+        data.id == ledgerId &&
+        isValidShortString(data.branchId, 1, 100) &&
+        data.branchId != 'ALL' &&
+        isValidShortString(data.accountId, 1, 150) &&
+        isValidAccountType(data.accountType) &&
+        isValidLedgerTxnType(data.transactionType) &&
+        data.direction in ['debit', 'credit'] &&
+        data.amountPaise is int &&
+        data.amountPaise >= 0 &&
+        data.balanceBeforePaise is int &&
+        data.balanceAfterPaise is int &&
+        isValidLedgerBalanceMath(data) &&
+        isValidShortString(data.referenceId, 1, 120) &&
+        isValidOptionalString(data, 'transferDocId', 0, 150) &&
+        isValidOptionalString(data, 'transferId', 0, 150) &&
+        isValidOptionalString(data, 'transferNumber', 0, 50) &&
+        isValidOptionalString(data, 'counterpartyBranchId', 0, 100) &&
+        (!('counterpartyAccountType' in data) || data.counterpartyAccountType == null || isValidAccountType(data.counterpartyAccountType)) &&
+        isValidOptionalString(data, 'paymentMethod', 0, 100) &&
+        isValidOptionalString(data, 'externalReferenceNumber', 0, 120) &&
+        isValidOptionalString(data, 'deviceId', 0, 150) &&
+        isValidOptionalString(data, 'imei', 0, 30) &&
+        isValidOptionalString(data, 'purchaseId', 0, 150) &&
+        isValidShortString(data.description, 1, 1000) &&
+        isValidOptionalString(data, 'remarks', 0, 1000) &&
+        isValidOptionalString(data, 'idempotencyKey', 0, 150) &&
+        isValidShortString(data.recordedBy, 1, 120) &&
+        isValidShortString(data.recordedByUserId, 1, 128) &&
+        data.recordedByUserId == request.auth.uid &&
+        data.timestamp is number &&
+        data.timestamp > 0;
     }
 
     match /roles/{roleId} {
@@ -159,9 +490,77 @@ service cloud.firestore {
       allow delete: if isAdminOrAbove();
     }
 
-    match /{document=**} {
-      allow read: if isApproved();
-      allow write: if isAdminOrAbove();
+    match /branch_accounts/{accountId} {
+      allow read: if isApproved() && allowedBranch(resource.data.branchId);
+      allow create: if isApproved() &&
+        allowedBranch(request.resource.data.branchId) &&
+        isCashHandlerOrAdmin() &&
+        isValidBranchAccount(request.resource.data, accountId);
+      allow update: if isApproved() &&
+        allowedBranch(resource.data.branchId) &&
+        allowedBranch(request.resource.data.branchId) &&
+        isCashHandlerOrAdmin() &&
+        areImmutableFieldsUnchanged(['id', 'branchId', 'accountType']) &&
+        isValidBranchAccount(request.resource.data, accountId);
+      allow delete: if false;
+    }
+
+    match /branch_fund_transfers/{transferId} {
+      allow read: if isApproved() && (
+        isSuperOrOwner() ||
+        allowedBranch(resource.data.sendingBranchId) ||
+        allowedBranch(resource.data.receivingBranchId)
+      );
+      allow create: if isApproved() &&
+        allowedBranch(request.resource.data.sendingBranchId) &&
+        isValidBranchFundTransfer(request.resource.data, transferId) &&
+        request.resource.data.initiatedByUserId == request.auth.uid &&
+        request.resource.data.status in ['Draft', 'Pending Approval'] &&
+        request.resource.data.dispatchedAmountPaise == 0 &&
+        request.resource.data.receivedAmountPaise == 0 &&
+        request.resource.data.returnedAmountPaise == 0 &&
+        request.resource.data.settledDiscrepancyPaise == 0 &&
+        request.resource.data.outstandingInTransitPaise == 0;
+      allow update: if isApproved() && (
+          isSuperOrOwner() ||
+          allowedBranch(resource.data.sendingBranchId) ||
+          allowedBranch(resource.data.receivingBranchId)
+        ) &&
+        isTransferEditor() &&
+        areImmutableFieldsUnchanged([
+          'id',
+          'transferNumber',
+          'sendingBranchId',
+          'sendingAccountId',
+          'sendingAccountType',
+          'receivingBranchId',
+          'receivingAccountId',
+          'receivingAccountType',
+          'requestedAmountPaise',
+          'initiatedAt',
+          'initiatedByUserId'
+        ]) &&
+        (resource.data.status != 'Completed' || (isSuperOrOwner() && request.resource.data.status == 'Reversed')) &&
+        isValidTransferStatusTransition(resource.data.status, request.resource.data.status) &&
+        isValidBranchFundTransfer(request.resource.data, transferId);
+      allow delete: if false;
+    }
+
+    match /branch_fund_ledger/{ledgerId} {
+      allow read: if isApproved() && (
+        isSuperOrOwner() ||
+        allowedBranch(resource.data.branchId)
+      );
+      allow create: if isApproved() &&
+        allowedBranch(request.resource.data.branchId) &&
+        isValidBranchFundLedgerEntry(request.resource.data, ledgerId);
+      allow update, delete: if false;
+    }
+
+    // Legacy catch-all excludes strict accounting collections so OR-evaluation cannot bypass them.
+    match /{collectionName}/{document=**} {
+      allow read: if !(collectionName in ['branch_accounts', 'branch_fund_transfers', 'branch_fund_ledger']) && isApproved();
+      allow write: if !(collectionName in ['branch_accounts', 'branch_fund_transfers', 'branch_fund_ledger']) && isAdminOrAbove();
     }
   }
 }

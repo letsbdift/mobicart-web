@@ -26,6 +26,10 @@ import {
   AppNotification,
   AuditLogEntry,
   Branch,
+  BranchAccount,
+  BranchAccountType,
+  BranchFundLedgerEntry,
+  BranchFundTransfer,
   CashDeposit,
   CashifyMarketRate,
   Collections,
@@ -70,6 +74,20 @@ import {
   sanitizeTxnForRole
 } from '../services/rbac';
 import { computeGstBreakdown, computeRewardPointsForProfit } from '../services/gstAndMath';
+import {
+  ACCOUNT_LABELS,
+  applyDevicePurchaseFromAccount,
+  applyDiscrepancySettlementState,
+  applyDispatchState,
+  applyPreDispatchCancelOrReject,
+  applyReceiveState,
+  applyReturnState,
+  formatPaiseINR,
+  fromPaise,
+  makeBranchAccountId,
+  toPaise,
+  validateBranchTransferRequest
+} from '../services/branchFundAccounting';
 import { QueuedMutation, enqueueOfflineMutation, readOfflineQueue, writeOfflineQueue } from '../services/offlineSync';
 
 interface MobiCartContextValue {
@@ -109,6 +127,10 @@ interface MobiCartContextValue {
   restockRequests: RestockRequest[];
   liquidationLots: LiquidationLot[];
   cashDeposits: CashDeposit[];
+  branchAccounts: BranchAccount[];
+  allBranchAccounts: BranchAccount[];
+  branchFundTransfers: BranchFundTransfer[];
+  branchFundLedger: BranchFundLedgerEntry[];
   purchaseOrders: PurchaseOrder[];
   expenses: ExpenseEntry[];
   gstPeriodLocks: GstPeriodLock[];
@@ -277,6 +299,54 @@ interface MobiCartContextValue {
   createLiquidationLot: (lot: Omit<LiquidationLot, 'id'>) => Promise<void>;
   submitCashDeposit: (branchId: string, declaredAmount: number) => Promise<string>;
   confirmCashDeposit: (dep: CashDeposit, countedAmount: number, vaultNote: string) => Promise<void>;
+  setBranchAccountOpeningBalance: (branchId: string, accountType: BranchAccountType, amountRupees: number, note?: string) => Promise<void>;
+  initiateBranchFundTransfer: (params: {
+    sendingBranchId: string;
+    sendingAccountType: BranchAccountType;
+    receivingBranchId: string;
+    receivingAccountType: BranchAccountType;
+    amountRupees: number;
+    chargesRupees?: number;
+    purpose: string;
+    paymentMethod: string;
+    externalReferenceNumber?: string;
+    remarks?: string;
+    supportingDocumentUrls?: string[];
+    asDraft?: boolean;
+  }) => Promise<BranchFundTransfer>;
+  approveBranchFundTransfer: (transferId: string) => Promise<void>;
+  rejectBranchFundTransfer: (transferId: string, reason: string) => Promise<void>;
+  cancelBranchFundTransfer: (transferId: string, reason: string) => Promise<void>;
+  dispatchBranchFundTransfer: (transferId: string, params: {
+    dispatchedAmountRupees?: number;
+    chargesRupees?: number;
+    externalReferenceNumber?: string;
+    remarks?: string;
+    idempotencyKey?: string;
+  }) => Promise<void>;
+  confirmBranchFundReceipt: (transferId: string, params: {
+    receivedAmountRupees: number;
+    remarks?: string;
+    markDisputed?: boolean;
+    idempotencyKey?: string;
+  }) => Promise<void>;
+  returnBranchFundTransfer: (transferId: string, params: {
+    returnAmountRupees: number;
+    returnToBranchId?: string;
+    returnToAccountType?: BranchAccountType;
+    reason: string;
+    idempotencyKey?: string;
+  }) => Promise<void>;
+  settleBranchFundDiscrepancy: (transferId: string, amountRupees: number, reason: string) => Promise<void>;
+  recordBranchAccountDevicePurchase: (params: {
+    branchId: string;
+    accountType: BranchAccountType;
+    amountRupees: number;
+    deviceId: string;
+    imei: string;
+    purchaseId: string;
+    deviceTitle: string;
+  }) => Promise<void>;
   createPurchaseOrder: (po: Omit<PurchaseOrder, 'id' | 'poNumber' | 'createdAt'>) => Promise<void>;
   receivePurchaseOrder: (po: PurchaseOrder) => Promise<void>;
   recordExpense: (exp: Omit<ExpenseEntry, 'id'>) => Promise<void>;
@@ -354,6 +424,9 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [restockRequests, setRestockRequests] = useState<RestockRequest[]>([]);
   const [liquidationLots, setLiquidationLots] = useState<LiquidationLot[]>([]);
   const [cashDeposits, setCashDeposits] = useState<CashDeposit[]>([]);
+  const [rawBranchAccounts, setRawBranchAccounts] = useState<BranchAccount[]>([]);
+  const [rawBranchFundTransfers, setRawBranchFundTransfers] = useState<BranchFundTransfer[]>([]);
+  const [rawBranchFundLedger, setRawBranchFundLedger] = useState<BranchFundLedgerEntry[]>([]);
   const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>([]);
   const [expenses, setExpenses] = useState<ExpenseEntry[]>([]);
   const [gstPeriodLocks, setGstPeriodLocks] = useState<GstPeriodLock[]>([]);
@@ -505,6 +578,9 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       bind<RestockRequest>(Collections.RESTOCK_REQUESTS, setRestockRequests);
       bind<LiquidationLot>(Collections.LIQUIDATION_LOTS, setLiquidationLots);
       bind<CashDeposit>(Collections.CASH_DEPOSITS, setCashDeposits);
+      bind<BranchAccount>(Collections.BRANCH_ACCOUNTS, setRawBranchAccounts);
+      bind<BranchFundTransfer>(Collections.BRANCH_FUND_TRANSFERS, setRawBranchFundTransfers);
+      bind<BranchFundLedgerEntry>(Collections.BRANCH_FUND_LEDGER, setRawBranchFundLedger);
       bind<PurchaseOrder>(Collections.PURCHASE_ORDERS, setPurchaseOrders);
       bind<ExpenseEntry>(Collections.EXPENSES, setExpenses);
       bind<GstPeriodLock>(Collections.GST_PERIOD_LOCKS, setGstPeriodLocks);
@@ -2679,6 +2755,752 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
   };
 
+  /* ===== Branch-to-Branch Cash & Wallet Management (Atomic Firestore Transactions) ===== */
+
+  const pushFundNotification = async (params: {
+    branchId: string;
+    title: string;
+    message: string;
+    referenceId: string;
+  }) => {
+    try {
+      const refDoc = doc(collection(db, Collections.APP_NOTIFICATIONS));
+      await setDoc(refDoc, {
+        id: refDoc.id,
+        branchId: params.branchId,
+        title: params.title,
+        message: params.message,
+        type: 'branch_fund_transfer',
+        referenceId: params.referenceId,
+        createdBy: currentUser?.name || 'System',
+        createdByUserId: currentUser?.id || '',
+        createdAt: Date.now(),
+        readByUserIds: []
+      });
+    } catch {
+      // Non-fatal notification failure must never corrupt committed financial transaction
+    }
+  };
+
+  const canAccessBranchForFunds = (branchId: string): boolean => {
+    if (isSuperAdmin || activeRole.branchRestriction === 'ALL_BRANCHES' || currentUser?.branchId === 'ALL') {
+      return true;
+    }
+    return Boolean(currentUser?.branchId && currentUser.branchId === branchId);
+  };
+
+  const generateBtrNumber = async (): Promise<string> => {
+    const seqRef = doc(db, Collections.SYSTEM_SEQUENCES, 'BRANCH_FUND_TRANSFER');
+    try {
+      const nextNum = await runTransaction(db, async (tx) => {
+        const snap = await tx.get(seqRef);
+        const cur = snap.exists() ? Number((snap.data() as { count?: number }).count || 0) : 0;
+        const next = cur + 1;
+        tx.set(seqRef, { count: next, updatedAt: Date.now() }, { merge: true });
+        return next;
+      });
+      return `BTR-${String(nextNum).padStart(4, '0')}`;
+    } catch {
+      return `BTR-${String(Math.floor(1000 + (Date.now() % 9000))).padStart(4, '0')}`;
+    }
+  };
+
+  const setBranchAccountOpeningBalance = async (
+    branchId: string,
+    accountType: BranchAccountType,
+    amountRupees: number,
+    note?: string
+  ) => {
+    if (!isAdmin && !isSuperAdmin && !currentUser?.isCashHandler) {
+      throw new Error('Only authorized admins or cash handlers can set account balances.');
+    }
+    if (!canAccessBranchForFunds(branchId)) {
+      throw new Error('You do not have access to this branch.');
+    }
+    const targetPaise = toPaise(amountRupees);
+    if (targetPaise < 0) {
+      throw new Error('Balance cannot be negative.');
+    }
+    const accId = makeBranchAccountId(branchId, accountType);
+    const accRef = doc(db, Collections.BRANCH_ACCOUNTS, accId);
+    const ledRef = doc(collection(db, Collections.BRANCH_FUND_LEDGER));
+    const now = Date.now();
+    const actorName = currentUser?.name || 'Admin';
+    const actorId = currentUser?.id || '';
+
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(accRef);
+      const prevPaise = snap.exists() ? Number((snap.data() as BranchAccount).balancePaise || 0) : 0;
+      const prevTransit = snap.exists() ? Number((snap.data() as BranchAccount).inTransitOutPaise || 0) : 0;
+      const diff = targetPaise - prevPaise;
+      const accountName = `${branchName(branchId)} ${ACCOUNT_LABELS[accountType]}`;
+
+      tx.set(accRef, {
+        id: accId,
+        branchId,
+        accountType,
+        accountName,
+        balancePaise: targetPaise,
+        balance: fromPaise(targetPaise),
+        inTransitOutPaise: prevTransit,
+        updatedAt: now,
+        updatedBy: actorName
+      });
+
+      const txnType = snap.exists() ? 'Balance Adjustment' : 'Opening Balance';
+      tx.set(ledRef, {
+        id: ledRef.id,
+        branchId,
+        accountId: accId,
+        accountType,
+        transactionType: txnType,
+        direction: diff >= 0 ? 'credit' : 'debit',
+        amountPaise: Math.abs(diff),
+        balanceBeforePaise: prevPaise,
+        balanceAfterPaise: targetPaise,
+        referenceId: `BAL-${accId}`,
+        description: `${txnType} for ${accountName}: ${formatPaiseINR(prevPaise)} → ${formatPaiseINR(targetPaise)}.`,
+        remarks: note || '',
+        recordedBy: actorName,
+        recordedByUserId: actorId,
+        timestamp: now
+      });
+    });
+
+    await logAudit({
+      action: 'BRANCH_ACCOUNT_BALANCE_SET',
+      module: 'Cash & Wallet Management',
+      severity: 'warning',
+      branchId,
+      summary: `Updated ${branchName(branchId)} ${ACCOUNT_LABELS[accountType]} to ${formatPaiseINR(targetPaise)}`
+    });
+  };
+
+  const initiateBranchFundTransfer = async (params: {
+    sendingBranchId: string;
+    sendingAccountType: BranchAccountType;
+    receivingBranchId: string;
+    receivingAccountType: BranchAccountType;
+    amountRupees: number;
+    chargesRupees?: number;
+    purpose: string;
+    paymentMethod: string;
+    externalReferenceNumber?: string;
+    remarks?: string;
+    supportingDocumentUrls?: string[];
+    asDraft?: boolean;
+  }): Promise<BranchFundTransfer> => {
+    if (!canAccessBranchForFunds(params.sendingBranchId)) {
+      throw new Error('You do not have permission to initiate transfers from this sending branch.');
+    }
+    const validationErr = validateBranchTransferRequest({
+      sendingBranchId: params.sendingBranchId,
+      sendingAccountType: params.sendingAccountType,
+      receivingBranchId: params.receivingBranchId,
+      receivingAccountType: params.receivingAccountType,
+      amountRupees: params.amountRupees,
+      chargesRupees: params.chargesRupees,
+      paymentMethod: params.paymentMethod,
+      purpose: params.purpose,
+      checkBalance: false
+    });
+    if (validationErr) throw new Error(validationErr);
+
+    const transferNumber = await generateBtrNumber();
+    const docRef = doc(collection(db, Collections.BRANCH_FUND_TRANSFERS));
+    const now = Date.now();
+    const reqPaise = toPaise(params.amountRupees);
+    const chgPaise = toPaise(params.chargesRupees || 0);
+    const status = params.asDraft ? 'Draft' : 'Pending Approval';
+
+    const record: BranchFundTransfer = stripUndefined({
+      id: docRef.id,
+      transferNumber,
+      sendingBranchId: params.sendingBranchId,
+      sendingAccountId: makeBranchAccountId(params.sendingBranchId, params.sendingAccountType),
+      sendingAccountType: params.sendingAccountType,
+      receivingBranchId: params.receivingBranchId,
+      receivingAccountId: makeBranchAccountId(params.receivingBranchId, params.receivingAccountType),
+      receivingAccountType: params.receivingAccountType,
+      requestedAmountPaise: reqPaise,
+      dispatchedAmountPaise: 0,
+      receivedAmountPaise: 0,
+      returnedAmountPaise: 0,
+      settledDiscrepancyPaise: 0,
+      outstandingInTransitPaise: 0,
+      transferChargesPaise: chgPaise,
+      purpose: params.purpose.trim(),
+      paymentMethod: params.paymentMethod.trim(),
+      externalReferenceNumber: (params.externalReferenceNumber || '').trim() || undefined,
+      initiatedBy: currentUser?.name || 'Admin',
+      initiatedByUserId: currentUser?.id || '',
+      initiatedAt: now,
+      status,
+      remarks: (params.remarks || '').trim() || undefined,
+      supportingDocumentUrls: params.supportingDocumentUrls?.length ? params.supportingDocumentUrls : undefined,
+      linkedLedgerEntryIds: [],
+      receiptEntries: [],
+      returnEntries: [],
+      settlementEntries: [],
+      updatedAt: now
+    });
+
+    await setDoc(docRef, record);
+
+    const routeDesc = `${branchName(params.sendingBranchId)} ${ACCOUNT_LABELS[params.sendingAccountType]} → ${branchName(params.receivingBranchId)} ${ACCOUNT_LABELS[params.receivingAccountType]}`;
+    await logAudit({
+      action: 'BRANCH_FUND_TRANSFER_INITIATED',
+      module: 'Cash & Wallet Management',
+      severity: 'info',
+      branchId: params.sendingBranchId,
+      summary: `Initiated ${transferNumber} (${status}): ${formatPaiseINR(reqPaise)} | ${routeDesc}`
+    });
+
+    if (!params.asDraft) {
+      await pushFundNotification({
+        branchId: params.sendingBranchId,
+        title: `Transfer ${transferNumber} Pending Approval`,
+        message: `${formatPaiseINR(reqPaise)} (${routeDesc}) — Purpose: ${params.purpose}`,
+        referenceId: transferNumber
+      });
+      await pushFundNotification({
+        branchId: params.receivingBranchId,
+        title: `Incoming Transfer ${transferNumber} Initiated`,
+        message: `${formatPaiseINR(reqPaise)} expected from ${branchName(params.sendingBranchId)} ${ACCOUNT_LABELS[params.sendingAccountType]} into ${ACCOUNT_LABELS[params.receivingAccountType]}.`,
+        referenceId: transferNumber
+      });
+    }
+
+    return record;
+  };
+
+  const approveBranchFundTransfer = async (transferId: string) => {
+    if (!isAdmin && !isSuperAdmin && !hasPermission('cash_register', 'approve')) {
+      throw new Error('Only authorized admins can approve branch fund transfers.');
+    }
+    const tRef = doc(db, Collections.BRANCH_FUND_TRANSFERS, transferId);
+    let transferNum = '';
+    let sendBranch = '';
+    let recvBranch = '';
+    let reqPaise = 0;
+
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(tRef);
+      if (!snap.exists()) throw new Error('Transfer record not found.');
+      const t = snap.data() as BranchFundTransfer;
+      if (!canAccessBranchForFunds(t.sendingBranchId) && !isSuperAdmin) {
+        throw new Error('Not authorized for the sending branch.');
+      }
+      if (t.status !== 'Pending Approval' && t.status !== 'Draft') {
+        throw new Error(`Cannot approve transfer in status "${t.status}".`);
+      }
+      transferNum = t.transferNumber;
+      sendBranch = t.sendingBranchId;
+      recvBranch = t.receivingBranchId;
+      reqPaise = t.requestedAmountPaise;
+      tx.update(tRef, {
+        status: 'Approved',
+        approvedBy: currentUser?.name || 'Admin',
+        approvedByUserId: currentUser?.id || '',
+        approvedAt: Date.now(),
+        updatedAt: Date.now()
+      });
+    });
+
+    await logAudit({
+      action: 'BRANCH_FUND_TRANSFER_APPROVED',
+      module: 'Cash & Wallet Management',
+      severity: 'info',
+      branchId: sendBranch,
+      summary: `Approved ${transferNum} for ${formatPaiseINR(reqPaise)}`
+    });
+    await pushFundNotification({
+      branchId: sendBranch,
+      title: `Transfer ${transferNum} Approved`,
+      message: `${formatPaiseINR(reqPaise)} to ${branchName(recvBranch)} is approved and ready to dispatch.`,
+      referenceId: transferNum
+    });
+  };
+
+  const rejectBranchFundTransfer = async (transferId: string, reason: string) => {
+    if (!isAdmin && !isSuperAdmin && !hasPermission('cash_register', 'approve')) {
+      throw new Error('Only authorized admins can reject branch fund transfers.');
+    }
+    const tRef = doc(db, Collections.BRANCH_FUND_TRANSFERS, transferId);
+    let updated: BranchFundTransfer | null = null;
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(tRef);
+      if (!snap.exists()) throw new Error('Transfer record not found.');
+      const t = snap.data() as BranchFundTransfer;
+      const next = applyPreDispatchCancelOrReject({
+        transfer: t,
+        decision: 'Rejected',
+        reason: reason.trim() || 'Rejected by admin',
+        actor: { id: currentUser?.id || '', name: currentUser?.name || 'Admin' },
+        now: Date.now()
+      });
+      updated = next;
+      tx.update(tRef, {
+        status: next.status,
+        remarks: next.remarks || '',
+        approvedBy: next.approvedBy || '',
+        approvedByUserId: next.approvedByUserId || '',
+        approvedAt: next.approvedAt || Date.now(),
+        updatedAt: next.updatedAt
+      });
+    });
+    if (updated) {
+      const u = updated as BranchFundTransfer;
+      await logAudit({
+        action: 'BRANCH_FUND_TRANSFER_REJECTED',
+        module: 'Cash & Wallet Management',
+        severity: 'warning',
+        branchId: u.sendingBranchId,
+        summary: `Rejected ${u.transferNumber} before dispatch: ${reason}`
+      });
+      await pushFundNotification({
+        branchId: u.sendingBranchId,
+        title: `Transfer ${u.transferNumber} Rejected`,
+        message: `No funds were deducted. Reason: ${reason || 'Rejected by admin'}`,
+        referenceId: u.transferNumber
+      });
+    }
+  };
+
+  const cancelBranchFundTransfer = async (transferId: string, reason: string) => {
+    const tRef = doc(db, Collections.BRANCH_FUND_TRANSFERS, transferId);
+    let updated: BranchFundTransfer | null = null;
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(tRef);
+      if (!snap.exists()) throw new Error('Transfer record not found.');
+      const t = snap.data() as BranchFundTransfer;
+      if (!canAccessBranchForFunds(t.sendingBranchId)) {
+        throw new Error('Not authorized to cancel transfers for this branch.');
+      }
+      const next = applyPreDispatchCancelOrReject({
+        transfer: t,
+        decision: 'Cancelled',
+        reason: reason.trim() || 'Cancelled before dispatch',
+        actor: { id: currentUser?.id || '', name: currentUser?.name || 'Admin' },
+        now: Date.now()
+      });
+      updated = next;
+      tx.update(tRef, {
+        status: next.status,
+        remarks: next.remarks || '',
+        updatedAt: next.updatedAt
+      });
+    });
+    if (updated) {
+      const u = updated as BranchFundTransfer;
+      await logAudit({
+        action: 'BRANCH_FUND_TRANSFER_CANCELLED',
+        module: 'Cash & Wallet Management',
+        severity: 'info',
+        branchId: u.sendingBranchId,
+        summary: `Cancelled ${u.transferNumber} before dispatch (no balance impact)`
+      });
+      await pushFundNotification({
+        branchId: u.receivingBranchId,
+        title: `Transfer ${u.transferNumber} Cancelled`,
+        message: `Cancelled by ${branchName(u.sendingBranchId)} before dispatch.`,
+        referenceId: u.transferNumber
+      });
+    }
+  };
+
+  const dispatchBranchFundTransfer = async (
+    transferId: string,
+    params: {
+      dispatchedAmountRupees?: number;
+      chargesRupees?: number;
+      externalReferenceNumber?: string;
+      remarks?: string;
+      idempotencyKey?: string;
+    }
+  ) => {
+    const tRef = doc(db, Collections.BRANCH_FUND_TRANSFERS, transferId);
+    const idempKey = params.idempotencyKey || `dispatch-${transferId}`;
+    let committedTransfer: BranchFundTransfer | null = null;
+    let chargePaise = 0;
+
+    await runTransaction(db, async (tx) => {
+      const tSnap = await tx.get(tRef);
+      if (!tSnap.exists()) throw new Error('Transfer record not found.');
+      const t = tSnap.data() as BranchFundTransfer;
+      if (!canAccessBranchForFunds(t.sendingBranchId)) {
+        throw new Error('Not authorized to dispatch from the sending branch.');
+      }
+
+      const accRef = doc(db, Collections.BRANCH_ACCOUNTS, t.sendingAccountId);
+      const accSnap = await tx.get(accRef);
+      const currentAcc: BranchAccount = accSnap.exists()
+        ? (accSnap.data() as BranchAccount)
+        : {
+            id: t.sendingAccountId,
+            branchId: t.sendingBranchId,
+            accountType: t.sendingAccountType,
+            accountName: `${branchName(t.sendingBranchId)} ${ACCOUNT_LABELS[t.sendingAccountType]}`,
+            balancePaise: 0,
+            balance: 0,
+            inTransitOutPaise: 0,
+            updatedAt: Date.now()
+          };
+
+      const dispatchPaise =
+        params.dispatchedAmountRupees !== undefined
+          ? toPaise(params.dispatchedAmountRupees)
+          : t.requestedAmountPaise;
+      const chargesPaise =
+        params.chargesRupees !== undefined
+          ? toPaise(params.chargesRupees)
+          : t.transferChargesPaise || 0;
+
+      const res = applyDispatchState({
+        transfer: t,
+        sendingAccount: currentAcc,
+        dispatchedAmountPaise: dispatchPaise,
+        transferChargesPaise: chargesPaise,
+        externalReferenceNumber: params.externalReferenceNumber,
+        remarks: params.remarks,
+        idempotencyKey: idempKey,
+        actor: { id: currentUser?.id || '', name: currentUser?.name || 'Admin' },
+        now: Date.now(),
+        sendingBranchName: branchName(t.sendingBranchId),
+        receivingBranchName: branchName(t.receivingBranchId),
+        idFactory: (prefix) => doc(collection(db, Collections.BRANCH_FUND_LEDGER)).id || `${prefix}_${Date.now()}`
+      });
+
+      if (res.alreadyProcessed) {
+        committedTransfer = res.transfer;
+        return;
+      }
+
+      tx.set(accRef, res.sendingAccount);
+      tx.set(tRef, stripUndefined(res.transfer));
+      for (const entry of res.ledgerEntries) {
+        tx.set(doc(db, Collections.BRANCH_FUND_LEDGER, entry.id), stripUndefined(entry));
+      }
+      if (chargesPaise > 0) {
+        chargePaise = chargesPaise;
+        const expRef = doc(collection(db, Collections.EXPENSES));
+        tx.set(expRef, {
+          id: expRef.id,
+          branchId: t.sendingBranchId,
+          category: 'Other',
+          amount: fromPaise(chargesPaise),
+          paymentMode: t.sendingAccountType === 'cash_drawer' ? 'Cash' : 'Bank',
+          isPettyCash: t.sendingAccountType === 'cash_drawer',
+          description: `Transfer charges for ${t.transferNumber} (${branchName(t.sendingBranchId)} → ${branchName(t.receivingBranchId)})`,
+          recordedBy: currentUser?.name || 'Admin',
+          timestamp: Date.now()
+        });
+      }
+      committedTransfer = res.transfer;
+    });
+
+    if (committedTransfer) {
+      const ct = committedTransfer as BranchFundTransfer;
+      await logAudit({
+        action: 'BRANCH_FUND_TRANSFER_DISPATCHED',
+        module: 'Cash & Wallet Management',
+        severity: 'info',
+        branchId: ct.sendingBranchId,
+        summary: `Dispatched ${ct.transferNumber}: ${formatPaiseINR(ct.dispatchedAmountPaise)} moved to Funds in Transit${chargePaise > 0 ? ` (+ ${formatPaiseINR(chargePaise)} charge expense)` : ''}`
+      });
+      await pushFundNotification({
+        branchId: ct.sendingBranchId,
+        title: `Transfer ${ct.transferNumber} Dispatched`,
+        message: `${formatPaiseINR(ct.dispatchedAmountPaise)} deducted from ${ACCOUNT_LABELS[ct.sendingAccountType]} and moved to Funds in Transit.`,
+        referenceId: ct.transferNumber
+      });
+      await pushFundNotification({
+        branchId: ct.receivingBranchId,
+        title: `Receipt Required: ${ct.transferNumber}`,
+        message: `${formatPaiseINR(ct.dispatchedAmountPaise)} dispatched from ${branchName(ct.sendingBranchId)} ${ACCOUNT_LABELS[ct.sendingAccountType]} to ${ACCOUNT_LABELS[ct.receivingAccountType]}. Confirm receipt on arrival.`,
+        referenceId: ct.transferNumber
+      });
+    }
+  };
+
+  const confirmBranchFundReceipt = async (
+    transferId: string,
+    params: {
+      receivedAmountRupees: number;
+      remarks?: string;
+      markDisputed?: boolean;
+      idempotencyKey?: string;
+    }
+  ) => {
+    const tRef = doc(db, Collections.BRANCH_FUND_TRANSFERS, transferId);
+    const idempKey = params.idempotencyKey || `rcpt-${transferId}-${toPaise(params.receivedAmountRupees)}-${Date.now()}`;
+    let committedTransfer: BranchFundTransfer | null = null;
+    let wasDuplicate = false;
+
+    await runTransaction(db, async (tx) => {
+      const tSnap = await tx.get(tRef);
+      if (!tSnap.exists()) throw new Error('Transfer record not found.');
+      const t = tSnap.data() as BranchFundTransfer;
+      if (!canAccessBranchForFunds(t.receivingBranchId) && !isSuperAdmin) {
+        throw new Error('Only the receiving branch or an authorized Super Admin can confirm receipt.');
+      }
+
+      const recvAccRef = doc(db, Collections.BRANCH_ACCOUNTS, t.receivingAccountId);
+      const sendAccRef = doc(db, Collections.BRANCH_ACCOUNTS, t.sendingAccountId);
+      const [recvSnap, sendSnap] = await Promise.all([tx.get(recvAccRef), tx.get(sendAccRef)]);
+
+      const recvAcc: BranchAccount = recvSnap.exists()
+        ? (recvSnap.data() as BranchAccount)
+        : {
+            id: t.receivingAccountId,
+            branchId: t.receivingBranchId,
+            accountType: t.receivingAccountType,
+            accountName: `${branchName(t.receivingBranchId)} ${ACCOUNT_LABELS[t.receivingAccountType]}`,
+            balancePaise: 0,
+            balance: 0,
+            inTransitOutPaise: 0,
+            updatedAt: Date.now()
+          };
+      const sendAcc = canAccessBranchForFunds(t.sendingBranchId) && sendSnap.exists() ? (sendSnap.data() as BranchAccount) : undefined;
+
+      const res = applyReceiveState({
+        transfer: t,
+        receivingAccount: recvAcc,
+        sendingAccount: sendAcc,
+        receivedAmountPaise: toPaise(params.receivedAmountRupees),
+        remarks: params.remarks,
+        markDisputed: params.markDisputed,
+        idempotencyKey: idempKey,
+        actor: { id: currentUser?.id || '', name: currentUser?.name || 'Admin' },
+        now: Date.now(),
+        sendingBranchName: branchName(t.sendingBranchId),
+        receivingBranchName: branchName(t.receivingBranchId),
+        idFactory: (prefix) => doc(collection(db, Collections.BRANCH_FUND_LEDGER)).id || `${prefix}_${Date.now()}`
+      });
+
+      if (res.alreadyProcessed) {
+        wasDuplicate = true;
+        committedTransfer = res.transfer;
+        return;
+      }
+
+      tx.set(recvAccRef, res.receivingAccount);
+      if (res.sendingAccount) tx.set(sendAccRef, res.sendingAccount);
+      tx.set(tRef, stripUndefined(res.transfer));
+      for (const entry of res.ledgerEntries) {
+        tx.set(doc(db, Collections.BRANCH_FUND_LEDGER, entry.id), stripUndefined(entry));
+      }
+      committedTransfer = res.transfer;
+    });
+
+    if (committedTransfer && !wasDuplicate) {
+      const ct = committedTransfer as BranchFundTransfer;
+      const isIssue = ct.status === 'Partially Received' || ct.status === 'Disputed';
+      await logAudit({
+        action: isIssue ? 'BRANCH_FUND_TRANSFER_PARTIAL_OR_DISPUTED' : 'BRANCH_FUND_TRANSFER_RECEIVED',
+        module: 'Cash & Wallet Management',
+        severity: isIssue ? 'warning' : 'info',
+        branchId: ct.receivingBranchId,
+        summary: `${ct.transferNumber} (${ct.status}): Confirmed ${formatPaiseINR(toPaise(params.receivedAmountRupees))}, Outstanding in transit: ${formatPaiseINR(ct.outstandingInTransitPaise)}`
+      });
+      await pushFundNotification({
+        branchId: ct.sendingBranchId,
+        title: `${ct.transferNumber}: ${ct.status}`,
+        message: `${branchName(ct.receivingBranchId)} confirmed ${formatPaiseINR(toPaise(params.receivedAmountRupees))}${ct.outstandingInTransitPaise > 0 ? ` (${formatPaiseINR(ct.outstandingInTransitPaise)} still in transit)` : ''}.`,
+        referenceId: ct.transferNumber
+      });
+      if (isIssue) {
+        await pushFundNotification({
+          branchId: ct.receivingBranchId,
+          title: `Discrepancy Logged: ${ct.transferNumber}`,
+          message: `Outstanding ${formatPaiseINR(ct.outstandingInTransitPaise)} retained in Funds in Transit. Note: ${params.remarks || 'Check transfer'}`,
+          referenceId: ct.transferNumber
+        });
+      }
+    }
+  };
+
+  const returnBranchFundTransfer = async (
+    transferId: string,
+    params: {
+      returnAmountRupees: number;
+      returnToBranchId?: string;
+      returnToAccountType?: BranchAccountType;
+      reason: string;
+      idempotencyKey?: string;
+    }
+  ) => {
+    const tRef = doc(db, Collections.BRANCH_FUND_TRANSFERS, transferId);
+    const idempKey = params.idempotencyKey || `ret-${transferId}-${Date.now()}`;
+    let committedTransfer: BranchFundTransfer | null = null;
+
+    await runTransaction(db, async (tx) => {
+      const tSnap = await tx.get(tRef);
+      if (!tSnap.exists()) throw new Error('Transfer record not found.');
+      const t = tSnap.data() as BranchFundTransfer;
+      if (!canAccessBranchForFunds(t.sendingBranchId) && !canAccessBranchForFunds(t.receivingBranchId) && !isSuperAdmin) {
+        throw new Error('Not authorized to return funds for this transfer.');
+      }
+
+      const retBranchId = params.returnToBranchId || t.sendingBranchId;
+      const retAccType = params.returnToAccountType || t.sendingAccountType;
+      const retAccId = makeBranchAccountId(retBranchId, retAccType);
+      const retAccRef = doc(db, Collections.BRANCH_ACCOUNTS, retAccId);
+      const sendAccRef = doc(db, Collections.BRANCH_ACCOUNTS, t.sendingAccountId);
+
+      const retSnap = await tx.get(retAccRef);
+      const sendSnap = retAccId === t.sendingAccountId ? retSnap : await tx.get(sendAccRef);
+
+      const retAcc: BranchAccount = retSnap.exists()
+        ? (retSnap.data() as BranchAccount)
+        : {
+            id: retAccId,
+            branchId: retBranchId,
+            accountType: retAccType,
+            accountName: `${branchName(retBranchId)} ${ACCOUNT_LABELS[retAccType]}`,
+            balancePaise: 0,
+            balance: 0,
+            inTransitOutPaise: 0,
+            updatedAt: Date.now()
+          };
+      const sendAcc = canAccessBranchForFunds(t.sendingBranchId) && sendSnap.exists() ? (sendSnap.data() as BranchAccount) : undefined;
+
+      const res = applyReturnState({
+        transfer: t,
+        returnAccount: retAcc,
+        sendingAccount: sendAcc,
+        returnAmountPaise: toPaise(params.returnAmountRupees),
+        reason: params.reason,
+        idempotencyKey: idempKey,
+        actor: { id: currentUser?.id || '', name: currentUser?.name || 'Admin' },
+        now: Date.now(),
+        returnBranchName: branchName(retBranchId),
+        idFactory: (prefix) => doc(collection(db, Collections.BRANCH_FUND_LEDGER)).id || `${prefix}_${Date.now()}`
+      });
+
+      if (res.alreadyProcessed) {
+        committedTransfer = res.transfer;
+        return;
+      }
+
+      tx.set(retAccRef, res.returnAccount);
+      if (res.sendingAccount) tx.set(sendAccRef, res.sendingAccount);
+      tx.set(tRef, stripUndefined(res.transfer));
+      tx.set(doc(db, Collections.BRANCH_FUND_LEDGER, res.ledgerEntry.id), stripUndefined(res.ledgerEntry));
+      committedTransfer = res.transfer;
+    });
+
+    if (committedTransfer) {
+      const ct = committedTransfer as BranchFundTransfer;
+      await logAudit({
+        action: 'BRANCH_FUND_TRANSFER_RETURNED',
+        module: 'Cash & Wallet Management',
+        severity: 'warning',
+        branchId: ct.sendingBranchId,
+        summary: `Returned ${formatPaiseINR(toPaise(params.returnAmountRupees))} on ${ct.transferNumber}: ${params.reason}`
+      });
+      await pushFundNotification({
+        branchId: ct.sendingBranchId,
+        title: `Funds Returned: ${ct.transferNumber}`,
+        message: `${formatPaiseINR(toPaise(params.returnAmountRupees))} returned. Reason: ${params.reason}`,
+        referenceId: ct.transferNumber
+      });
+    }
+  };
+
+  const settleBranchFundDiscrepancy = async (transferId: string, amountRupees: number, reason: string) => {
+    if (!isAdmin && !isSuperAdmin) {
+      throw new Error('Only authorized admins can settle discrepancies.');
+    }
+    const tRef = doc(db, Collections.BRANCH_FUND_TRANSFERS, transferId);
+    let committedTransfer: BranchFundTransfer | null = null;
+    await runTransaction(db, async (tx) => {
+      const tSnap = await tx.get(tRef);
+      if (!tSnap.exists()) throw new Error('Transfer record not found.');
+      const t = tSnap.data() as BranchFundTransfer;
+      const sendAccRef = doc(db, Collections.BRANCH_ACCOUNTS, t.sendingAccountId);
+      const sendSnap = await tx.get(sendAccRef);
+      const sendAcc = canAccessBranchForFunds(t.sendingBranchId) && sendSnap.exists() ? (sendSnap.data() as BranchAccount) : undefined;
+      const res = applyDiscrepancySettlementState({
+        transfer: t,
+        sendingAccount: sendAcc,
+        settleAmountPaise: toPaise(amountRupees),
+        reason,
+        idempotencyKey: `stl-${transferId}-${Date.now()}`,
+        actor: { id: currentUser?.id || '', name: currentUser?.name || 'Admin' },
+        now: Date.now(),
+        idFactory: (prefix) => doc(collection(db, Collections.BRANCH_FUND_LEDGER)).id || `${prefix}_${Date.now()}`
+      });
+      if (res.sendingAccount) tx.set(sendAccRef, res.sendingAccount);
+      tx.set(tRef, stripUndefined(res.transfer));
+      tx.set(doc(db, Collections.BRANCH_FUND_LEDGER, res.ledgerEntry.id), stripUndefined(res.ledgerEntry));
+      committedTransfer = res.transfer;
+    });
+
+    if (committedTransfer) {
+      const ct = committedTransfer as BranchFundTransfer;
+      await logAudit({
+        action: 'BRANCH_FUND_DISCREPANCY_SETTLED',
+        module: 'Cash & Wallet Management',
+        severity: 'warning',
+        branchId: ct.sendingBranchId,
+        summary: `Settled ${formatPaiseINR(toPaise(amountRupees))} discrepancy on ${ct.transferNumber}: ${reason}`
+      });
+    }
+  };
+
+  const recordBranchAccountDevicePurchase = async (params: {
+    branchId: string;
+    accountType: BranchAccountType;
+    amountRupees: number;
+    deviceId: string;
+    imei: string;
+    purchaseId: string;
+    deviceTitle: string;
+  }) => {
+    const accId = makeBranchAccountId(params.branchId, params.accountType);
+    const accRef = doc(db, Collections.BRANCH_ACCOUNTS, accId);
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(accRef);
+      if (!snap.exists()) {
+        throw new Error(`${branchName(params.branchId)} ${ACCOUNT_LABELS[params.accountType]} has no initialized balance.`);
+      }
+      const res = applyDevicePurchaseFromAccount({
+        account: snap.data() as BranchAccount,
+        amountPaise: toPaise(params.amountRupees),
+        deviceId: params.deviceId,
+        imei: params.imei,
+        purchaseId: params.purchaseId,
+        deviceTitle: params.deviceTitle,
+        actor: { id: currentUser?.id || '', name: currentUser?.name || 'Admin' },
+        now: Date.now(),
+        idFactory: (prefix) => doc(collection(db, Collections.BRANCH_FUND_LEDGER)).id || `${prefix}_${Date.now()}`
+      });
+      tx.set(accRef, res.account);
+      tx.set(doc(db, Collections.BRANCH_FUND_LEDGER, res.ledgerEntry.id), stripUndefined(res.ledgerEntry));
+    });
+  };
+
+  const scopedBranchAccounts = useMemo(
+    () => (selectedBranchId === 'ALL' && activeRole.branchRestriction === 'ALL_BRANCHES' ? rawBranchAccounts : branchScopeFilter(rawBranchAccounts)),
+    [rawBranchAccounts, selectedBranchId, activeRole, currentUser]
+  );
+
+  const scopedBranchFundTransfers = useMemo(() => {
+    if (selectedBranchId === 'ALL' && activeRole.branchRestriction === 'ALL_BRANCHES') {
+      return [...rawBranchFundTransfers].sort((a, b) => (b.initiatedAt || 0) - (a.initiatedAt || 0));
+    }
+    const target = selectedBranchId !== 'ALL' ? selectedBranchId : currentUser?.branchId;
+    if (!target || target === 'ALL') return [...rawBranchFundTransfers].sort((a, b) => (b.initiatedAt || 0) - (a.initiatedAt || 0));
+    return rawBranchFundTransfers
+      .filter((t) => t.sendingBranchId === target || t.receivingBranchId === target)
+      .sort((a, b) => (b.initiatedAt || 0) - (a.initiatedAt || 0));
+  }, [rawBranchFundTransfers, selectedBranchId, activeRole, currentUser]);
+
+  const scopedBranchFundLedger = useMemo(() => {
+    return [...branchScopeFilter(rawBranchFundLedger)].sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+  }, [rawBranchFundLedger, selectedBranchId, activeRole, currentUser]);
+
   const createPurchaseOrder = async (po: Omit<PurchaseOrder, 'id' | 'poNumber' | 'createdAt'>) => {
     const poNumber = await generateSeqNumber('PO', 'PO');
     const refDoc = doc(collection(db, Collections.PURCHASE_ORDERS));
@@ -2959,6 +3781,10 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         restockRequests: branchScopeFilter(restockRequests),
         liquidationLots: branchScopeFilter(liquidationLots),
         cashDeposits: branchScopeFilter(cashDeposits),
+        branchAccounts: scopedBranchAccounts,
+        allBranchAccounts: rawBranchAccounts,
+        branchFundTransfers: scopedBranchFundTransfers,
+        branchFundLedger: scopedBranchFundLedger,
         purchaseOrders: branchScopeFilter(purchaseOrders),
         expenses: branchScopeFilter(expenses),
         gstPeriodLocks,
@@ -3014,6 +3840,16 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         createLiquidationLot,
         submitCashDeposit,
         confirmCashDeposit,
+        setBranchAccountOpeningBalance,
+        initiateBranchFundTransfer,
+        approveBranchFundTransfer,
+        rejectBranchFundTransfer,
+        cancelBranchFundTransfer,
+        dispatchBranchFundTransfer,
+        confirmBranchFundReceipt,
+        returnBranchFundTransfer,
+        settleBranchFundDiscrepancy,
+        recordBranchAccountDevicePurchase,
         createPurchaseOrder,
         receivePurchaseOrder,
         recordExpense,
