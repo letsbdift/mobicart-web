@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowRight,
   ArrowRightLeft,
   CheckCircle2,
@@ -15,7 +16,8 @@ import {
   Search,
   ShoppingBag,
   Truck,
-  Wallet
+  Wallet,
+  X
 } from 'lucide-react';
 import { useMobiCart } from '../context/MobiCartContext';
 import { TransactionType, type BranchAccountType, type ExpenseEntry } from '../types/models';
@@ -66,6 +68,7 @@ export const CashWalletHub: React.FC = () => {
     allBranchAccounts,
     branchFundTransfers,
     branchFundLedger,
+    fundSyncError,
     transactions,
     expenses,
     cashDeposits,
@@ -96,6 +99,13 @@ export const CashWalletHub: React.FC = () => {
     selectedBranchId !== 'ALL' && authorizedBranches.some((b) => b.id === selectedBranchId)
       ? selectedBranchId
       : authorizedBranches[0]?.id || '';
+  const visibleBranches = useMemo(
+    () =>
+      selectedBranchId !== 'ALL'
+        ? authorizedBranches.filter((b) => b.id === selectedBranchId)
+        : authorizedBranches,
+    [authorizedBranches, selectedBranchId]
+  );
 
   const [intBranchId, setIntBranchId] = useState(defaultBranchId);
   const [intAmount, setIntAmount] = useState('');
@@ -114,10 +124,31 @@ export const CashWalletHub: React.FC = () => {
   const [expPetty, setExpPetty] = useState(true);
   const [expDesc, setExpDesc] = useState('');
   const [expSearch, setExpSearch] = useState('');
+  const [expBusy, setExpBusy] = useState(false);
+  const [expError, setExpError] = useState('');
+
+  // Sync default branch selectors when branches load asynchronously or top branch filter changes
+  useEffect(() => {
+    if (defaultBranchId && (!intBranchId || !authorizedBranches.some((b) => b.id === intBranchId))) {
+      setIntBranchId(defaultBranchId);
+    } else if (selectedBranchId !== 'ALL' && authorizedBranches.some((b) => b.id === selectedBranchId)) {
+      setIntBranchId(selectedBranchId);
+    }
+  }, [defaultBranchId, selectedBranchId, authorizedBranches, intBranchId]);
+
+  useEffect(() => {
+    if (defaultBranchId && (!expBranchId || !authorizedBranches.some((b) => b.id === expBranchId))) {
+      setExpBranchId(defaultBranchId);
+    } else if (selectedBranchId !== 'ALL' && authorizedBranches.some((b) => b.id === selectedBranchId)) {
+      setExpBranchId(selectedBranchId);
+    }
+  }, [defaultBranchId, selectedBranchId, authorizedBranches, expBranchId]);
 
   // Deposits / Reconciliation state
   const [declareAmt, setDeclareAmt] = useState('');
+  const [depBusy, setDepBusy] = useState(false);
   const [countedMap, setCountedMap] = useState<Record<string, string>>({});
+  const [confirmBusyId, setConfirmBusyId] = useState<string | null>(null);
   const [physCashInput, setPhysCashInput] = useState('');
   const [bankStmtInput, setBankStmtInput] = useState('');
 
@@ -131,17 +162,19 @@ export const CashWalletHub: React.FC = () => {
   const [adjTarget, setAdjTarget] = useState<{ branchId: string; type: BranchAccountType } | null>(null);
   const [adjVal, setAdjVal] = useState('');
   const [adjNote, setAdjNote] = useState('');
+  const [adjBusy, setAdjBusy] = useState(false);
+  const [adjError, setAdjError] = useState('');
 
-  const summary = useMemo(
-    () =>
-      computeCompanyFundSummary(
-        authorizedBranches.map((b) => b.id),
-        canSeeAllBranches ? allBranchAccounts : allBranchAccounts.filter((a) => a.branchId === currentUser?.branchId),
-        branchFundTransfers,
-        branchFundLedger
-      ),
-    [authorizedBranches, allBranchAccounts, branchFundTransfers, branchFundLedger, canSeeAllBranches, currentUser]
-  );
+  const summary = useMemo(() => {
+    const branchIds = visibleBranches.map((b) => b.id);
+    const idSet = new Set(branchIds);
+    return computeCompanyFundSummary(
+      branchIds,
+      allBranchAccounts.filter((a) => idSet.has(a.branchId)),
+      branchFundTransfers,
+      branchFundLedger
+    );
+  }, [visibleBranches, allBranchAccounts, branchFundTransfers, branchFundLedger]);
 
   const getBalPaise = (branchId: string, type: BranchAccountType) =>
     allBranchAccounts.find((a) => a.id === makeBranchAccountId(branchId, type))?.balancePaise || 0;
@@ -372,7 +405,7 @@ export const CashWalletHub: React.FC = () => {
 
         {/* Per-Branch Cards */}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {authorizedBranches.map((b) => {
+          {visibleBranches.map((b) => {
             const bal = getBalPaise(b.id, accountType);
             return (
               <div key={b.id} className="flex items-center justify-between rounded-[18px] border border-[#E2E2E2] bg-white p-4">
@@ -387,6 +420,7 @@ export const CashWalletHub: React.FC = () => {
                       setAdjTarget({ branchId: b.id, type: accountType });
                       setAdjVal(String(fromPaise(bal)));
                       setAdjNote('');
+                      setAdjError('');
                     }}
                     className="min-h-0 rounded-full border border-[#CFCFCF] bg-[#F5F5F5] px-3 py-1.5 text-[11px] font-semibold text-[#171717] hover:bg-[#171717] hover:text-white"
                   >
@@ -456,8 +490,29 @@ export const CashWalletHub: React.FC = () => {
     const buyTxns = transactions
       .filter((t) => t.type === TransactionType.CUSTOMER_BUY || t.type === TransactionType.DEALER_BUY)
       .filter((t) => !q || `${t.invoiceNumber} ${t.itemTitle} ${t.imei} ${t.partyName} ${t.paymentMode}`.toLowerCase().includes(q));
-    const cashBought = buyTxns.reduce((a, t) => a + (t.cashAmount || (t.paymentMode === 'Cash' ? t.paidAmount : 0)), 0);
-    const walletBought = buyTxns.reduce((a, t) => a + (t.upiAmount || 0) + (t.cardAmount || 0) + (t.paymentMode !== 'Cash' && t.paymentMode !== 'Split (Cash+UPI)' ? t.paidAmount : 0), 0);
+    const splitSums = buyTxns.reduce(
+      (acc, t) => {
+        const cashExplicit = Number(t.cashAmount || 0);
+        const upiExplicit = Number(t.upiAmount || 0);
+        const cardExplicit = Number(t.cardAmount || 0);
+        const paid = Number(t.paidAmount || 0);
+        const explicitSum = cashExplicit + upiExplicit + cardExplicit;
+        if (explicitSum > 0) {
+          const remainder = Math.max(0, paid - explicitSum);
+          const isCashMode = (t.paymentMode || '').toLowerCase() === 'cash';
+          acc.cash += cashExplicit + (isCashMode ? remainder : 0);
+          acc.wallet += upiExplicit + cardExplicit + (!isCashMode ? remainder : 0);
+        } else if ((t.paymentMode || '').toLowerCase() === 'cash') {
+          acc.cash += paid;
+        } else {
+          acc.wallet += paid;
+        }
+        return acc;
+      },
+      { cash: 0, wallet: 0 }
+    );
+    const cashBought = splitSums.cash;
+    const walletBought = splitSums.wallet;
 
     return (
       <div className="space-y-4">
@@ -571,31 +626,48 @@ export const CashWalletHub: React.FC = () => {
             <input value={expDesc} onChange={(e) => setExpDesc(e.target.value)} placeholder="Description *" className="h-10 rounded-xl border px-2.5 text-xs col-span-2 lg:col-span-1" />
             <button
               type="button"
+              disabled={expBusy}
               onClick={async () => {
+                setExpError('');
                 const amt = Number(expAmt);
-                if (!expDesc.trim() || amt <= 0) {
-                  showToast('Enter description and positive amount');
+                if (!expDesc.trim() || !Number.isFinite(amt) || amt <= 0) {
+                  setExpError('Enter a description and positive amount.');
                   return;
                 }
-                await recordExpense({
-                  branchId: expBranchId || defaultBranchId || 'ALL',
-                  category: expCat,
-                  amount: amt,
-                  paymentMode: expMode,
-                  isPettyCash: expPetty || expMode === 'Cash',
-                  description: expDesc.trim(),
-                  recordedBy: currentUser?.name || 'Admin',
-                  timestamp: Date.now()
-                });
-                setExpDesc('');
-                setExpAmt('');
-                showToast('Expense recorded');
+                const targetBranch = expBranchId || defaultBranchId;
+                if (!targetBranch) {
+                  setExpError('Select a branch before adding an expense.');
+                  return;
+                }
+                setExpBusy(true);
+                try {
+                  await recordExpense({
+                    branchId: targetBranch,
+                    category: expCat,
+                    amount: amt,
+                    paymentMode: expMode,
+                    isPettyCash: expPetty || expMode === 'Cash',
+                    description: expDesc.trim(),
+                    recordedBy: currentUser?.name || 'Admin',
+                    timestamp: Date.now()
+                  });
+                  setExpDesc('');
+                  setExpAmt('');
+                  showToast('Expense recorded');
+                } catch (err) {
+                  setExpError(err instanceof Error ? err.message : 'Failed to record expense');
+                } finally {
+                  setExpBusy(false);
+                }
               }}
-              className="inline-flex min-h-0 h-10 items-center justify-center gap-1 rounded-full bg-[#171717] px-4 text-xs font-semibold text-white hover:bg-[#303030]"
+              className="inline-flex min-h-0 h-10 items-center justify-center gap-1 rounded-full bg-[#171717] px-4 text-xs font-semibold text-white hover:bg-[#303030] disabled:opacity-50"
             >
-              <Plus className="h-3.5 w-3.5" /> Add
+              <Plus className="h-3.5 w-3.5" /> {expBusy ? 'Saving...' : 'Add'}
             </button>
           </div>
+          {expError && (
+            <div className="rounded-xl bg-[#FDE3E3] px-3 py-2 text-xs font-semibold text-[#A52A2A]">{expError}</div>
+          )}
           <label className="inline-flex items-center gap-1.5 text-xs font-medium text-[#525252]">
             <input type="checkbox" checked={expPetty} onChange={(e) => setExpPetty(e.target.checked)} className="h-3.5 w-3.5 accent-[#171717]" />
             Mark as Petty Cash Drawer expense
@@ -849,8 +921,12 @@ export const CashWalletHub: React.FC = () => {
                         <button
                           type="button"
                           onClick={async () => {
-                            await approveBranchFundTransfer(t.id);
-                            showToast(`Approved ${t.transferNumber}`);
+                            try {
+                              await approveBranchFundTransfer(t.id);
+                              showToast(`Approved ${t.transferNumber}`);
+                            } catch (err) {
+                              showToast(err instanceof Error ? err.message : 'Approval failed');
+                            }
                           }}
                           className="min-h-0 rounded-full bg-[#171717] px-3 py-1 text-[11px] font-semibold text-white"
                         >
@@ -859,8 +935,12 @@ export const CashWalletHub: React.FC = () => {
                         <button
                           type="button"
                           onClick={async () => {
-                            await rejectBranchFundTransfer(t.id, 'Rejected from Pending Approvals queue');
-                            showToast(`Rejected ${t.transferNumber}`);
+                            try {
+                              await rejectBranchFundTransfer(t.id, 'Rejected from Pending Approvals queue');
+                              showToast(`Rejected ${t.transferNumber}`);
+                            } catch (err) {
+                              showToast(err instanceof Error ? err.message : 'Rejection failed');
+                            }
                           }}
                           className="min-h-0 rounded-full bg-[#FDE3E3] px-3 py-1 text-[11px] font-semibold text-[#A52A2A]"
                         >
@@ -958,26 +1038,54 @@ export const CashWalletHub: React.FC = () => {
 
         {/* Preserved Cash Register Custody (DEP-) */}
         <div className="space-y-3">
-          <h3 className="text-sm font-bold text-[#171717]">Vault Cash Deposits &amp; Custody (DEP-)</h3>
+          <div>
+            <h3 className="text-sm font-bold text-[#171717]">Vault Cash Deposits &amp; Custody (DEP-)</h3>
+            <p className="mt-0.5 text-[11px] text-[#646464]">
+              Legacy POS drawer estimate (Opening Float + Cash Sales − Petty Expenses − Confirmed Deposits). Tracked Branch Account totals above reflect initialized opening balances &amp; ledger entries.
+            </p>
+          </div>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <div className="rounded-[18px] border border-[#E2E2E2] bg-[#EEEEEE] p-4"><p className="text-xs text-[#646464]">Opening Float</p><p className="metric-value mt-1 text-[#171717]">{formatCurrency(openingFloat)}</p></div>
             <div className="rounded-[18px] border border-[#E2E2E2] bg-[#EEEEEE] p-4"><p className="text-xs text-[#646464]">+ Cash Sales</p><p className="metric-value mt-1 mc-profit">{formatCurrency(cashSales)}</p></div>
             <div className="rounded-[18px] border border-[#E2E2E2] bg-[#EEEEEE] p-4"><p className="text-xs text-[#646464]">- Petty &amp; Confirmed Dep.</p><p className="metric-value mt-1 mc-loss">{formatCurrency(pettyExpenses + confirmedDeps)}</p></div>
-            <div className="rounded-[18px] bg-[#171717] p-4 text-white"><p className="text-xs text-[#CCCCCC]">Live Drawer Cash</p><p className="metric-value mt-1 text-white">{formatCurrency(liveDrawer)}</p></div>
+            <div className="rounded-[18px] bg-[#171717] p-4 text-white"><p className="text-xs text-[#CCCCCC]">Estimated Drawer Cash</p><p className="metric-value mt-1 text-white">{formatCurrency(liveDrawer)}</p></div>
           </div>
 
           <div className="flex flex-wrap gap-3 rounded-[18px] border border-[#E2E2E2] bg-white p-4">
-            <input value={declareAmt} onChange={(e) => setDeclareAmt(e.target.value)} type="number" placeholder="Cash amount to deposit (₹)" className="h-11 flex-1 rounded-xl border px-3 text-sm" />
+            <input value={declareAmt} onChange={(e) => setDeclareAmt(e.target.value)} type="number" min="0" placeholder="Cash amount to deposit (₹)" className="h-11 flex-1 rounded-xl border px-3 text-sm" />
             <button
               type="button"
+              disabled={depBusy}
               onClick={async () => {
-                const num = await submitCashDeposit(currentUser?.branchId || defaultBranchId || 'branch-kora', Number(declareAmt) || liveDrawer);
-                setDeclareAmt('');
-                showToast(`Deposit ${num} submitted to Designated Cash Handler`);
+                const targetBranch =
+                  selectedBranchId !== 'ALL'
+                    ? selectedBranchId
+                    : currentUser?.branchId && currentUser.branchId !== 'ALL'
+                      ? currentUser.branchId
+                      : defaultBranchId;
+                if (!targetBranch) {
+                  showToast('Select a branch before submitting a cash deposit');
+                  return;
+                }
+                const amt = declareAmt.trim() ? Number(declareAmt) : liveDrawer;
+                if (!Number.isFinite(amt) || amt <= 0) {
+                  showToast('Enter a positive deposit amount');
+                  return;
+                }
+                setDepBusy(true);
+                try {
+                  const num = await submitCashDeposit(targetBranch, amt);
+                  setDeclareAmt('');
+                  showToast(`Deposit ${num} submitted to Designated Cash Handler`);
+                } catch (err) {
+                  showToast(err instanceof Error ? err.message : 'Failed to submit deposit');
+                } finally {
+                  setDepBusy(false);
+                }
               }}
-              className="rounded-full bg-[#171717] px-5 py-2 text-xs font-bold text-white hover:bg-[#303030]"
+              className="rounded-full bg-[#171717] px-5 py-2 text-xs font-bold text-white hover:bg-[#303030] disabled:opacity-50"
             >
-              Submit Deposit (DEP-)
+              {depBusy ? 'Submitting...' : 'Submit Deposit (DEP-)'}
             </button>
           </div>
 
@@ -998,13 +1106,21 @@ export const CashWalletHub: React.FC = () => {
                     />
                     <button
                       type="button"
+                      disabled={confirmBusyId === dep.id}
                       onClick={async () => {
-                        await confirmCashDeposit(dep, Number(countedMap[dep.id] ?? dep.declaredAmount), 'Vault verified');
-                        showToast(`Confirmed ${dep.depositNumber}`);
+                        setConfirmBusyId(dep.id);
+                        try {
+                          await confirmCashDeposit(dep, Number(countedMap[dep.id] ?? dep.declaredAmount), 'Vault verified');
+                          showToast(`Confirmed ${dep.depositNumber}`);
+                        } catch (err) {
+                          showToast(err instanceof Error ? err.message : 'Failed to confirm deposit');
+                        } finally {
+                          setConfirmBusyId(null);
+                        }
                       }}
-                      className="inline-flex min-h-0 items-center gap-1 rounded-full bg-[#171717] px-3.5 py-1.5 font-bold text-white"
+                      className="inline-flex min-h-0 items-center gap-1 rounded-full bg-[#171717] px-3.5 py-1.5 font-bold text-white disabled:opacity-50"
                     >
-                      <CheckCircle2 className="h-3.5 w-3.5" /> Confirm Count
+                      <CheckCircle2 className="h-3.5 w-3.5" /> {confirmBusyId === dep.id ? 'Saving...' : 'Confirm Count'}
                     </button>
                   </div>
                 )}
@@ -1027,8 +1143,15 @@ export const CashWalletHub: React.FC = () => {
         </p>
       </div>
 
+      {fundSyncError && (
+        <div className="flex items-start gap-2 rounded-[16px] border border-[#F3C5C5] bg-[#FDE3E3] px-4 py-3 text-xs font-semibold text-[#A52A2A]">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{fundSyncError}</span>
+        </div>
+      )}
+
       {/* Responsive Tree Layout: Left Sub-Nav Rail on Desktop / Scrollable Pill Bar on Mobile */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[248px_minmax(0,1fr)] items-start">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[224px_minmax(0,1fr)] items-start">
         <nav
           aria-label="Cash & Wallet Management sections"
           className="flex gap-1 overflow-x-auto rounded-[18px] border border-[#DCDCDC] bg-[#EEEEEE] p-2 lg:sticky lg:top-[74px] lg:flex-col lg:overflow-visible"
@@ -1153,23 +1276,52 @@ export const CashWalletHub: React.FC = () => {
       {adjTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={() => setAdjTarget(null)}>
           <div className="modal-sm space-y-4 rounded-[22px] bg-white p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
-            <h3 className="text-base font-bold text-[#171717]">
-              Adjust {branchName(adjTarget.branchId)} {ACCOUNT_LABELS[adjTarget.type]}
-            </h3>
-            <input type="number" min="0" step="0.01" value={adjVal} onChange={(e) => setAdjVal(e.target.value)} className="h-11 w-full rounded-xl border px-3 text-sm font-semibold mc-num" />
-            <input value={adjNote} onChange={(e) => setAdjNote(e.target.value)} placeholder="Reason / audit note..." className="h-11 w-full rounded-xl border px-3 text-sm" />
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-bold text-[#171717]">Set / Adjust Balance</h3>
+                <p className="text-xs text-[#646464]">
+                  {branchName(adjTarget.branchId)} — {ACCOUNT_LABELS[adjTarget.type]}
+                </p>
+              </div>
+              <button type="button" onClick={() => setAdjTarget(null)} className="mc-action-btn"><X className="h-4 w-4" /></button>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold">New Balance (₹)</label>
+              <input type="number" min="0" step="0.01" value={adjVal} onChange={(e) => setAdjVal(e.target.value)} className="h-11 w-full rounded-xl border px-3 text-sm font-semibold mc-num" />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold">Reason / Note</label>
+              <input value={adjNote} onChange={(e) => setAdjNote(e.target.value)} placeholder="e.g. Initial opening balance, physical audit count" className="h-11 w-full rounded-xl border px-3 text-sm" />
+            </div>
+            {adjError && (
+              <div className="rounded-xl bg-[#FDE3E3] px-3 py-2 text-xs font-semibold text-[#A52A2A]">{adjError}</div>
+            )}
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setAdjTarget(null)} className="min-h-0 rounded-full border border-[#CFCFCF] px-4 py-2 text-xs font-semibold">Cancel</button>
               <button
                 type="button"
+                disabled={adjBusy}
                 onClick={async () => {
-                  await setBranchAccountOpeningBalance(adjTarget.branchId, adjTarget.type, Number(adjVal) || 0, adjNote);
-                  showToast('Balance updated with immutable ledger entry');
-                  setAdjTarget(null);
+                  setAdjError('');
+                  const nextAmt = Number(adjVal);
+                  if (!Number.isFinite(nextAmt) || nextAmt < 0) {
+                    setAdjError('Enter a valid non-negative balance.');
+                    return;
+                  }
+                  setAdjBusy(true);
+                  try {
+                    await setBranchAccountOpeningBalance(adjTarget.branchId, adjTarget.type, nextAmt, adjNote);
+                    showToast('Account balance updated with immutable ledger entry');
+                    setAdjTarget(null);
+                  } catch (err) {
+                    setAdjError(err instanceof Error ? err.message : 'Failed to update balance');
+                  } finally {
+                    setAdjBusy(false);
+                  }
                 }}
-                className="min-h-0 rounded-full bg-[#171717] px-5 py-2 text-xs font-semibold text-white"
+                className="min-h-0 rounded-full bg-[#171717] px-5 py-2 text-xs font-semibold text-white hover:bg-[#303030] disabled:opacity-50"
               >
-                Save
+                {adjBusy ? 'Saving...' : 'Save Balance'}
               </button>
             </div>
           </div>

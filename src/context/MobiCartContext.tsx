@@ -132,6 +132,7 @@ interface MobiCartContextValue {
   allBranchAccounts: BranchAccount[];
   branchFundTransfers: BranchFundTransfer[];
   branchFundLedger: BranchFundLedgerEntry[];
+  fundSyncError: string | null;
   purchaseOrders: PurchaseOrder[];
   expenses: ExpenseEntry[];
   gstPeriodLocks: GstPeriodLock[];
@@ -439,6 +440,7 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [rawBranchAccounts, setRawBranchAccounts] = useState<BranchAccount[]>([]);
   const [rawBranchFundTransfers, setRawBranchFundTransfers] = useState<BranchFundTransfer[]>([]);
   const [rawBranchFundLedger, setRawBranchFundLedger] = useState<BranchFundLedgerEntry[]>([]);
+  const [fundSyncError, setFundSyncError] = useState<string | null>(null);
   const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>([]);
   const [expenses, setExpenses] = useState<ExpenseEntry[]>([]);
   const [gstPeriodLocks, setGstPeriodLocks] = useState<GstPeriodLock[]>([]);
@@ -561,11 +563,23 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   useEffect(() => {
     if (!firebaseUser) return;
     const unsubs: (() => void)[] = [];
-    const bind = <T extends { id?: string }>(colName: string, setter: React.Dispatch<React.SetStateAction<T[]>>) => {
+    const bind = <T extends { id?: string }>(
+      colName: string,
+      setter: React.Dispatch<React.SetStateAction<T[]>>,
+      onErr?: (err: Error) => void
+    ) => {
       unsubs.push(
-        onSnapshot(collection(db, colName), (snap) => {
-          setter(snap.docs.map((d) => ({ ...(d.data() as T), id: d.id })));
-        })
+        onSnapshot(
+          collection(db, colName),
+          (snap) => {
+            setter(snap.docs.map((d) => ({ ...(d.data() as T), id: d.id })));
+            if (onErr) setFundSyncError(null);
+          },
+          (err) => {
+            console.warn(`[MobiCart] Firestore listener error on "${colName}":`, err.message);
+            if (onErr) onErr(err);
+          }
+        )
       );
     };
 
@@ -590,9 +604,11 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       bind<RestockRequest>(Collections.RESTOCK_REQUESTS, setRestockRequests);
       bind<LiquidationLot>(Collections.LIQUIDATION_LOTS, setLiquidationLots);
       bind<CashDeposit>(Collections.CASH_DEPOSITS, setCashDeposits);
-      bind<BranchAccount>(Collections.BRANCH_ACCOUNTS, setRawBranchAccounts);
-      bind<BranchFundTransfer>(Collections.BRANCH_FUND_TRANSFERS, setRawBranchFundTransfers);
-      bind<BranchFundLedgerEntry>(Collections.BRANCH_FUND_LEDGER, setRawBranchFundLedger);
+      const onFundErr = (err: Error) =>
+        setFundSyncError(`Cash & Wallet sync error: ${err.message || 'Check Firestore permissions.'}`);
+      bind<BranchAccount>(Collections.BRANCH_ACCOUNTS, setRawBranchAccounts, onFundErr);
+      bind<BranchFundTransfer>(Collections.BRANCH_FUND_TRANSFERS, setRawBranchFundTransfers, onFundErr);
+      bind<BranchFundLedgerEntry>(Collections.BRANCH_FUND_LEDGER, setRawBranchFundLedger, onFundErr);
       bind<PurchaseOrder>(Collections.PURCHASE_ORDERS, setPurchaseOrders);
       bind<ExpenseEntry>(Collections.EXPENSES, setExpenses);
       bind<GstPeriodLock>(Collections.GST_PERIOD_LOCKS, setGstPeriodLocks);
@@ -3188,31 +3204,37 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         return;
       }
 
-      tx.set(accRef, res.sendingAccount);
+      tx.set(accRef, stripUndefined(res.sendingAccount));
       tx.set(tRef, stripUndefined(res.transfer));
       for (const entry of res.ledgerEntries) {
         tx.set(doc(db, Collections.BRANCH_FUND_LEDGER, entry.id), stripUndefined(entry));
       }
       if (chargesPaise > 0) {
         chargePaise = chargesPaise;
-        const expRef = doc(collection(db, Collections.EXPENSES));
-        tx.set(expRef, {
-          id: expRef.id,
-          branchId: t.sendingBranchId,
-          category: 'Other',
-          amount: fromPaise(chargesPaise),
-          paymentMode: t.sendingAccountType === 'cash_drawer' ? 'Cash' : 'Bank',
-          isPettyCash: t.sendingAccountType === 'cash_drawer',
-          description: `Transfer charges for ${t.transferNumber} (${branchName(t.sendingBranchId)} → ${branchName(t.receivingBranchId)})`,
-          recordedBy: currentUser?.name || 'Admin',
-          timestamp: Date.now()
-        });
       }
       committedTransfer = res.transfer;
     });
 
     if (committedTransfer) {
       const ct = committedTransfer as BranchFundTransfer;
+      if (chargePaise > 0) {
+        try {
+          const expRef = doc(collection(db, Collections.EXPENSES));
+          await setDoc(expRef, {
+            id: expRef.id,
+            branchId: ct.sendingBranchId,
+            category: 'Other',
+            amount: fromPaise(chargePaise),
+            paymentMode: ct.sendingAccountType === 'cash_drawer' ? 'Cash' : 'Bank',
+            isPettyCash: ct.sendingAccountType === 'cash_drawer',
+            description: `Transfer charges for ${ct.transferNumber} (${branchName(ct.sendingBranchId)} → ${branchName(ct.receivingBranchId)})`,
+            recordedBy: currentUser?.name || 'Admin',
+            timestamp: Date.now()
+          });
+        } catch (err) {
+          console.warn('[MobiCart] Non-fatal expense mirror write failed:', err);
+        }
+      }
       await logAudit({
         action: 'BRANCH_FUND_TRANSFER_DISPATCHED',
         module: 'Cash & Wallet Management',
@@ -3296,8 +3318,8 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         return;
       }
 
-      tx.set(recvAccRef, res.receivingAccount);
-      if (res.sendingAccount) tx.set(sendAccRef, res.sendingAccount);
+      tx.set(recvAccRef, stripUndefined(res.receivingAccount));
+      if (res.sendingAccount) tx.set(sendAccRef, stripUndefined(res.sendingAccount));
       tx.set(tRef, stripUndefined(res.transfer));
       for (const entry of res.ledgerEntries) {
         tx.set(doc(db, Collections.BRANCH_FUND_LEDGER, entry.id), stripUndefined(entry));
@@ -3395,8 +3417,8 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         return;
       }
 
-      tx.set(retAccRef, res.returnAccount);
-      if (res.sendingAccount) tx.set(sendAccRef, res.sendingAccount);
+      tx.set(retAccRef, stripUndefined(res.returnAccount));
+      if (res.sendingAccount) tx.set(sendAccRef, stripUndefined(res.sendingAccount));
       tx.set(tRef, stripUndefined(res.transfer));
       tx.set(doc(db, Collections.BRANCH_FUND_LEDGER, res.ledgerEntry.id), stripUndefined(res.ledgerEntry));
       committedTransfer = res.transfer;
@@ -3443,7 +3465,7 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         now: Date.now(),
         idFactory: (prefix) => doc(collection(db, Collections.BRANCH_FUND_LEDGER)).id || `${prefix}_${Date.now()}`
       });
-      if (res.sendingAccount) tx.set(sendAccRef, res.sendingAccount);
+      if (res.sendingAccount) tx.set(sendAccRef, stripUndefined(res.sendingAccount));
       tx.set(tRef, stripUndefined(res.transfer));
       tx.set(doc(db, Collections.BRANCH_FUND_LEDGER, res.ledgerEntry.id), stripUndefined(res.ledgerEntry));
       committedTransfer = res.transfer;
@@ -3488,7 +3510,7 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         now: Date.now(),
         idFactory: (prefix) => doc(collection(db, Collections.BRANCH_FUND_LEDGER)).id || `${prefix}_${Date.now()}`
       });
-      tx.set(accRef, res.account);
+      tx.set(accRef, stripUndefined(res.account));
       tx.set(doc(db, Collections.BRANCH_FUND_LEDGER, res.ledgerEntry.id), stripUndefined(res.ledgerEntry));
     });
   };
@@ -3555,14 +3577,17 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         idFactory: (prefix) => doc(collection(db, Collections.BRANCH_FUND_LEDGER)).id || `${prefix}_${Date.now()}`
       });
 
-      tx.set(srcRef, res.sourceAccount);
-      tx.set(dstRef, res.destAccount);
+      tx.set(srcRef, stripUndefined(res.sourceAccount));
+      tx.set(dstRef, stripUndefined(res.destAccount));
       for (const entry of res.ledgerEntries) {
         tx.set(doc(db, Collections.BRANCH_FUND_LEDGER, entry.id), stripUndefined(entry));
       }
-      if (chargePaise > 0) {
+    });
+
+    if (chargePaise > 0) {
+      try {
         const expRef = doc(collection(db, Collections.EXPENSES));
-        tx.set(expRef, {
+        await setDoc(expRef, {
           id: expRef.id,
           branchId: params.branchId,
           category: 'Other',
@@ -3573,8 +3598,10 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           recordedBy: currentUser?.name || 'Admin',
           timestamp: Date.now()
         });
+      } catch (err) {
+        console.warn('[MobiCart] Non-fatal internal charge expense write failed:', err);
       }
-    });
+    }
 
     await logAudit({
       action: 'INTERNAL_ACCOUNT_TRANSFER',
@@ -3587,12 +3614,12 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const scopedBranchAccounts = useMemo(
-    () => (selectedBranchId === 'ALL' && activeRole.branchRestriction === 'ALL_BRANCHES' ? rawBranchAccounts : branchScopeFilter(rawBranchAccounts)),
-    [rawBranchAccounts, selectedBranchId, activeRole, currentUser]
+    () => (selectedBranchId === 'ALL' && (isSuperAdmin || activeRole.branchRestriction === 'ALL_BRANCHES') ? rawBranchAccounts : branchScopeFilter(rawBranchAccounts)),
+    [rawBranchAccounts, selectedBranchId, activeRole, currentUser, isSuperAdmin]
   );
 
   const scopedBranchFundTransfers = useMemo(() => {
-    if (selectedBranchId === 'ALL' && activeRole.branchRestriction === 'ALL_BRANCHES') {
+    if (selectedBranchId === 'ALL' && (isSuperAdmin || activeRole.branchRestriction === 'ALL_BRANCHES')) {
       return [...rawBranchFundTransfers].sort((a, b) => (b.initiatedAt || 0) - (a.initiatedAt || 0));
     }
     const target = selectedBranchId !== 'ALL' ? selectedBranchId : currentUser?.branchId;
@@ -3600,7 +3627,7 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return rawBranchFundTransfers
       .filter((t) => t.sendingBranchId === target || t.receivingBranchId === target)
       .sort((a, b) => (b.initiatedAt || 0) - (a.initiatedAt || 0));
-  }, [rawBranchFundTransfers, selectedBranchId, activeRole, currentUser]);
+  }, [rawBranchFundTransfers, selectedBranchId, activeRole, currentUser, isSuperAdmin]);
 
   const scopedBranchFundLedger = useMemo(() => {
     return [...branchScopeFilter(rawBranchFundLedger)].sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
@@ -3965,6 +3992,7 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         allBranchAccounts: rawBranchAccounts,
         branchFundTransfers: scopedBranchFundTransfers,
         branchFundLedger: scopedBranchFundLedger,
+        fundSyncError,
         purchaseOrders: branchScopeFilter(purchaseOrders),
         expenses: branchScopeFilter(expenses),
         gstPeriodLocks,

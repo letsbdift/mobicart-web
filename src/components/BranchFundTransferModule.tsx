@@ -117,18 +117,25 @@ export const BranchFundTransferModule: React.FC<{
     () => (canSeeAllBranches ? branches : branches.filter((b) => b.id === currentUser?.branchId)),
     [branches, canSeeAllBranches, currentUser]
   );
+  const visibleBranches = useMemo(
+    () =>
+      selectedBranchId !== 'ALL'
+        ? authorizedBranches.filter((b) => b.id === selectedBranchId)
+        : authorizedBranches,
+    [authorizedBranches, selectedBranchId]
+  );
 
   // Company-wide & per-branch summary computed from exact integer paise
-  const summary = useMemo(
-    () =>
-      computeCompanyFundSummary(
-        authorizedBranches.map((b) => b.id),
-        canSeeAllBranches ? allBranchAccounts : allBranchAccounts.filter((a) => a.branchId === currentUser?.branchId),
-        branchFundTransfers,
-        branchFundLedger
-      ),
-    [authorizedBranches, allBranchAccounts, branchFundTransfers, branchFundLedger, canSeeAllBranches, currentUser]
-  );
+  const summary = useMemo(() => {
+    const ids = visibleBranches.map((b) => b.id);
+    const idSet = new Set(ids);
+    return computeCompanyFundSummary(
+      ids,
+      allBranchAccounts.filter((a) => idSet.has(a.branchId)),
+      branchFundTransfers,
+      branchFundLedger
+    );
+  }, [visibleBranches, allBranchAccounts, branchFundTransfers, branchFundLedger]);
 
   const accountBalancePaise = (branchId: string, accountType: BranchAccountType): number => {
     const id = makeBranchAccountId(branchId, accountType);
@@ -140,6 +147,7 @@ export const BranchFundTransferModule: React.FC<{
   const [balAmount, setBalAmount] = useState('');
   const [balNote, setBalNote] = useState('');
   const [balBusy, setBalBusy] = useState(false);
+  const [balError, setBalError] = useState('');
 
   // New transfer form state
   const defaultSendBranch =
@@ -168,6 +176,20 @@ export const BranchFundTransferModule: React.FC<{
       setPaymentMethod((cur) => (methods.includes(cur) ? cur : methods[0]));
     }
   }, [forcedSendAccount, forcedRecvAccount]);
+
+  // Sync default sending / receiving branches when branches finish loading asynchronously
+  React.useEffect(() => {
+    if (defaultSendBranch && (!sendBranchId || !authorizedBranches.some((b) => b.id === sendBranchId))) {
+      setSendBranchId(defaultSendBranch);
+    }
+  }, [defaultSendBranch, authorizedBranches, sendBranchId]);
+
+  React.useEffect(() => {
+    if (branches.length > 1 && (!recvBranchId || recvBranchId === sendBranchId || !branches.some((b) => b.id === recvBranchId))) {
+      const alt = branches.find((b) => b.id !== (sendBranchId || defaultSendBranch))?.id || '';
+      if (alt) setRecvBranchId(alt);
+    }
+  }, [branches, recvBranchId, sendBranchId, defaultSendBranch]);
   const [extRef, setExtRef] = useState('');
   const [remarks, setRemarks] = useState('');
   const [proofUrls, setProofUrls] = useState<string[]>([]);
@@ -335,7 +357,7 @@ export const BranchFundTransferModule: React.FC<{
       }
       return true;
     });
-  }, [branchFundTransfers, fSearch, fFromBranch, fToBranch, fFromAcc, fToAcc, fStatus, fAdmin, fMinAmt, fMaxAmt, fStartDate, fEndDate, branchName]);
+  }, [branchFundTransfers, transitOnly, pendingApprovalOnly, fSearch, fFromBranch, fToBranch, fFromAcc, fToAcc, fStatus, fAdmin, fMinAmt, fMaxAmt, fStartDate, fEndDate, branchName]);
 
   const filteredLedger = useMemo(() => {
     const q = lSearch.trim().toLowerCase();
@@ -470,6 +492,28 @@ export const BranchFundTransferModule: React.FC<{
             </div>
           </div>
 
+          {allBranchAccounts.length === 0 && branchFundLedger.length === 0 && visibleBranches.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-[18px] border border-[#E2E2E2] bg-white px-4 py-3 text-xs">
+              <p className="text-[#525252]">
+                <strong className="text-[#171717]">No opening balances initialized yet.</strong> Historical POS sales and buybacks stay in Sales History &amp; Device Purchase Ledger. Set each branch&apos;s starting Cash Drawer &amp; Business Wallet below.
+              </p>
+              {(isAdmin || isSuperAdmin || currentUser?.isCashHandler) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBalModal({ branchId: visibleBranches[0].id, accountType: 'cash_drawer' });
+                    setBalAmount('0');
+                    setBalNote('Initial opening balance');
+                    setBalError('');
+                  }}
+                  className="shrink-0 min-h-0 rounded-full bg-[#171717] px-3.5 py-1.5 text-[11px] font-semibold text-white hover:bg-[#303030]"
+                >
+                  Set Opening Balance
+                </button>
+              )}
+            </div>
+          )}
+
           {/* Branch-Wise Independent Accounts */}
           <div className="mc-table-shell">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D8D8D8] bg-[#E3E3E3] px-4 py-3">
@@ -488,39 +532,43 @@ export const BranchFundTransferModule: React.FC<{
               </button>
             </div>
             <div className="mc-table-scroll">
-              <table className="mc-table min-w-[920px] xl:min-w-0">
+              <table className="mc-table mc-table--compact w-full">
                 <thead>
                   <tr>
                     <th>Branch</th>
-                    <th className="text-right">Cash Drawer</th>
-                    <th className="text-right">Business Wallet</th>
-                    <th className="text-right">Total Available</th>
-                    <th className="text-right">In-Transit Out</th>
-                    <th className="text-right">Expected In</th>
-                    <th className="text-right">Dev. Buy (Cash / Wallet)</th>
-                    <th className="text-right">Today In / Out</th>
+                    <th className="text-right">Cash</th>
+                    <th className="text-right">Wallet</th>
+                    <th className="text-right">Available</th>
+                    <th className="text-right">Transit</th>
+                    <th className="text-right">Exp. In</th>
+                    <th className="text-right">Today</th>
                     <th className="text-center">Queues</th>
                     <th className="text-right">Manage</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {authorizedBranches.length === 0 ? (
+                  {visibleBranches.length === 0 ? (
                     <tr>
-                      <td colSpan={10} className="text-center text-[#646464]">No authorized branches available.</td>
+                      <td colSpan={9} className="text-center text-[#646464]">No authorized branches available.</td>
                     </tr>
                   ) : (
-                    authorizedBranches.map((b) => {
+                    visibleBranches.map((b) => {
                       const s = summary.byBranch[b.id];
                       return (
                         <tr key={b.id}>
                           <td>
-                            <div className="flex items-center gap-2">
-                              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#DFDFDF] text-[#171717]">
-                                <Building2 className="h-4 w-4" />
+                            <div className="flex items-center gap-2 min-w-[140px]">
+                              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#DFDFDF] text-[#171717]">
+                                <Building2 className="h-3.5 w-3.5" />
                               </span>
-                              <div>
-                                <p className="font-semibold text-[#171717]">{b.name}</p>
-                                <p className="text-[11px] text-[#646464]">{b.code || b.id}</p>
+                              <div className="min-w-0">
+                                <p className="truncate font-semibold text-[#171717] leading-tight" title={b.name}>{b.name}</p>
+                                <p className="text-[10.5px] text-[#646464]">
+                                  {b.code || b.id}
+                                  {(s?.devicePurchasesCashPaise || 0) + (s?.devicePurchasesWalletPaise || 0) > 0
+                                    ? ` · Buy ${formatPaiseINR(s?.devicePurchasesCashPaise || 0)}/${formatPaiseINR(s?.devicePurchasesWalletPaise || 0)}`
+                                    : ''}
+                                </p>
                               </div>
                             </div>
                           </td>
@@ -529,20 +577,16 @@ export const BranchFundTransferModule: React.FC<{
                           <td className="numeric font-bold text-[#171717]">{formatPaiseINR(s?.totalAvailablePaise || 0)}</td>
                           <td className="numeric text-[#855500]">{formatPaiseINR(s?.inTransitOutPaise || 0)}</td>
                           <td className="numeric text-[#525252]">{formatPaiseINR(s?.expectedInPaise || 0)}</td>
-                          <td className="numeric text-[12px] text-[#525252]">
-                            {formatPaiseINR(s?.devicePurchasesCashPaise || 0)} / {formatPaiseINR(s?.devicePurchasesWalletPaise || 0)}
+                          <td className="numeric text-[11px] leading-tight whitespace-nowrap">
+                            <div className="mc-profit">+{formatPaiseINR(s?.todayInflowPaise || 0)}</div>
+                            <div className="mc-loss">-{formatPaiseINR(s?.todayOutflowPaise || 0)}</div>
                           </td>
-                          <td className="numeric text-[12px]">
-                            <span className="mc-profit">+{formatPaiseINR(s?.todayInflowPaise || 0)}</span>
-                            <span className="mx-1 text-[#999]">/</span>
-                            <span className="mc-loss">-{formatPaiseINR(s?.todayOutflowPaise || 0)}</span>
-                          </td>
-                          <td className="text-center text-[11px] mc-num">
+                          <td className="text-center text-[10.5px] mc-num whitespace-nowrap">
                             <span className="rounded-full bg-[#D4D4D4] px-2 py-0.5 font-semibold text-[#171717]" title="Pending Approvals / Pending Receipts">
                               {s?.pendingApprovalsCount || 0}A · {s?.pendingReceiptsCount || 0}R
                             </span>
                           </td>
-                          <td className="text-right">
+                          <td className="text-right whitespace-nowrap">
                             {(isAdmin || isSuperAdmin || currentUser?.isCashHandler) && (
                               <div className="inline-flex items-center gap-1">
                                 <button
@@ -551,6 +595,7 @@ export const BranchFundTransferModule: React.FC<{
                                     setBalModal({ branchId: b.id, accountType: 'cash_drawer' });
                                     setBalAmount(String(fromPaise(s?.cashBalancePaise || 0)));
                                     setBalNote('');
+                                    setBalError('');
                                   }}
                                   className="min-h-0 rounded-full border border-[#CFCFCF] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#171717] hover:bg-[#171717] hover:text-white"
                                 >
@@ -562,6 +607,7 @@ export const BranchFundTransferModule: React.FC<{
                                     setBalModal({ branchId: b.id, accountType: 'business_wallet' });
                                     setBalAmount(String(fromPaise(s?.walletBalancePaise || 0)));
                                     setBalNote('');
+                                    setBalError('');
                                   }}
                                   className="min-h-0 rounded-full border border-[#CFCFCF] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#171717] hover:bg-[#171717] hover:text-white"
                                 >
@@ -1071,19 +1117,28 @@ export const BranchFundTransferModule: React.FC<{
                 className="h-11 w-full rounded-xl border px-3 text-sm"
               />
             </div>
+            {balError && (
+              <div className="rounded-xl bg-[#FDE3E3] px-3 py-2 text-xs font-semibold text-[#A52A2A]">{balError}</div>
+            )}
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setBalModal(null)} className="min-h-0 rounded-full border border-[#CFCFCF] px-4 py-2 text-xs font-semibold">Cancel</button>
               <button
                 type="button"
                 disabled={balBusy}
                 onClick={async () => {
+                  setBalError('');
+                  const nextAmt = Number(balAmount);
+                  if (!Number.isFinite(nextAmt) || nextAmt < 0) {
+                    setBalError('Enter a valid non-negative balance.');
+                    return;
+                  }
                   setBalBusy(true);
                   try {
-                    await setBranchAccountOpeningBalance(balModal.branchId, balModal.accountType, Number(balAmount) || 0, balNote);
+                    await setBranchAccountOpeningBalance(balModal.branchId, balModal.accountType, nextAmt, balNote);
                     showToast('Account balance updated with immutable ledger entry');
                     setBalModal(null);
                   } catch (err) {
-                    showToast(err instanceof Error ? err.message : 'Failed to update balance');
+                    setBalError(err instanceof Error ? err.message : 'Failed to update balance');
                   } finally {
                     setBalBusy(false);
                   }
