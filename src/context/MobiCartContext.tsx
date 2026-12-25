@@ -370,6 +370,7 @@ interface MobiCartContextValue {
   saveRoleDefinition: (role: RoleDefinition) => Promise<void>;
   saveBranch: (branch: Branch) => Promise<void>;
   shiftAllRecordsToBranch: (targetBranchId: string) => Promise<{ totalUpdated: number; breakdown: Record<string, number> }>;
+  resetOperationalData: () => Promise<{ totalDeleted: number; breakdown: Record<string, number>; skipped: Record<string, string> }>;
   saveShopConfig: (cfg: ShopConfig) => Promise<void>;
   saveDealer: (dealer: Omit<Dealer, 'id'> & { id?: string }) => Promise<void>;
   saveDiagnosticReport: (device: PhoneDevice, report: NonNullable<PhoneDevice['diagnosticReport']>) => Promise<void>;
@@ -3823,6 +3824,74 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return { totalUpdated, breakdown };
   };
 
+  const resetOperationalData = async (): Promise<{
+    totalDeleted: number;
+    breakdown: Record<string, number>;
+    skipped: Record<string, string>;
+  }> => {
+    if (!isSuperAdmin) {
+      throw new Error('Only Super Admin can reset operational data.');
+    }
+
+    const collectionsToClear: string[] = [
+      // Stock
+      Collections.DEVICES,
+      Collections.STOCK_TRANSFERS,
+      Collections.STOCK_AUDITS,
+      Collections.PENDING_ITEMS,
+      // Purchases, Sales & Transactions
+      Collections.TRANSACTIONS,
+      Collections.LEDGER_ENTRIES,
+      Collections.PURCHASE_ORDERS,
+      Collections.VENDOR_BILLS,
+      Collections.RETURN_REQUESTS,
+      Collections.RESTOCK_REQUESTS,
+      Collections.LIQUIDATION_LOTS,
+      Collections.OVERRIDE_REQUESTS,
+      // Cash & Wallet
+      Collections.CASH_DEPOSITS,
+      Collections.EXPENSES,
+      Collections.BRANCH_ACCOUNTS,
+      Collections.BRANCH_FUND_TRANSFERS,
+      Collections.BRANCH_FUND_LEDGER,
+      // Repair Data
+      Collections.REPAIR_TICKETS
+    ];
+
+    const breakdown: Record<string, number> = {};
+    const skipped: Record<string, string> = {};
+    let totalDeleted = 0;
+
+    for (const colName of collectionsToClear) {
+      try {
+        const snap = await getDocs(collection(db, colName));
+        if (snap.empty) continue;
+        for (let i = 0; i < snap.docs.length; i += 400) {
+          const chunk = snap.docs.slice(i, i + 400);
+          const batch = writeBatch(db);
+          for (const docSnap of chunk) {
+            batch.delete(docSnap.ref);
+          }
+          await batch.commit();
+        }
+        breakdown[colName] = snap.docs.length;
+        totalDeleted += snap.docs.length;
+      } catch (err) {
+        skipped[colName] = err instanceof Error ? err.message : 'Delete blocked';
+      }
+    }
+
+    await logAudit({
+      action: 'OPERATIONAL_DATA_RESET',
+      module: 'Admin & Roles',
+      severity: 'critical',
+      branchId: 'ALL',
+      summary: `Reset operational data: deleted ${totalDeleted} doc(s) across ${Object.keys(breakdown).length} collection(s)${Object.keys(skipped).length ? ` (skipped: ${Object.keys(skipped).join(', ')})` : ''}. Branches, users, roles & settings preserved.`
+    });
+
+    return { totalDeleted, breakdown, skipped };
+  };
+
   const saveShopConfig = async (cfg: ShopConfig) => {
     await setDoc(doc(db, Collections.SHOP_CONFIG, 'default'), cfg, { merge: true });
   };
@@ -4070,6 +4139,7 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         saveRoleDefinition,
         saveBranch,
         shiftAllRecordsToBranch,
+        resetOperationalData,
         saveShopConfig,
         saveDealer,
         saveDiagnosticReport,

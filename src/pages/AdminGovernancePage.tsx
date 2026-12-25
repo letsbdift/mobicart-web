@@ -23,6 +23,7 @@ export const AdminGovernancePage: React.FC<{ section: 'audit' | 'governance' }> 
     saveRoleDefinition,
     saveBranch,
     shiftAllRecordsToBranch,
+    resetOperationalData,
     saveShopConfig,
     showToast
   } = useMobiCart();
@@ -35,6 +36,9 @@ export const AdminGovernancePage: React.FC<{ section: 'audit' | 'governance' }> 
   const [shiftTargetId, setShiftTargetId] = useState<string>('');
   const [shiftBusy, setShiftBusy] = useState(false);
   const [shiftResult, setShiftResult] = useState<{ totalUpdated: number; breakdown: Record<string, number> } | null>(null);
+  const [resetConfirmText, setResetConfirmText] = useState('');
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetResult, setResetResult] = useState<{ totalDeleted: number; breakdown: Record<string, number>; skipped: Record<string, string> } | null>(null);
   const [shopNameInput, setShopNameInput] = useState(shopConfig.shopName);
   const [gstinInput, setGstinInput] = useState(shopConfig.gstin);
 
@@ -381,6 +385,63 @@ export const AdminGovernancePage: React.FC<{ section: 'audit' | 'governance' }> 
                     <span className="ml-1 font-normal">
                       ({Object.entries(shiftResult.breakdown).map(([k, v]) => `${k}: ${v}`).join(', ')})
                     </span>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Super Admin Fresh Start: Permanently Remove Stock, Purchases, Sales, Cash & Wallet, and Repairs */}
+          {isSuperAdmin && (
+            <div className="space-y-2.5 rounded-xl border border-[#F3C5C5] bg-[#FDF2F2] p-3.5">
+              <p className="text-xs font-extrabold text-[#A52A2A]">Reset Operational Data (Start Fresh)</p>
+              <p className="text-[11px] text-[#7A2020]">
+                Permanently deletes all stock/mobiles, purchases, sales, transactions, dues/ledgers, cash &amp; wallet accounts/transfers/expenses/deposits, and repair tickets.
+                Preserves your <strong>Branches (MK / NMK)</strong>, users, roles, dealers, shop settings &amp; immutable audit logs.
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  value={resetConfirmText}
+                  onChange={(e) => setResetConfirmText(e.target.value)}
+                  placeholder='Type RESET to confirm'
+                  className="h-9 min-w-[180px] flex-1 rounded-xl border border-[#E5B4B4] bg-white px-3 text-xs font-semibold text-[#171717]"
+                />
+                <button
+                  type="button"
+                  disabled={resetBusy || resetConfirmText.trim() !== 'RESET'}
+                  onClick={async () => {
+                    setResetBusy(true);
+                    setResetResult(null);
+                    try {
+                      const res = await resetOperationalData();
+                      setResetResult(res);
+                      setResetConfirmText('');
+                      showToast(`Deleted ${res.totalDeleted} record(s) — fresh start ready`);
+                    } catch (err) {
+                      showToast(err instanceof Error ? err.message : 'Reset failed');
+                    } finally {
+                      setResetBusy(false);
+                    }
+                  }}
+                  className="h-9 rounded-xl bg-[#A52A2A] px-4 text-xs font-bold text-white hover:bg-[#8A2222] disabled:opacity-45"
+                >
+                  {resetBusy ? 'Resetting...' : 'Clear Data & Start Fresh'}
+                </button>
+              </div>
+              {resetResult && (
+                <div className="space-y-1 rounded-xl bg-white px-3 py-2 text-[11px] text-[#171717] border border-[#E5B4B4]">
+                  <p className="font-semibold text-[#23613D]">
+                    Deleted {resetResult.totalDeleted} record(s)
+                    {Object.keys(resetResult.breakdown).length > 0 && (
+                      <span className="ml-1 font-normal text-[#525252]">
+                        ({Object.entries(resetResult.breakdown).map(([k, v]) => `${k}: ${v}`).join(', ')})
+                      </span>
+                    )}
+                  </p>
+                  {Object.keys(resetResult.skipped).length > 0 && (
+                    <p className="font-semibold text-[#A52A2A]">
+                      Skipped (blocked by rules): {Object.entries(resetResult.skipped).map(([k, v]) => `${k} (${v})`).join(', ')}
+                    </p>
                   )}
                 </div>
               )}
