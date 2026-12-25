@@ -1,30 +1,22 @@
 import React, { useState } from 'react';
-import { Activity, Award, Download, Shield } from 'lucide-react';
+import { Activity, Download, Shield } from 'lucide-react';
 import { useMobiCart } from '../context/MobiCartContext';
 import { formatDateTime } from '../services/gstAndMath';
 import { exportGenericCsv } from '../services/exporters';
 import { DEFAULT_ROLES } from '../services/rbac';
 
-const REWARD_CATALOG = [
-  { id: 'r1', title: 'Amazon / Flipkart ₹500 Voucher', points: 500 },
-  { id: 'r2', title: 'Team Lunch / Coffee Bonus (₹1,000)', points: 1000 },
-  { id: 'r3', title: 'Top Performer Monthly Bonus (₹2,500)', points: 2500 }
-];
-
-export const AdminGovernancePage: React.FC<{ section: 'points' | 'audit' | 'governance' }> = ({ section }) => {
+export const AdminGovernancePage: React.FC<{ section: 'audit' | 'governance' }> = ({ section }) => {
   const {
     currentUser,
     users,
     roles,
     branches,
-    rewardLedger,
     auditLogs,
     shopConfig,
     isAdmin,
     isSuperAdmin,
     devices,
     transactions,
-    redeemStaffPoints,
     approveUserAccount,
     toggleUserStatus,
     transferSuperAdmin,
@@ -38,77 +30,6 @@ export const AdminGovernancePage: React.FC<{ section: 'points' | 'audit' | 'gove
   const [branchNameInput, setBranchNameInput] = useState('');
   const [shopNameInput, setShopNameInput] = useState(shopConfig.shopName);
   const [gstinInput, setGstinInput] = useState(shopConfig.gstin);
-
-  if (section === 'points') {
-    const myEntries = rewardLedger.filter((r) => r.staffId === currentUser?.id);
-    const balance = myEntries.reduce((a, r) => a + r.points, 0);
-    return (
-      <div className="page-section space-y-5">
-        <h1 className="flex items-center gap-2 text-xl font-extrabold text-slate-900">
-          <Award className="h-5 w-5 text-[#171717]" /> Staff Profit-Linked Incentives
-        </h1>
-        <div className="rounded-2xl bg-[#171717] p-5 text-white shadow-sm">
-          <p className="text-xs text-[#D4D4D4]">Available Points Balance (10 pts / ₹100 net gross profit)</p>
-          <p className="mt-1 text-3xl font-extrabold">{balance} pts</p>
-        </div>
-
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          {REWARD_CATALOG.map((item) => (
-            <div key={item.id} className="flex flex-col justify-between rounded-2xl bg-white p-4 shadow-sm text-xs">
-              <div>
-                <p className="font-extrabold text-slate-900">{item.title}</p>
-                <p className="mt-1 font-bold text-[#171717]">{item.points} pts</p>
-              </div>
-              <button
-                disabled={balance < item.points}
-                onClick={async () => {
-                  await redeemStaffPoints(item.points, item.title);
-                  showToast(`Redeemed ${item.title}`);
-                }}
-                className="mt-3 rounded-xl bg-[#171717] py-2 font-bold text-white disabled:opacity-40"
-              >
-                Redeem
-              </button>
-            </div>
-          ))}
-        </div>
-
-        <div className="mc-table-shell">
-          <div className="border-b border-[#D8D8D8] bg-[#E3E3E3] px-4 py-3">
-            <h2 className="text-[13px] font-semibold text-[#171717]">Points Ledger</h2>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="mc-table mc-table--compact">
-              <thead>
-                <tr>
-                  <th>Description</th>
-                  <th>Invoice</th>
-                  <th className="text-right">Points</th>
-                </tr>
-              </thead>
-              <tbody>
-                {myEntries.length === 0 ? (
-                  <tr>
-                    <td colSpan={3} className="text-center text-[#646464]">No points entries yet.</td>
-                  </tr>
-                ) : (
-                  myEntries.map((e) => (
-                    <tr key={e.id}>
-                      <td>{e.description}</td>
-                      <td className="font-mono text-[12px] text-[#646464] mc-num">{e.invoiceNumber || '—'}</td>
-                      <td className={`text-right font-semibold mc-num ${e.points >= 0 ? 'mc-profit' : 'mc-loss'}`}>
-                        {e.points >= 0 ? `+${e.points}` : e.points} pts
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-    );
-  }
 
   if (section === 'audit') {
     const logs = auditLogs

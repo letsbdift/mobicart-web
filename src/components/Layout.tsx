@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import {
   Activity,
-  Award,
   BarChart3,
   Bell,
   Calculator,
@@ -48,7 +47,6 @@ export type WebRoute =
   | 'kyc'
   | 'vendors_po'
   | 'gst'
-  | 'points'
   | 'audit'
   | 'governance';
 
@@ -134,7 +132,6 @@ export const Layout: React.FC<{
     { id: 'transactions', label: 'Transaction History', icon: <History className="h-4 w-4" />, moduleKey: 'transaction_history' },
     { id: 'repair', label: 'Service Desk', icon: <Wrench className="h-4 w-4" />, sellerAllowed: true, moduleKey: 'repair_desk' },
     { id: 'cash_register', label: 'Cash Register', icon: <Wallet className="h-4 w-4" />, sellerAllowed: true },
-    { id: 'points', label: 'Staff Points', icon: <Award className="h-4 w-4" />, sellerAllowed: true },
     { id: 'buyback', label: 'Assess Phone Health & Buyback', icon: <Calculator className="h-4 w-4" />, moduleKey: 'buy_back_guess' },
     { id: 'dues', label: 'CRM & Dues (AR)', icon: <CreditCard className="h-4 w-4" />, moduleKey: 'dues_management' },
     { id: 'kyc', label: 'KYC Register', icon: <ClipboardList className="h-4 w-4" />, moduleKey: 'kyc_register' },

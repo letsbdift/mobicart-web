@@ -48,7 +48,7 @@ const MobiCartAppShell: React.FC = () => {
       {(route === 'cash_register' || route === 'dues' || route === 'kyc' || route === 'vendors_po' || route === 'gst') && (
         <FinanceAndGstPage section={route} />
       )}
-      {(route === 'points' || route === 'audit' || route === 'governance') && (
+      {(route === 'audit' || route === 'governance') && (
         <AdminGovernancePage section={route} />
       )}
     </Layout>
