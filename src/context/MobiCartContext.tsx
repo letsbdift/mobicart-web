@@ -371,6 +371,7 @@ interface MobiCartContextValue {
   saveBranch: (branch: Branch) => Promise<void>;
   shiftAllRecordsToBranch: (targetBranchId: string) => Promise<{ totalUpdated: number; breakdown: Record<string, number> }>;
   resetOperationalData: () => Promise<{ totalDeleted: number; breakdown: Record<string, number>; skipped: Record<string, string> }>;
+  clearRemindersAndNotifications: () => Promise<{ totalDeleted: number; breakdown: Record<string, number> }>;
   saveShopConfig: (cfg: ShopConfig) => Promise<void>;
   saveDealer: (dealer: Omit<Dealer, 'id'> & { id?: string }) => Promise<void>;
   saveDiagnosticReport: (device: PhoneDevice, report: NonNullable<PhoneDevice['diagnosticReport']>) => Promise<void>;
@@ -3892,6 +3893,40 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return { totalDeleted, breakdown, skipped };
   };
 
+  const clearRemindersAndNotifications = async (): Promise<{
+    totalDeleted: number;
+    breakdown: Record<string, number>;
+  }> => {
+    if (!isSuperAdmin) {
+      throw new Error('Only Super Admin can clear reminders and notifications.');
+    }
+    const cols: string[] = [Collections.FOLLOW_UPS, Collections.APP_NOTIFICATIONS];
+    const breakdown: Record<string, number> = {};
+    let totalDeleted = 0;
+    for (const colName of cols) {
+      const snap = await getDocs(collection(db, colName));
+      if (snap.empty) continue;
+      for (let i = 0; i < snap.docs.length; i += 400) {
+        const chunk = snap.docs.slice(i, i + 400);
+        const batch = writeBatch(db);
+        for (const docSnap of chunk) {
+          batch.delete(docSnap.ref);
+        }
+        await batch.commit();
+      }
+      breakdown[colName] = snap.docs.length;
+      totalDeleted += snap.docs.length;
+    }
+    await logAudit({
+      action: 'REMINDERS_NOTIFICATIONS_CLEARED',
+      module: 'Admin & Roles',
+      severity: 'warning',
+      branchId: 'ALL',
+      summary: `Cleared ${totalDeleted} reminder(s) & notification(s) (${Object.entries(breakdown).map(([k, v]) => `${k}: ${v}`).join(', ') || 'none'})`
+    });
+    return { totalDeleted, breakdown };
+  };
+
   const saveShopConfig = async (cfg: ShopConfig) => {
     await setDoc(doc(db, Collections.SHOP_CONFIG, 'default'), cfg, { merge: true });
   };
@@ -4140,6 +4175,7 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         saveBranch,
         shiftAllRecordsToBranch,
         resetOperationalData,
+        clearRemindersAndNotifications,
         saveShopConfig,
         saveDealer,
         saveDiagnosticReport,

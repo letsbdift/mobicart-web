@@ -24,6 +24,7 @@ export const AdminGovernancePage: React.FC<{ section: 'audit' | 'governance' }> 
     saveBranch,
     shiftAllRecordsToBranch,
     resetOperationalData,
+    clearRemindersAndNotifications,
     saveShopConfig,
     showToast
   } = useMobiCart();
@@ -39,6 +40,7 @@ export const AdminGovernancePage: React.FC<{ section: 'audit' | 'governance' }> 
   const [resetConfirmText, setResetConfirmText] = useState('');
   const [resetBusy, setResetBusy] = useState(false);
   const [resetResult, setResetResult] = useState<{ totalDeleted: number; breakdown: Record<string, number>; skipped: Record<string, string> } | null>(null);
+  const [notifClearBusy, setNotifClearBusy] = useState(false);
   const [shopNameInput, setShopNameInput] = useState(shopConfig.shopName);
   const [gstinInput, setGstinInput] = useState(shopConfig.gstin);
 
@@ -445,6 +447,29 @@ export const AdminGovernancePage: React.FC<{ section: 'audit' | 'governance' }> 
                   )}
                 </div>
               )}
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E5B4B4]/70 pt-2.5">
+                <p className="text-[11px] text-[#7A2020]">
+                  Also clear all follow-up reminders &amp; notification bell alerts.
+                </p>
+                <button
+                  type="button"
+                  disabled={notifClearBusy}
+                  onClick={async () => {
+                    setNotifClearBusy(true);
+                    try {
+                      const res = await clearRemindersAndNotifications();
+                      showToast(`Cleared ${res.totalDeleted} reminder(s) & notification(s)`);
+                    } catch (err) {
+                      showToast(err instanceof Error ? err.message : 'Clear failed');
+                    } finally {
+                      setNotifClearBusy(false);
+                    }
+                  }}
+                  className="h-8 rounded-xl border border-[#A52A2A]/40 bg-white px-3.5 text-[11px] font-bold text-[#A52A2A] hover:bg-[#A52A2A] hover:text-white disabled:opacity-45"
+                >
+                  {notifClearBusy ? 'Clearing...' : 'Clear Reminders & Notifications'}
+                </button>
+              </div>
             </div>
           )}
         </div>
