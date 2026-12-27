@@ -4,6 +4,12 @@ import autoTable from 'jspdf-autotable';
 import { PhoneDevice, RepairTicket, ShopConfig, Transaction } from '../types/models';
 import { STANDARD_STOCK_HEADERS, toStandardStockRecord } from '../data/standardStockSchema';
 import { formatCurrency, formatDate } from './gstAndMath';
+import {
+  buildInvoiceFromTransaction,
+  downloadInvoiceSamplePdf,
+  printInvoiceFromTemplate,
+  resolveInvoiceTemplate
+} from './invoiceTemplates';
 
 /**
  * Exact 5-column Ready Stock Excel (.xlsx) export matching Android parity:
@@ -84,6 +90,12 @@ export function exportSaleInvoicePdf(
   shop: ShopConfig,
   isThermal80mm = false
 ) {
+  if (shop.invoiceStudio) {
+    const tpl = resolveInvoiceTemplate(shop, 'sales_invoice', txn.branchId || dev?.branchId);
+    const effective = isThermal80mm ? { ...tpl, paperSize: 'Thermal 80mm' as const } : tpl;
+    downloadInvoiceSamplePdf(effective, buildInvoiceFromTransaction(txn, dev));
+    return;
+  }
   const d = shop.invoiceDesign || {};
   const thermalMm = d.thermalWidthMm === 58 ? 58 : 80;
   const accentHex = d.accentColor || '#171717';
@@ -257,6 +269,12 @@ export function printSaleInvoiceDirectly(
   shop: ShopConfig,
   isThermal80mm = false
 ) {
+  if (shop.invoiceStudio) {
+    const tpl = resolveInvoiceTemplate(shop, 'sales_invoice', txn.branchId || dev?.branchId);
+    const effective = isThermal80mm ? { ...tpl, paperSize: 'Thermal 80mm' as const } : tpl;
+    printInvoiceFromTemplate(effective, buildInvoiceFromTransaction(txn, dev));
+    return;
+  }
   const d = shop.invoiceDesign || {};
   const thermalMm = d.thermalWidthMm === 58 ? 58 : 80;
   const bodyMm = thermalMm === 58 ? 50 : 72;

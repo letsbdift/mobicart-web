@@ -1,0 +1,1204 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { QRCodeSVG } from 'qrcode.react';
+import {
+  ArrowDown,
+  ArrowUp,
+  Building2,
+  Copy,
+  Download,
+  FileText,
+  Layers,
+  Palette,
+  Pencil,
+  Printer,
+  RotateCcw,
+  Save,
+  Sliders,
+  Trash2,
+  Upload,
+  Wallet
+} from 'lucide-react';
+import { useMobiCart } from '../context/MobiCartContext';
+import type {
+  InvoiceDocType,
+  InvoiceSectionKey,
+  InvoiceStudioConfig,
+  InvoiceTemplateConfig,
+  SavedInvoiceTemplate
+} from '../types/models';
+import {
+  INVOICE_DOC_TYPES,
+  SECTION_LABELS,
+  buildBaseTemplateConfig,
+  downloadInvoiceSamplePdf,
+  formatSampleInvoiceNumber,
+  getPredefinedTemplates,
+  getSampleInvoiceData,
+  printInvoiceFromTemplate,
+  resolveInvoiceTemplate
+} from '../services/invoiceTemplates';
+import { formatCurrency, formatDate } from '../services/gstAndMath';
+
+type EditorTab = 'business' | 'appearance' | 'numbering' | 'fields' | 'payment' | 'terms' | 'advanced';
+
+const COLOR_PRESETS = [
+  { label: 'Charcoal', hex: '#171717' },
+  { label: 'Emerald', hex: '#134E35' },
+  { label: 'Navy', hex: '#1E2E42' },
+  { label: 'Espresso', hex: '#4A3728' },
+  { label: 'Slate', hex: '#334155' },
+  { label: 'Burgundy', hex: '#7C2D12' }
+];
+
+function compressImageToDataUrl(file: File, maxDim = 420): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Failed to read file'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Invalid image file'));
+      img.onload = () => {
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          const ratio = Math.min(maxDim / width, maxDim / height);
+          width = Math.max(1, Math.round(width * ratio));
+          height = Math.max(1, Math.round(height * ratio));
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        ctx?.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL('image/png', 0.85));
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+export const InvoiceDesignerStudio: React.FC = () => {
+  const { shopConfig, branches, saveShopConfig, showToast } = useMobiCart();
+
+  const [docType, setDocType] = useState<InvoiceDocType>('sales_invoice');
+  const [selectedBranchId, setSelectedBranchId] = useState<string>('ALL');
+  const [editorTab, setEditorTab] = useState<EditorTab>('business');
+  const [saving, setSaving] = useState(false);
+
+  // Template management state
+  const [newTemplateName, setNewTemplateName] = useState('');
+  const [showSaveTpl, setShowSaveTpl] = useState(false);
+  const [renamingTplId, setRenamingTplId] = useState<string | null>(null);
+  const [renameText, setRenameText] = useState('');
+  const [activeTemplateId, setActiveTemplateId] = useState<string | null>(null);
+
+  const selectedBranch = useMemo(
+    () => (selectedBranchId !== 'ALL' ? branches.find((b) => b.id === selectedBranchId) : undefined),
+    [selectedBranchId, branches]
+  );
+
+  const studio: InvoiceStudioConfig = useMemo(
+    () =>
+      shopConfig.invoiceStudio || {
+        templates: [],
+        defaultTemplateByDoc: {},
+        branchAssignments: {},
+        branchConfigs: {},
+        defaultConfigs: {}
+      },
+    [shopConfig.invoiceStudio]
+  );
+
+  const builtInTemplates = useMemo(() => getPredefinedTemplates(shopConfig, docType), [shopConfig, docType]);
+  const customTemplates = useMemo(
+    () => (studio.templates || []).filter((t) => t.docType === docType),
+    [studio.templates, docType]
+  );
+  const allTemplates = useMemo(() => [...builtInTemplates, ...customTemplates], [builtInTemplates, customTemplates]);
+
+  const [cfg, setCfg] = useState<InvoiceTemplateConfig>(() =>
+    resolveInvoiceTemplate(shopConfig, docType, selectedBranchId, branches)
+  );
+
+  // Reload active config whenever docType or selectedBranchId changes
+  useEffect(() => {
+    const resolved = resolveInvoiceTemplate(shopConfig, docType, selectedBranchId, branches);
+    setCfg(resolved);
+    const assignedId =
+      selectedBranchId !== 'ALL'
+        ? studio.branchAssignments?.[selectedBranchId]?.[docType]
+        : studio.defaultTemplateByDoc?.[docType];
+    setActiveTemplateId(assignedId || null);
+    setRenamingTplId(null);
+  }, [docType, selectedBranchId]);
+
+  const persistStudio = async (nextStudio: InvoiceStudioConfig, extraShopPatch?: Partial<typeof shopConfig>) => {
+    setSaving(true);
+    try {
+      await saveShopConfig({
+        ...shopConfig,
+        ...(extraShopPatch || {}),
+        invoiceStudio: nextStudio
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSaveChanges = async () => {
+    const nextStudio: InvoiceStudioConfig = {
+      ...studio,
+      branchConfigs: { ...(studio.branchConfigs || {}) },
+      defaultConfigs: { ...(studio.defaultConfigs || {}) }
+    };
+    if (selectedBranchId !== 'ALL') {
+      nextStudio.branchConfigs[selectedBranchId] = {
+        ...(nextStudio.branchConfigs[selectedBranchId] || {}),
+        [docType]: cfg
+      };
+    } else {
+      nextStudio.defaultConfigs[docType] = cfg;
+    }
+
+    const legacyPatch =
+      docType === 'sales_invoice' && selectedBranchId === 'ALL'
+        ? {
+            shopName: cfg.businessName || shopConfig.shopName,
+            gstin: cfg.gstin || shopConfig.gstin,
+            phone: cfg.phone || shopConfig.phone,
+            email: cfg.email || shopConfig.email,
+            address: cfg.address || shopConfig.address,
+            invoiceFooter: cfg.thankYouMessage || shopConfig.invoiceFooter,
+            defaultPrintFormat: cfg.paperSize.startsWith('Thermal') ? 'Thermal 80mm' : 'A4',
+            invoiceDesign: {
+              titleLabel: cfg.titleLabel,
+              accentColor: cfg.primaryColor,
+              headerNote: cfg.tagline,
+              termsText: cfg.termsText,
+              showGstin: Boolean(cfg.gstin),
+              showAddress: Boolean(cfg.address),
+              showPhone: Boolean(cfg.phone),
+              showImei: cfg.fields.skuImei,
+              showWarranty: cfg.fields.warranty,
+              showTerms: Boolean(cfg.termsText),
+              showSignatureBox: true,
+              thermalWidthMm: cfg.paperSize === 'Thermal 58mm' ? (58 as const) : (80 as const)
+            }
+          }
+        : undefined;
+
+    await persistStudio(nextStudio, legacyPatch);
+    showToast(
+      `Saved ${INVOICE_DOC_TYPES.find((d) => d.key === docType)?.label} design for ${
+        selectedBranch ? selectedBranch.name : 'All Branches (Default)'
+      }`
+    );
+  };
+
+  const handleResetToDefault = () => {
+    const fresh = buildBaseTemplateConfig(shopConfig, docType, selectedBranch);
+    setCfg(fresh);
+    setActiveTemplateId(null);
+    showToast('Reset editor to default layout — click Save Changes to apply');
+  };
+
+  const handlePreviewTemplate = (tpl: SavedInvoiceTemplate) => {
+    setCfg({
+      ...tpl.config,
+      businessName: selectedBranch?.name || tpl.config.businessName || shopConfig.shopName,
+      address: selectedBranch?.address || tpl.config.address || shopConfig.address,
+      phone: selectedBranch?.phone || tpl.config.phone || shopConfig.phone,
+      gstin: selectedBranch?.gstin || tpl.config.gstin || shopConfig.gstin
+    });
+    setActiveTemplateId(tpl.id);
+    showToast(`Previewing "${tpl.name}" template`);
+  };
+
+  const handleSaveAsTemplate = async () => {
+    const name = newTemplateName.trim();
+    if (!name) {
+      showToast('Enter a template name');
+      return;
+    }
+    const newTpl: SavedInvoiceTemplate = {
+      id: `tpl-${Date.now()}`,
+      name,
+      docType,
+      builtIn: false,
+      config: cfg,
+      updatedAt: Date.now()
+    };
+    const nextStudio: InvoiceStudioConfig = {
+      ...studio,
+      templates: [...(studio.templates || []), newTpl]
+    };
+    await persistStudio(nextStudio);
+    setActiveTemplateId(newTpl.id);
+    setNewTemplateName('');
+    setShowSaveTpl(false);
+    showToast(`Saved reusable template "${name}"`);
+  };
+
+  const handleDuplicateTemplate = async (tpl: SavedInvoiceTemplate) => {
+    const dup: SavedInvoiceTemplate = {
+      ...tpl,
+      id: `tpl-${Date.now()}`,
+      name: `${tpl.name} (Copy)`,
+      builtIn: false,
+      updatedAt: Date.now()
+    };
+    await persistStudio({ ...studio, templates: [...(studio.templates || []), dup] });
+    setActiveTemplateId(dup.id);
+    showToast(`Duplicated "${tpl.name}"`);
+  };
+
+  const handleRenameTemplate = async (tplId: string) => {
+    const nextName = renameText.trim();
+    if (!nextName) return;
+    const nextTemplates = (studio.templates || []).map((t) =>
+      t.id === tplId ? { ...t, name: nextName, updatedAt: Date.now() } : t
+    );
+    await persistStudio({ ...studio, templates: nextTemplates });
+    setRenamingTplId(null);
+    setRenameText('');
+    showToast('Template renamed');
+  };
+
+  const handleDeleteTemplate = async (tpl: SavedInvoiceTemplate) => {
+    const nextTemplates = (studio.templates || []).filter((t) => t.id !== tpl.id);
+    await persistStudio({ ...studio, templates: nextTemplates });
+    if (activeTemplateId === tpl.id) setActiveTemplateId(null);
+    showToast(`Deleted "${tpl.name}"`);
+  };
+
+  const handleSetDefaultTemplate = async (tplId: string) => {
+    const nextStudio: InvoiceStudioConfig = {
+      ...studio,
+      defaultTemplateByDoc: { ...(studio.defaultTemplateByDoc || {}), [docType]: tplId }
+    };
+    await persistStudio(nextStudio);
+    showToast('Default template updated');
+  };
+
+  const handleAssignToBranch = async (tplId: string) => {
+    if (selectedBranchId === 'ALL') {
+      showToast('Select a specific branch from the dropdown above first');
+      return;
+    }
+    const nextStudio: InvoiceStudioConfig = {
+      ...studio,
+      branchAssignments: {
+        ...(studio.branchAssignments || {}),
+        [selectedBranchId]: {
+          ...(studio.branchAssignments?.[selectedBranchId] || {}),
+          [docType]: tplId
+        }
+      },
+      branchConfigs: {
+        ...(studio.branchConfigs || {}),
+        [selectedBranchId]: {
+          ...(studio.branchConfigs?.[selectedBranchId] || {})
+        }
+      }
+    };
+    // Clear direct override so the assigned template takes effect cleanly
+    if (nextStudio.branchConfigs[selectedBranchId]) {
+      delete nextStudio.branchConfigs[selectedBranchId]![docType];
+    }
+    await persistStudio(nextStudio);
+    showToast(`Assigned template to ${selectedBranch?.name || selectedBranchId}`);
+  };
+
+  const handleUploadAsset = async (file: File | undefined, key: 'logoUrl' | 'signatureUrl' | 'sealUrl') => {
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageToDataUrl(file, key === 'logoUrl' ? 420 : 320);
+      setCfg((prev) => ({ ...prev, [key]: dataUrl }));
+      showToast('Image added — click Save Changes to persist');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Upload failed');
+    }
+  };
+
+  const moveSection = (index: number, delta: -1 | 1) => {
+    setCfg((prev) => {
+      const arr = [...prev.sectionOrder];
+      const target = index + delta;
+      if (target < 0 || target >= arr.length) return prev;
+      [arr[index], arr[target]] = [arr[target], arr[index]];
+      return { ...prev, sectionOrder: arr };
+    });
+  };
+
+  const sampleData = useMemo(() => getSampleInvoiceData(docType, cfg, selectedBranch), [docType, cfg, selectedBranch]);
+  const isThermal = cfg.paperSize === 'Thermal 80mm' || cfg.paperSize === 'Thermal 58mm';
+  const fontClass = cfg.fontFamily === 'serif' ? 'font-serif' : cfg.fontFamily === 'mono' ? 'font-mono' : 'font-sans';
+  const previewPaddingClass = cfg.marginSize === 'compact' ? 'p-3' : cfg.marginSize === 'spacious' ? 'p-7' : 'p-5';
+  const sectionGapClass = cfg.sectionSpacing === 'compact' ? 'space-y-2' : cfg.sectionSpacing === 'relaxed' ? 'space-y-5' : 'space-y-3';
+  const boxBorderStyle: React.CSSProperties =
+    cfg.borderStyle === 'none'
+      ? { border: 'none' }
+      : cfg.borderStyle === 'strong'
+        ? { border: `1.5px solid ${cfg.primaryColor}` }
+        : { border: '1px solid #d4d4d4' };
+
+  const qrPayload =
+    cfg.payment.showUpiQr && cfg.payment.upiId
+      ? `upi://pay?pa=${encodeURIComponent(cfg.payment.upiId)}&pn=${encodeURIComponent(cfg.businessName)}&am=${sampleData.grandTotal}&cu=INR`
+      : `${sampleData.invoiceNumber}|${cfg.businessName}|${sampleData.grandTotal}`;
+
+  const editorTabs: { key: EditorTab; label: string; icon: React.ReactNode }[] = [
+    { key: 'business', label: 'Business', icon: <Building2 className="h-3.5 w-3.5" /> },
+    { key: 'appearance', label: 'Appearance', icon: <Palette className="h-3.5 w-3.5" /> },
+    { key: 'numbering', label: 'Numbering', icon: <FileText className="h-3.5 w-3.5" /> },
+    { key: 'fields', label: 'Fields', icon: <Sliders className="h-3.5 w-3.5" /> },
+    { key: 'payment', label: 'Payment', icon: <Wallet className="h-3.5 w-3.5" /> },
+    { key: 'terms', label: 'Terms', icon: <FileText className="h-3.5 w-3.5" /> },
+    { key: 'advanced', label: 'Advanced', icon: <Layers className="h-3.5 w-3.5" /> }
+  ];
+
+  const renderPreviewSection = (sec: InvoiceSectionKey) => {
+    if (sec === 'customer' && cfg.fields.customerDetails) {
+      return (
+        <div
+          key={sec}
+          style={{ ...boxBorderStyle, textAlign: cfg.textAlign }}
+          className="rounded-lg bg-[#FAFAFA] px-3 py-2 text-[9.5px] text-[#262626]"
+        >
+          <strong>{docType === 'purchase_receipt' ? 'Seller' : 'Customer'}:</strong> {sampleData.partyName} &nbsp;|&nbsp;{' '}
+          <strong>Ph:</strong> {sampleData.partyPhone}
+        </div>
+      );
+    }
+
+    if (sec === 'items') {
+      const thStyle: React.CSSProperties =
+        cfg.tableStyle === 'minimal'
+          ? { color: cfg.primaryColor, borderBottom: `2px solid ${cfg.primaryColor}`, background: 'transparent' }
+          : { color: '#FFFFFF', background: cfg.primaryColor };
+      return (
+        <table key={sec} className="w-full border-collapse text-[9.5px]">
+          <thead>
+            <tr>
+              {cfg.fields.productName && (
+                <th style={{ ...thStyle, width: `${cfg.columnWidths.item}%` }} className="px-2 py-1.5 text-left">
+                  Item
+                </th>
+              )}
+              {cfg.fields.skuImei && !isThermal && (
+                <th style={{ ...thStyle, width: `${cfg.columnWidths.imei}%` }} className="px-2 py-1.5 text-left">
+                  SKU / IMEI
+                </th>
+              )}
+              {cfg.fields.quantity && (
+                <th style={{ ...thStyle, width: `${cfg.columnWidths.qty}%` }} className="px-2 py-1.5 text-right">
+                  Qty
+                </th>
+              )}
+              {cfg.fields.price && (
+                <th style={{ ...thStyle, width: `${cfg.columnWidths.price}%` }} className="px-2 py-1.5 text-right">
+                  Rate
+                </th>
+              )}
+              <th style={{ ...thStyle, width: `${cfg.columnWidths.amount}%` }} className="px-2 py-1.5 text-right">
+                Amt
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {sampleData.items.map((it, idx) => (
+              <tr
+                key={idx}
+                className={
+                  cfg.tableStyle === 'striped' && idx % 2 === 1
+                    ? 'bg-[#F5F5F5]'
+                    : cfg.tableStyle === 'grid'
+                      ? 'border border-[#D4D4D4]'
+                      : 'border-b border-[#E5E5E5]'
+                }
+              >
+                {cfg.fields.productName && (
+                  <td className={`px-2 py-2 ${cfg.tableStyle === 'grid' ? 'border border-[#D4D4D4]' : ''}`}>
+                    <div className="flex items-center gap-1.5">
+                      {cfg.fields.productImage && (
+                        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded bg-[#EAEAEA] text-[8px] text-[#737373]">IMG</span>
+                      )}
+                      <div>
+                        <p className="font-semibold text-[#171717]">{it.name}</p>
+                        {isThermal && cfg.fields.skuImei && it.imei && (
+                          <p className="font-mono text-[8.5px] text-[#525252]">IMEI: {it.imei}</p>
+                        )}
+                      </div>
+                    </div>
+                  </td>
+                )}
+                {cfg.fields.skuImei && !isThermal && (
+                  <td className={`px-2 py-2 font-mono text-[9px] text-[#525252] ${cfg.tableStyle === 'grid' ? 'border border-[#D4D4D4]' : ''}`}>
+                    {it.imei || '—'}
+                  </td>
+                )}
+                {cfg.fields.quantity && (
+                  <td className={`px-2 py-2 text-right ${cfg.tableStyle === 'grid' ? 'border border-[#D4D4D4]' : ''}`}>{it.qty}</td>
+                )}
+                {cfg.fields.price && (
+                  <td className={`px-2 py-2 text-right ${cfg.tableStyle === 'grid' ? 'border border-[#D4D4D4]' : ''}`}>{formatCurrency(it.rate)}</td>
+                )}
+                <td className={`px-2 py-2 text-right font-bold text-[#171717] ${cfg.tableStyle === 'grid' ? 'border border-[#D4D4D4]' : ''}`}>{formatCurrency(it.amount)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      );
+    }
+
+    if (sec === 'totals') {
+      return (
+        <div key={sec} className="flex flex-wrap items-start justify-between gap-2 border-t border-[#E5E5E5] pt-2 text-[9.5px]">
+          <div className="space-y-0.5 text-[#404040]">
+            {cfg.fields.paymentStatus && (
+              <p>
+                <strong>Status:</strong>{' '}
+                <span className="rounded-full bg-[#DCF2E4] px-2 py-0.5 text-[8.5px] font-bold text-[#23613D]">
+                  {sampleData.paymentStatus}
+                </span>{' '}
+                <span className="text-[#646464]">({sampleData.paymentMode})</span>
+              </p>
+            )}
+            {cfg.fields.warranty && Boolean(sampleData.warrantyDays) && (
+              <p><strong>Warranty:</strong> {sampleData.warrantyDays} Days</p>
+            )}
+          </div>
+          <div className="min-w-[140px] space-y-0.5 text-right">
+            {cfg.fields.subtotal && <p className="text-[#525252]">Subtotal: {formatCurrency(sampleData.subtotal)}</p>}
+            {cfg.fields.discount && sampleData.discount > 0 && (
+              <p className="text-[#23613D]">Discount: -{formatCurrency(sampleData.discount)}</p>
+            )}
+            {cfg.fields.gst && sampleData.gstAmount > 0 && (
+              <p className="text-[#525252]">{sampleData.gstLabel || 'GST'}: {formatCurrency(sampleData.gstAmount)}</p>
+            )}
+            {cfg.fields.grandTotal && (
+              <p className="pt-0.5 text-xs font-extrabold" style={{ color: cfg.primaryColor }}>
+                Total: {formatCurrency(sampleData.grandTotal)}
+              </p>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    if (sec === 'payment' && (cfg.payment.showBankDetails || cfg.payment.upiId || cfg.fields.qrCode)) {
+      const hasBank =
+        cfg.payment.showBankDetails &&
+        (cfg.payment.bankName || cfg.payment.accountNumber || cfg.payment.ifscCode || cfg.payment.accountHolder);
+      if (!hasBank && !cfg.payment.upiId && !cfg.fields.qrCode) return null;
+      return (
+        <div
+          key={sec}
+          style={boxBorderStyle}
+          className="flex items-center justify-between gap-3 rounded-lg bg-[#FAFAFA] px-3 py-2 text-[9px] text-[#404040]"
+        >
+          <div className="space-y-0.5">
+            <p className="font-bold text-[#171717]">Payment Details</p>
+            {cfg.payment.bankName && <p>Bank: {cfg.payment.bankName}{cfg.payment.bankBranch ? ` (${cfg.payment.bankBranch})` : ''}</p>}
+            {cfg.payment.accountHolder && <p>A/C Name: {cfg.payment.accountHolder}</p>}
+            {cfg.payment.accountNumber && <p>A/C No: <span className="font-mono">{cfg.payment.accountNumber}</span>{cfg.payment.ifscCode ? ` · IFSC: ${cfg.payment.ifscCode}` : ''}</p>}
+            {cfg.payment.upiId && <p>UPI ID: <span className="font-mono font-semibold">{cfg.payment.upiId}</span></p>}
+          </div>
+          {(cfg.fields.qrCode || cfg.payment.showUpiQr) && (
+            <div className="shrink-0 rounded bg-white p-1 border border-[#E2E2E2] text-center">
+              <QRCodeSVG value={qrPayload} size={isThermal ? 44 : 52} />
+              <p className="mt-0.5 text-[7.5px] font-semibold text-[#525252]">
+                {cfg.payment.showUpiQr && cfg.payment.upiId ? 'Scan to Pay' : 'Verify Invoice'}
+              </p>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    if (sec === 'terms') {
+      const hasAny = cfg.warrantyTerms || cfg.returnPolicy || cfg.termsText;
+      if (!hasAny) return null;
+      return (
+        <div key={sec} style={{ color: cfg.secondaryColor, textAlign: cfg.textAlign }} className="space-y-0.5 text-[8.5px] leading-snug">
+          {cfg.warrantyTerms && <p><strong>Warranty:</strong> {cfg.warrantyTerms}</p>}
+          {cfg.returnPolicy && <p><strong>Return Policy:</strong> {cfg.returnPolicy}</p>}
+          {cfg.termsText && <p><strong>Terms:</strong> {cfg.termsText}</p>}
+        </div>
+      );
+    }
+
+    if (sec === 'signatures' && !isThermal) {
+      return (
+        <div key={sec} className="flex items-end justify-between gap-4 pt-4 text-[9px] text-[#525252]">
+          <div>
+            <div className="h-7" />
+            <div className="border-t border-[#BDBDBD] pt-1">Customer Signature</div>
+          </div>
+          <div className="flex items-end gap-2 text-right">
+            {cfg.sealUrl && <img src={cfg.sealUrl} alt="Seal" className="h-10 w-10 object-contain opacity-90" />}
+            <div>
+              {cfg.signatureUrl ? (
+                <img src={cfg.signatureUrl} alt="Signature" className="mx-auto h-8 max-w-[100px] object-contain" />
+              ) : (
+                <div className="h-7" />
+              )}
+              <div className="border-t border-[#BDBDBD] pt-1">Authorized Signatory</div>
+            </div>
+          </div>
+        </div>
+      );
+    }
+    return null;
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* Top Bar: Document Type Tabs + Branch Scope Selector */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-[18px] border border-[#DCDCDC] bg-[#EEEEEE] p-3">
+        <div className="flex flex-wrap items-center gap-1">
+          {INVOICE_DOC_TYPES.map((d) => (
+            <button
+              key={d.key}
+              type="button"
+              onClick={() => setDocType(d.key)}
+              className={`min-h-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                docType === d.key ? 'bg-[#171717] text-white' : 'text-[#525252] hover:bg-[#E2E2E2] hover:text-[#171717]'
+              }`}
+            >
+              {d.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-2">
+          <span className="text-[11px] font-semibold text-[#525252]">Editing for:</span>
+          <select
+            aria-label="Select branch for invoice design"
+            value={selectedBranchId}
+            onChange={(e) => setSelectedBranchId(e.target.value)}
+            className="h-9 rounded-full border border-[#CFCFCF] bg-white px-3.5 text-xs font-semibold text-[#171717]"
+          >
+            <option value="ALL">All Branches (Default)</option>
+            {branches.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name} ({b.code || b.id})
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {/* Template Management Bar */}
+      <div className="space-y-2.5 rounded-[18px] border border-[#E2E2E2] bg-white p-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="mr-1 text-[11px] font-bold uppercase tracking-wide text-[#646464]">Templates:</span>
+            {allTemplates.map((tpl) => {
+              const isSelected = activeTemplateId === tpl.id;
+              const isDefault = studio.defaultTemplateByDoc?.[docType] === tpl.id;
+              const isAssignedHere =
+                selectedBranchId !== 'ALL' && studio.branchAssignments?.[selectedBranchId]?.[docType] === tpl.id;
+              return (
+                <div key={tpl.id} className="inline-flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => handlePreviewTemplate(tpl)}
+                    className={`min-h-0 rounded-full border px-3 py-1 text-[11px] font-semibold transition ${
+                      isSelected
+                        ? 'border-[#171717] bg-[#171717] text-white'
+                        : 'border-[#D4D4D4] bg-[#F5F5F5] text-[#404040] hover:border-[#171717]'
+                    }`}
+                  >
+                    {tpl.name}
+                    {isDefault && <span className="ml-1 text-[9.5px] opacity-80">★</span>}
+                    {isAssignedHere && <span className="ml-1 text-[9.5px] opacity-80">• Branch</span>}
+                  </button>
+                  {!tpl.builtIn && isSelected && (
+                    <div className="inline-flex items-center gap-0.5">
+                      <button type="button" title="Duplicate template" onClick={() => handleDuplicateTemplate(tpl)} className="min-h-0 rounded-full p-1 text-[#525252] hover:bg-[#EFEFEF]"><Copy className="h-3 w-3" /></button>
+                      <button type="button" title="Rename template" onClick={() => { setRenamingTplId(tpl.id); setRenameText(tpl.name); }} className="min-h-0 rounded-full p-1 text-[#525252] hover:bg-[#EFEFEF]"><Pencil className="h-3 w-3" /></button>
+                      <button type="button" title="Delete template" onClick={() => handleDeleteTemplate(tpl)} className="min-h-0 rounded-full p-1 text-[#A52A2A] hover:bg-[#FDE3E3]"><Trash2 className="h-3 w-3" /></button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {activeTemplateId && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => handleSetDefaultTemplate(activeTemplateId)}
+                  className="min-h-0 rounded-full border border-[#CFCFCF] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#171717] hover:bg-[#EFEFEF]"
+                >
+                  Set Default
+                </button>
+                {selectedBranchId !== 'ALL' && (
+                  <button
+                    type="button"
+                    onClick={() => handleAssignToBranch(activeTemplateId)}
+                    className="min-h-0 rounded-full border border-[#CFCFCF] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#171717] hover:bg-[#EFEFEF]"
+                  >
+                    Assign to {selectedBranch?.code || 'Branch'}
+                  </button>
+                )}
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowSaveTpl((v) => !v)}
+              className="min-h-0 rounded-full bg-[#EFEFEF] px-3 py-1 text-[11px] font-semibold text-[#171717] hover:bg-[#DFDFDF]"
+            >
+              + Save as Template
+            </button>
+          </div>
+        </div>
+
+        {showSaveTpl && (
+          <div className="flex flex-wrap gap-2 border-t border-[#E5E5E5] pt-2.5">
+            <input
+              value={newTemplateName}
+              onChange={(e) => setNewTemplateName(e.target.value)}
+              placeholder="Template name (e.g. MK Thermal Clean)"
+              className="h-9 min-w-[200px] flex-1 rounded-xl border px-3 text-xs"
+            />
+            <button type="button" onClick={handleSaveAsTemplate} className="min-h-0 h-9 rounded-xl bg-[#171717] px-4 text-xs font-semibold text-white">Save Template</button>
+            <button type="button" onClick={() => setShowSaveTpl(false)} className="min-h-0 h-9 rounded-xl border px-3 text-xs font-semibold">Cancel</button>
+          </div>
+        )}
+
+        {renamingTplId && (
+          <div className="flex flex-wrap gap-2 border-t border-[#E5E5E5] pt-2.5">
+            <input value={renameText} onChange={(e) => setRenameText(e.target.value)} placeholder="New template name" className="h-9 min-w-[200px] flex-1 rounded-xl border px-3 text-xs" />
+            <button type="button" onClick={() => handleRenameTemplate(renamingTplId)} className="min-h-0 h-9 rounded-xl bg-[#171717] px-4 text-xs font-semibold text-white">Rename</button>
+            <button type="button" onClick={() => setRenamingTplId(null)} className="min-h-0 h-9 rounded-xl border px-3 text-xs font-semibold">Cancel</button>
+          </div>
+        )}
+      </div>
+
+      {/* Main Split: Left Customization Controls | Right Sticky Live Preview */}
+      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1.08fr)_minmax(380px,0.92fr)]">
+        {/* LEFT EDITOR */}
+        <div className="space-y-4 rounded-[20px] border border-[#E2E2E2] bg-white p-4 sm:p-5">
+          {/* Sub-Tabs */}
+          <div className="flex gap-1 overflow-x-auto border-b border-[#E5E5E5] pb-2">
+            {editorTabs.map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => setEditorTab(t.key)}
+                className={`inline-flex min-h-0 shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[11.5px] font-semibold transition ${
+                  editorTab === t.key ? 'bg-[#171717] text-white' : 'text-[#525252] hover:bg-[#EFEFEF]'
+                }`}
+              >
+                {t.icon}
+                {t.label}
+              </button>
+            ))}
+          </div>
+
+          {/* BUSINESS DETAILS */}
+          {editorTab === 'business' && (
+            <div className="space-y-4 text-xs">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block font-semibold">Business Name</label>
+                  <input value={cfg.businessName} onChange={(e) => setCfg({ ...cfg, businessName: e.target.value })} className="h-10 w-full rounded-xl border px-3 text-sm" />
+                </div>
+                <div>
+                  <label className="mb-1 block font-semibold">Document Title</label>
+                  <input value={cfg.titleLabel} onChange={(e) => setCfg({ ...cfg, titleLabel: e.target.value })} className="h-10 w-full rounded-xl border px-3 text-sm" />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block font-semibold">Header Tagline</label>
+                  <input value={cfg.tagline} onChange={(e) => setCfg({ ...cfg, tagline: e.target.value })} className="h-10 w-full rounded-xl border px-3 text-sm" />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block font-semibold">Address</label>
+                  <input value={cfg.address} onChange={(e) => setCfg({ ...cfg, address: e.target.value })} className="h-10 w-full rounded-xl border px-3 text-sm" />
+                </div>
+                <div>
+                  <label className="mb-1 block font-semibold">Contact Phone</label>
+                  <input value={cfg.phone} onChange={(e) => setCfg({ ...cfg, phone: e.target.value })} className="h-10 w-full rounded-xl border px-3 text-sm" />
+                </div>
+                <div>
+                  <label className="mb-1 block font-semibold">Email</label>
+                  <input value={cfg.email} onChange={(e) => setCfg({ ...cfg, email: e.target.value })} className="h-10 w-full rounded-xl border px-3 text-sm" />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block font-semibold">GSTIN</label>
+                  <input value={cfg.gstin} onChange={(e) => setCfg({ ...cfg, gstin: e.target.value.toUpperCase() })} className="h-10 w-full rounded-xl border px-3 text-sm uppercase" />
+                </div>
+              </div>
+
+              {/* Uploads: Logo, Digital Signature, Seal */}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                {(
+                  [
+                    { key: 'logoUrl', label: 'Business Logo' },
+                    { key: 'signatureUrl', label: 'Digital Signature' },
+                    { key: 'sealUrl', label: 'Company Seal / Stamp' }
+                  ] as const
+                ).map((asset) => (
+                  <div key={asset.key} className="space-y-2 rounded-xl border border-[#E2E2E2] bg-[#F7F7F7] p-3 text-center">
+                    <p className="font-semibold text-[#171717]">{asset.label}</p>
+                    {cfg[asset.key] ? (
+                      <div className="flex h-16 items-center justify-center rounded-lg border bg-white p-1">
+                        <img src={cfg[asset.key]} alt={asset.label} className="max-h-14 max-w-full object-contain" />
+                      </div>
+                    ) : (
+                      <div className="flex h-16 items-center justify-center rounded-lg border border-dashed border-[#CFCFCF] bg-white text-[10.5px] text-[#737373]">
+                        Not uploaded
+                      </div>
+                    )}
+                    <div className="flex justify-center gap-1.5">
+                      <label className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-[#171717] px-2.5 py-1 text-[10.5px] font-semibold text-white">
+                        <Upload className="h-3 w-3" /> Upload
+                        <input type="file" accept="image/*" className="hidden" onChange={(e) => handleUploadAsset(e.target.files?.[0], asset.key)} />
+                      </label>
+                      {cfg[asset.key] && (
+                        <button type="button" onClick={() => setCfg({ ...cfg, [asset.key]: '' })} className="min-h-0 rounded-full bg-[#FDE3E3] px-2.5 py-1 text-[10.5px] font-semibold text-[#A52A2A]">
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* APPEARANCE */}
+          {editorTab === 'appearance' && (
+            <div className="space-y-4 text-xs">
+              <div>
+                <label className="mb-1.5 block font-semibold">Primary Color</label>
+                <div className="flex flex-wrap items-center gap-2">
+                  {COLOR_PRESETS.map((c) => (
+                    <button
+                      key={c.hex}
+                      type="button"
+                      onClick={() => setCfg({ ...cfg, primaryColor: c.hex })}
+                      className={`inline-flex min-h-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-semibold ${
+                        cfg.primaryColor === c.hex ? 'border-[#171717] bg-[#171717] text-white' : 'border-[#CFCFCF] bg-white text-[#525252]'
+                      }`}
+                    >
+                      <span className="h-3 w-3 rounded-full border border-white/40" style={{ backgroundColor: c.hex }} />
+                      {c.label}
+                    </button>
+                  ))}
+                  <input type="color" value={cfg.primaryColor} onChange={(e) => setCfg({ ...cfg, primaryColor: e.target.value })} aria-label="Custom primary color" className="h-8 w-10 cursor-pointer rounded border p-0.5" />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                <div>
+                  <label className="mb-1 block font-semibold">Secondary Color</label>
+                  <input type="color" value={cfg.secondaryColor} onChange={(e) => setCfg({ ...cfg, secondaryColor: e.target.value })} className="h-10 w-full cursor-pointer rounded-xl border p-1" />
+                </div>
+                <div>
+                  <label className="mb-1 block font-semibold">Font Family</label>
+                  <select value={cfg.fontFamily} onChange={(e) => setCfg({ ...cfg, fontFamily: e.target.value as InvoiceTemplateConfig['fontFamily'] })} className="h-10 w-full rounded-xl border bg-white px-2.5">
+                    <option value="sans">Modern Sans (Inter)</option>
+                    <option value="serif">Classic Serif (Georgia)</option>
+                    <option value="mono">Monospace (Receipt)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block font-semibold">Paper Size</label>
+                  <select value={cfg.paperSize} onChange={(e) => setCfg({ ...cfg, paperSize: e.target.value as InvoiceTemplateConfig['paperSize'] })} className="h-10 w-full rounded-xl border bg-white px-2.5">
+                    <option value="A4">A4 (210 × 297 mm)</option>
+                    <option value="A5">A5 (148 × 210 mm)</option>
+                    <option value="Letter">Letter (8.5 × 11 in)</option>
+                    <option value="Thermal 80mm">Thermal 80mm</option>
+                    <option value="Thermal 58mm">Thermal 58mm</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block font-semibold">Logo Position</label>
+                  <select value={cfg.logoPosition} onChange={(e) => setCfg({ ...cfg, logoPosition: e.target.value as InvoiceTemplateConfig['logoPosition'] })} className="h-10 w-full rounded-xl border bg-white px-2.5">
+                    <option value="left">Left</option>
+                    <option value="center">Center</option>
+                    <option value="right">Right</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block font-semibold">Header Layout</label>
+                  <select value={cfg.headerStyle} onChange={(e) => setCfg({ ...cfg, headerStyle: e.target.value as InvoiceTemplateConfig['headerStyle'] })} className="h-10 w-full rounded-xl border bg-white px-2.5">
+                    <option value="split">Split (Classic)</option>
+                    <option value="centered">Centered</option>
+                    <option value="banner">Colored Banner</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block font-semibold">Footer Style</label>
+                  <select value={cfg.footerStyle} onChange={(e) => setCfg({ ...cfg, footerStyle: e.target.value as InvoiceTemplateConfig['footerStyle'] })} className="h-10 w-full rounded-xl border bg-white px-2.5">
+                    <option value="minimal">Minimal</option>
+                    <option value="bordered">Dashed Border</option>
+                    <option value="accent">Solid Accent Bar</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block font-semibold">Table Design</label>
+                  <select value={cfg.tableStyle} onChange={(e) => setCfg({ ...cfg, tableStyle: e.target.value as InvoiceTemplateConfig['tableStyle'] })} className="h-10 w-full rounded-xl border bg-white px-2.5">
+                    <option value="striped">Striped Rows</option>
+                    <option value="grid">Full Grid</option>
+                    <option value="minimal">Minimal Lines</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block font-semibold">Borders</label>
+                  <select value={cfg.borderStyle} onChange={(e) => setCfg({ ...cfg, borderStyle: e.target.value as InvoiceTemplateConfig['borderStyle'] })} className="h-10 w-full rounded-xl border bg-white px-2.5">
+                    <option value="none">None</option>
+                    <option value="light">Light Grey</option>
+                    <option value="strong">Strong Accent</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block font-semibold">Page Margins</label>
+                  <select value={cfg.marginSize} onChange={(e) => setCfg({ ...cfg, marginSize: e.target.value as InvoiceTemplateConfig['marginSize'] })} className="h-10 w-full rounded-xl border bg-white px-2.5">
+                    <option value="compact">Compact (8 mm)</option>
+                    <option value="normal">Normal (13 mm)</option>
+                    <option value="spacious">Spacious (18 mm)</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* INVOICE NUMBERING */}
+          {editorTab === 'numbering' && (
+            <div className="space-y-4 text-xs">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block font-semibold">Invoice Prefix</label>
+                  <input value={cfg.numberPrefix} onChange={(e) => setCfg({ ...cfg, numberPrefix: e.target.value.toUpperCase() })} placeholder="INV" className="h-10 w-full rounded-xl border px-3 font-mono uppercase" />
+                </div>
+                <div>
+                  <label className="mb-1 block font-semibold">Starting Number</label>
+                  <input type="number" min="1" value={cfg.startingNumber} onChange={(e) => setCfg({ ...cfg, startingNumber: Math.max(1, Number(e.target.value) || 1) })} className="h-10 w-full rounded-xl border px-3 mc-num" />
+                </div>
+              </div>
+              <div className="space-y-2.5">
+                <label className="flex items-center justify-between rounded-xl border border-[#E2E2E2] bg-[#F7F7F7] px-3.5 py-2.5">
+                  <div>
+                    <p className="font-semibold text-[#171717]">Automatic Sequential Numbering</p>
+                    <p className="text-[11px] text-[#646464]">Auto-increment every new document number.</p>
+                  </div>
+                  <input type="checkbox" className="h-4 w-4 accent-[#171717]" checked={cfg.autoNumbering} onChange={(e) => setCfg({ ...cfg, autoNumbering: e.target.checked })} />
+                </label>
+                <label className="flex items-center justify-between rounded-xl border border-[#E2E2E2] bg-[#F7F7F7] px-3.5 py-2.5">
+                  <div>
+                    <p className="font-semibold text-[#171717]">Branch-Wise Numbering</p>
+                    <p className="text-[11px] text-[#646464]">Prefix numbers with branch short code (e.g. MK / NMK).</p>
+                  </div>
+                  <input type="checkbox" className="h-4 w-4 accent-[#171717]" checked={cfg.branchWiseNumbering} onChange={(e) => setCfg({ ...cfg, branchWiseNumbering: e.target.checked })} />
+                </label>
+              </div>
+              <div className="rounded-xl border border-[#E2E2E2] bg-[#EFEFEF] px-4 py-3">
+                <p className="text-[11px] text-[#646464]">Next Number Preview</p>
+                <p className="mt-0.5 font-mono text-base font-extrabold text-[#171717]">{formatSampleInvoiceNumber(cfg, selectedBranch || branches[0])}</p>
+              </div>
+            </div>
+          )}
+
+          {/* SHOW / HIDE FIELDS */}
+          {editorTab === 'fields' && (
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 text-xs">
+              {(
+                [
+                  ['customerDetails', 'Customer / Party Details'],
+                  ['productImage', 'Product Image Thumbnail'],
+                  ['productName', 'Product / Item Name'],
+                  ['skuImei', 'SKU / IMEI Number'],
+                  ['quantity', 'Quantity'],
+                  ['price', 'Unit Price / Rate'],
+                  ['discount', 'Discount'],
+                  ['gst', 'GST / Tax Breakdown'],
+                  ['subtotal', 'Subtotal'],
+                  ['grandTotal', 'Grand Total'],
+                  ['paymentStatus', 'Payment Status Badge'],
+                  ['warranty', 'Warranty Period'],
+                  ['qrCode', 'QR Code (Payment / Verify)']
+                ] as const
+              ).map(([key, label]) => (
+                <label key={key} className="flex items-center justify-between rounded-xl border border-[#E2E2E2] bg-[#F7F7F7] px-3.5 py-2.5 font-medium text-[#171717]">
+                  <span>{label}</span>
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 accent-[#171717]"
+                    checked={cfg.fields[key]}
+                    onChange={(e) => setCfg({ ...cfg, fields: { ...cfg.fields, [key]: e.target.checked } })}
+                  />
+                </label>
+              ))}
+            </div>
+          )}
+
+          {/* PAYMENT DETAILS */}
+          {editorTab === 'payment' && (
+            <div className="space-y-3 text-xs">
+              <div className="flex flex-wrap gap-3">
+                <label className="inline-flex items-center gap-2 font-semibold">
+                  <input type="checkbox" className="h-4 w-4 accent-[#171717]" checked={cfg.payment.showBankDetails} onChange={(e) => setCfg({ ...cfg, payment: { ...cfg.payment, showBankDetails: e.target.checked } })} />
+                  Show Bank Details
+                </label>
+                <label className="inline-flex items-center gap-2 font-semibold">
+                  <input type="checkbox" className="h-4 w-4 accent-[#171717]" checked={cfg.payment.showUpiQr} onChange={(e) => setCfg({ ...cfg, payment: { ...cfg.payment, showUpiQr: e.target.checked } })} />
+                  Show Scannable UPI Payment QR
+                </label>
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block font-semibold">Bank Name</label>
+                  <input value={cfg.payment.bankName} onChange={(e) => setCfg({ ...cfg, payment: { ...cfg.payment, bankName: e.target.value } })} placeholder="e.g. HDFC Bank" className="h-10 w-full rounded-xl border px-3 text-sm" />
+                </div>
+                <div>
+                  <label className="mb-1 block font-semibold">Account Holder Name</label>
+                  <input value={cfg.payment.accountHolder} onChange={(e) => setCfg({ ...cfg, payment: { ...cfg.payment, accountHolder: e.target.value } })} className="h-10 w-full rounded-xl border px-3 text-sm" />
+                </div>
+                <div>
+                  <label className="mb-1 block font-semibold">Account Number</label>
+                  <input value={cfg.payment.accountNumber} onChange={(e) => setCfg({ ...cfg, payment: { ...cfg.payment, accountNumber: e.target.value } })} className="h-10 w-full rounded-xl border px-3 font-mono text-sm" />
+                </div>
+                <div>
+                  <label className="mb-1 block font-semibold">IFSC Code</label>
+                  <input value={cfg.payment.ifscCode} onChange={(e) => setCfg({ ...cfg, payment: { ...cfg.payment, ifscCode: e.target.value.toUpperCase() } })} className="h-10 w-full rounded-xl border px-3 font-mono text-sm uppercase" />
+                </div>
+                <div>
+                  <label className="mb-1 block font-semibold">Bank Branch</label>
+                  <input value={cfg.payment.bankBranch} onChange={(e) => setCfg({ ...cfg, payment: { ...cfg.payment, bankBranch: e.target.value } })} className="h-10 w-full rounded-xl border px-3 text-sm" />
+                </div>
+                <div>
+                  <label className="mb-1 block font-semibold">UPI ID (for QR Code)</label>
+                  <input value={cfg.payment.upiId} onChange={(e) => setCfg({ ...cfg, payment: { ...cfg.payment, upiId: e.target.value.trim() } })} placeholder="store@upi" className="h-10 w-full rounded-xl border px-3 font-mono text-sm" />
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TERMS & FOOTER */}
+          {editorTab === 'terms' && (
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="mb-1 block font-semibold">Warranty Terms</label>
+                <textarea rows={2} value={cfg.warrantyTerms} onChange={(e) => setCfg({ ...cfg, warrantyTerms: e.target.value })} className="w-full rounded-xl border px-3 py-2" />
+              </div>
+              <div>
+                <label className="mb-1 block font-semibold">Return Policy</label>
+                <textarea rows={2} value={cfg.returnPolicy} onChange={(e) => setCfg({ ...cfg, returnPolicy: e.target.value })} className="w-full rounded-xl border px-3 py-2" />
+              </div>
+              <div>
+                <label className="mb-1 block font-semibold">Terms &amp; Conditions</label>
+                <textarea rows={2} value={cfg.termsText} onChange={(e) => setCfg({ ...cfg, termsText: e.target.value })} className="w-full rounded-xl border px-3 py-2" />
+              </div>
+              <div>
+                <label className="mb-1 block font-semibold">Thank-You Message</label>
+                <input value={cfg.thankYouMessage} onChange={(e) => setCfg({ ...cfg, thankYouMessage: e.target.value })} className="h-10 w-full rounded-xl border px-3" />
+              </div>
+              <div>
+                <label className="mb-1 block font-semibold">Custom Footer</label>
+                <input value={cfg.customFooter} onChange={(e) => setCfg({ ...cfg, customFooter: e.target.value })} className="h-10 w-full rounded-xl border px-3" />
+              </div>
+            </div>
+          )}
+
+          {/* ADVANCED EDITING */}
+          {editorTab === 'advanced' && (
+            <div className="space-y-4 text-xs">
+              <div className="space-y-2">
+                <p className="font-bold text-[#171717]">Rearrange Invoice Sections</p>
+                <div className="space-y-1.5">
+                  {cfg.sectionOrder.map((sec, idx) => (
+                    <div key={sec} className="flex items-center justify-between rounded-xl border border-[#E2E2E2] bg-[#F7F7F7] px-3 py-2">
+                      <span className="font-semibold text-[#171717]">
+                        {idx + 1}. {SECTION_LABELS[sec]}
+                      </span>
+                      <div className="flex gap-1">
+                        <button type="button" disabled={idx === 0} onClick={() => moveSection(idx, -1)} className="min-h-0 rounded-lg border bg-white p-1 disabled:opacity-35"><ArrowUp className="h-3.5 w-3.5" /></button>
+                        <button type="button" disabled={idx === cfg.sectionOrder.length - 1} onClick={() => moveSection(idx, 1)} className="min-h-0 rounded-lg border bg-white p-1 disabled:opacity-35"><ArrowDown className="h-3.5 w-3.5" /></button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <p className="font-bold text-[#171717]">Table Column Widths (%)</p>
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+                  {(['item', 'imei', 'qty', 'price', 'amount'] as const).map((col) => (
+                    <div key={col}>
+                      <label className="mb-1 block capitalize font-semibold">{col}: {cfg.columnWidths[col]}%</label>
+                      <input
+                        type="range"
+                        min="8"
+                        max="55"
+                        value={cfg.columnWidths[col]}
+                        onChange={(e) => setCfg({ ...cfg, columnWidths: { ...cfg.columnWidths, [col]: Number(e.target.value) } })}
+                        className="w-full accent-[#171717]"
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block font-semibold">Section Spacing</label>
+                  <select value={cfg.sectionSpacing} onChange={(e) => setCfg({ ...cfg, sectionSpacing: e.target.value as InvoiceTemplateConfig['sectionSpacing'] })} className="h-10 w-full rounded-xl border bg-white px-2.5">
+                    <option value="compact">Compact</option>
+                    <option value="normal">Normal</option>
+                    <option value="relaxed">Relaxed</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block font-semibold">Text Alignment</label>
+                  <select value={cfg.textAlign} onChange={(e) => setCfg({ ...cfg, textAlign: e.target.value as InvoiceTemplateConfig['textAlign'] })} className="h-10 w-full rounded-xl border bg-white px-2.5">
+                    <option value="left">Left</option>
+                    <option value="center">Center</option>
+                    <option value="right">Right</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Save / Reset Footer */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E5E5E5] pt-4">
+            <button type="button" onClick={handleResetToDefault} className="inline-flex min-h-0 items-center gap-1.5 rounded-full border border-[#CFCFCF] bg-white px-4 py-2 text-xs font-semibold text-[#525252] hover:bg-[#F5F5F5]">
+              <RotateCcw className="h-3.5 w-3.5" /> Reset to Default
+            </button>
+            <button type="button" disabled={saving} onClick={handleSaveChanges} className="inline-flex min-h-0 items-center gap-1.5 rounded-full bg-[#171717] px-6 py-2.5 text-xs font-semibold text-white hover:bg-[#303030] disabled:opacity-50">
+              <Save className="h-3.5 w-3.5" /> {saving ? 'Saving...' : 'Save Changes'}
+            </button>
+          </div>
+        </div>
+
+        {/* RIGHT STICKY LIVE PREVIEW */}
+        <div className="space-y-3 rounded-[20px] border border-[#DCDCDC] bg-[#EEEEEE] p-4 xl:sticky xl:top-[74px]">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-bold text-[#171717]">Live Preview — {cfg.paperSize}</p>
+              <p className="text-[10.5px] text-[#646464]">
+                {INVOICE_DOC_TYPES.find((d) => d.key === docType)?.label} · {selectedBranch ? selectedBranch.name : 'All Branches'}
+              </p>
+            </div>
+            <div className="flex gap-1.5">
+              <button
+                type="button"
+                onClick={() => printInvoiceFromTemplate(cfg, sampleData)}
+                className="inline-flex min-h-0 items-center gap-1 rounded-full border border-[#CFCFCF] bg-white px-3 py-1.5 text-[11px] font-semibold text-[#171717] hover:bg-[#F5F5F5]"
+              >
+                <Printer className="h-3.5 w-3.5" /> Print Preview
+              </button>
+              <button
+                type="button"
+                onClick={() => downloadInvoiceSamplePdf(cfg, sampleData)}
+                className="inline-flex min-h-0 items-center gap-1 rounded-full bg-[#171717] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#303030]"
+              >
+                <Download className="h-3.5 w-3.5" /> Sample PDF
+              </button>
+            </div>
+          </div>
+
+          {/* Paper Canvas */}
+          <div
+            className={`mx-auto rounded-xl bg-white shadow-sm ${fontClass} ${previewPaddingClass} ${sectionGapClass} ${
+              cfg.paperSize === 'Thermal 58mm'
+                ? 'max-w-[235px]'
+                : cfg.paperSize === 'Thermal 80mm'
+                  ? 'max-w-[295px]'
+                  : cfg.paperSize === 'A5'
+                    ? 'max-w-[390px]'
+                    : 'w-full'
+            }`}
+            style={boxBorderStyle}
+          >
+            {/* Header */}
+            {cfg.headerStyle === 'banner' ? (
+              <div className="flex items-start justify-between gap-2 rounded-lg p-3.5 text-white" style={{ backgroundColor: cfg.primaryColor }}>
+                <div className={`flex items-center gap-2.5 ${cfg.logoPosition === 'center' ? 'flex-col text-center' : ''}`}>
+                  {cfg.logoUrl && cfg.logoPosition !== 'right' && (
+                    <img src={cfg.logoUrl} alt="Logo" className="h-10 max-w-[90px] rounded bg-white/95 object-contain p-0.5" />
+                  )}
+                  <div>
+                    <p className="text-sm font-extrabold">{cfg.businessName}</p>
+                    {cfg.tagline && <p className="text-[9px] opacity-85">{cfg.tagline}</p>}
+                    <p className="text-[8.5px] opacity-90">
+                      {[cfg.address, cfg.phone, cfg.gstin ? `GSTIN: ${cfg.gstin}` : ''].filter(Boolean).join(' · ')}
+                    </p>
+                  </div>
+                </div>
+                <div className="text-right shrink-0">
+                  {cfg.logoUrl && cfg.logoPosition === 'right' && (
+                    <img src={cfg.logoUrl} alt="Logo" className="ml-auto mb-1 h-9 rounded bg-white/95 object-contain p-0.5" />
+                  )}
+                  <p className="text-[11px] font-extrabold">{cfg.titleLabel}</p>
+                  <p className="font-mono text-[9px]">{sampleData.invoiceNumber}</p>
+                  <p className="text-[8.5px] opacity-85">{formatDate(sampleData.dateMs)}</p>
+                </div>
+              </div>
+            ) : cfg.headerStyle === 'centered' ? (
+              <div className="pb-2.5 text-center" style={{ borderBottom: `2px solid ${cfg.primaryColor}` }}>
+                {cfg.logoUrl && <img src={cfg.logoUrl} alt="Logo" className="mx-auto mb-1.5 h-10 object-contain" />}
+                <p className="text-base font-extrabold" style={{ color: cfg.primaryColor }}>{cfg.businessName}</p>
+                {cfg.tagline && <p className="text-[9.5px]" style={{ color: cfg.secondaryColor }}>{cfg.tagline}</p>}
+                <p className="text-[9px] text-[#525252]">
+                  {[cfg.address, cfg.phone ? `Ph: ${cfg.phone}` : '', cfg.gstin ? `GSTIN: ${cfg.gstin}` : ''].filter(Boolean).join(' | ')}
+                </p>
+                <p className="mt-1 text-[10.5px] font-extrabold text-[#171717]">
+                  {cfg.titleLabel} · <span className="font-mono">{sampleData.invoiceNumber}</span>
+                </p>
+              </div>
+            ) : (
+              <div className="flex items-start justify-between gap-2 pb-2.5" style={{ borderBottom: `2px solid ${cfg.primaryColor}` }}>
+                <div className="flex items-start gap-2.5">
+                  {cfg.logoUrl && cfg.logoPosition === 'left' && (
+                    <img src={cfg.logoUrl} alt="Logo" className="h-10 max-w-[88px] object-contain" />
+                  )}
+                  <div>
+                    <p className="text-sm font-extrabold" style={{ color: cfg.primaryColor }}>{cfg.businessName}</p>
+                    {cfg.tagline && <p className="text-[9px]" style={{ color: cfg.secondaryColor }}>{cfg.tagline}</p>}
+                    {cfg.address && <p className="text-[9px] text-[#525252]">{cfg.address}</p>}
+                    <p className="text-[9px] text-[#525252]">
+                      {[cfg.phone ? `Ph: ${cfg.phone}` : '', cfg.email, cfg.gstin ? `GSTIN: ${cfg.gstin}` : ''].filter(Boolean).join(' · ')}
+                    </p>
+                  </div>
+                </div>
+                <div className="text-right shrink-0">
+                  {cfg.logoUrl && cfg.logoPosition === 'right' && (
+                    <img src={cfg.logoUrl} alt="Logo" className="ml-auto mb-1 h-9 object-contain" />
+                  )}
+                  <p className="text-[11px] font-extrabold text-[#171717]">{cfg.titleLabel}</p>
+                  <p className="font-mono text-[9px] text-[#525252]">{sampleData.invoiceNumber}</p>
+                  <p className="text-[8.5px] text-[#646464]">{formatDate(sampleData.dateMs)}</p>
+                </div>
+              </div>
+            )}
+
+            {/* Dynamic Ordered Sections */}
+            {cfg.sectionOrder.map(renderPreviewSection)}
+
+            {/* Footer */}
+            <div
+              className={`pt-2 text-center text-[9px] ${
+                cfg.footerStyle === 'accent'
+                  ? 'border-t-[3px]'
+                  : cfg.footerStyle === 'bordered'
+                    ? 'border-t border-dashed border-[#BDBDBD]'
+                    : ''
+              }`}
+              style={cfg.footerStyle === 'accent' ? { borderTopColor: cfg.primaryColor } : undefined}
+            >
+              <p className="font-bold" style={{ color: cfg.primaryColor }}>{cfg.thankYouMessage}</p>
+              {cfg.customFooter && <p className="text-[#737373]">{cfg.customFooter}</p>}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

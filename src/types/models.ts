@@ -707,6 +707,112 @@ export interface ShopConfig {
     showPrice?: boolean;
     showWarranty?: boolean;
   };
+  invoiceStudio?: InvoiceStudioConfig;
+}
+
+export type InvoiceDocType =
+  | 'sales_invoice'
+  | 'purchase_receipt'
+  | 'service_invoice'
+  | 'service_quotation';
+
+export type InvoiceSectionKey =
+  | 'customer'
+  | 'items'
+  | 'totals'
+  | 'payment'
+  | 'terms'
+  | 'signatures';
+
+export interface InvoiceTemplateConfig {
+  // Business details
+  businessName: string;
+  tagline: string;
+  logoUrl: string;
+  address: string;
+  phone: string;
+  email: string;
+  gstin: string;
+  signatureUrl: string;
+  sealUrl: string;
+  // Appearance
+  titleLabel: string;
+  primaryColor: string;
+  secondaryColor: string;
+  fontFamily: 'sans' | 'serif' | 'mono';
+  logoPosition: 'left' | 'center' | 'right';
+  headerStyle: 'split' | 'centered' | 'banner';
+  footerStyle: 'minimal' | 'bordered' | 'accent';
+  tableStyle: 'striped' | 'grid' | 'minimal';
+  borderStyle: 'none' | 'light' | 'strong';
+  marginSize: 'compact' | 'normal' | 'spacious';
+  paperSize: 'A4' | 'A5' | 'Letter' | 'Thermal 80mm' | 'Thermal 58mm';
+  // Numbering
+  numberPrefix: string;
+  startingNumber: number;
+  autoNumbering: boolean;
+  branchWiseNumbering: boolean;
+  // Show / Hide fields
+  fields: {
+    customerDetails: boolean;
+    productImage: boolean;
+    productName: boolean;
+    skuImei: boolean;
+    quantity: boolean;
+    price: boolean;
+    discount: boolean;
+    gst: boolean;
+    subtotal: boolean;
+    grandTotal: boolean;
+    paymentStatus: boolean;
+    warranty: boolean;
+    qrCode: boolean;
+  };
+  // Payment details
+  payment: {
+    showBankDetails: boolean;
+    bankName: string;
+    accountHolder: string;
+    accountNumber: string;
+    ifscCode: string;
+    bankBranch: string;
+    upiId: string;
+    showUpiQr: boolean;
+  };
+  // Terms & Footer
+  warrantyTerms: string;
+  returnPolicy: string;
+  termsText: string;
+  thankYouMessage: string;
+  customFooter: string;
+  // Advanced editing
+  sectionOrder: InvoiceSectionKey[];
+  columnWidths: {
+    item: number;
+    imei: number;
+    qty: number;
+    price: number;
+    amount: number;
+  };
+  sectionSpacing: 'compact' | 'normal' | 'relaxed';
+  textAlign: 'left' | 'center' | 'right';
+}
+
+export interface SavedInvoiceTemplate {
+  id: string;
+  name: string;
+  docType: InvoiceDocType;
+  builtIn?: boolean;
+  config: InvoiceTemplateConfig;
+  updatedAt: number;
+}
+
+export interface InvoiceStudioConfig {
+  templates: SavedInvoiceTemplate[];
+  defaultTemplateByDoc: Partial<Record<InvoiceDocType, string>>;
+  branchAssignments: Record<string, Partial<Record<InvoiceDocType, string>>>;
+  branchConfigs: Record<string, Partial<Record<InvoiceDocType, InvoiceTemplateConfig>>>;
+  defaultConfigs: Partial<Record<InvoiceDocType, InvoiceTemplateConfig>>;
 }
 
 export interface TacSpec {
