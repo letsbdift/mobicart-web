@@ -10,7 +10,6 @@ import {
   Package,
   Share2,
   ShoppingBag,
-  Sparkles,
   Truck,
   UserPlus,
   Wrench
@@ -139,14 +138,6 @@ export const DashboardPage: React.FC<{
         </div>
 
         <div className="flex items-center gap-2">
-          {!isSeller && (
-            <button
-              onClick={() => onNavigate('diagnostics')}
-              className="flex min-h-0 items-center gap-1.5 rounded-full border border-[#DCDCDC] bg-[#EFEFEF] px-3.5 py-2 text-xs font-semibold text-[#171717] hover:bg-[#E2E2E2]"
-            >
-              <Wrench className="h-3.5 w-3.5" /> Assess Phone Health
-            </button>
-          )}
           <button
             onClick={() => onNavigate('sold')}
             className="flex min-h-0 items-center gap-1.5 rounded-full bg-[#171717] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#2A2A2A]"
@@ -424,7 +415,6 @@ export const DashboardPage: React.FC<{
 
       {/* QUICK TRADE & SHORTCUTS (Row 1, Row 2, Row 3) */}
       {(() => {
-        const canHealthBuyback = isAdmin || hasPermission('buy_back_guess', 'view') || hasPermission('phone_check', 'view');
         const canBuy = isAdmin || isSeller || hasPermission('buy_phone', 'view');
         const canDealerBuy = !isSeller && (isAdmin || hasPermission('dealer_buy', 'view'));
         const canSell = isAdmin || isSeller || hasPermission('sell_phone', 'view');
@@ -440,32 +430,6 @@ export const DashboardPage: React.FC<{
               <span className="text-xs font-semibold uppercase tracking-wider text-[#646464]">Quick Trade &amp; Shortcuts</span>
               <span className="text-xs text-[#737373]">Select workflow</span>
             </div>
-
-            {canHealthBuyback && (
-              <button
-                type="button"
-                onClick={() => onNavigate('buyback')}
-                className="flex w-full items-center justify-between gap-4 rounded-[22px] bg-[#1E1E1E] p-4 sm:p-5 text-left text-white transition hover:bg-[#2A2A2A]"
-              >
-                <div className="flex items-center gap-3.5">
-                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white/10">
-                    <Sparkles className="h-6 w-6 text-white" />
-                  </div>
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="text-base font-bold">Assess Phone Health &amp; Buyback</p>
-                      <span className="rounded-full bg-[#CDE8CF]/20 px-2.5 py-0.5 text-[10px] font-semibold text-[#CDE8CF]">
-                        AI &amp; 13-PT CHECK
-                      </span>
-                    </div>
-                    <p className="mt-0.5 text-xs text-[#CCCCCC]">
-                      Assess Phone Health &amp; Buyback, Diagnose Existing Stock &amp; Gemini AI offer estimate
-                    </p>
-                  </div>
-                </div>
-                <ArrowRight className="h-5 w-5 shrink-0 text-[#CCCCCC]" />
-              </button>
-            )}
 
             {/* Row 1: Buy | Dealer Buy (Side by side) */}
             <div className="grid grid-cols-2 gap-3.5">

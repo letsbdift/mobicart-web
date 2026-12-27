@@ -11,7 +11,6 @@ import { SoldPage } from './pages/SoldPage';
 import { TransactionHistoryPage } from './pages/TransactionHistoryPage';
 import { RepairAndReturnsPage } from './pages/RepairAndReturnsPage';
 import { FinanceAndGstPage } from './pages/FinanceAndGstPage';
-import { BuybackAndDiagnosticsPage } from './pages/BuybackAndDiagnosticsPage';
 import { AdminGovernancePage } from './pages/AdminGovernancePage';
 
 export type StockTabKey = 'ready' | 'floor' | 'overall' | 'grading' | 'audit' | 'labels' | 'shifts';
@@ -41,8 +40,6 @@ const MobiCartAppShell: React.FC = () => {
       {route === 'sell' && <PosSellPage initialSaleChannel={sellChannel} />}
       {route === 'sold' && <SoldPage />}
       {route === 'transactions' && <TransactionHistoryPage />}
-      {route === 'buyback' && <BuybackAndDiagnosticsPage mode="buyback" onProceedToBuy={() => navigate('buy')} />}
-      {route === 'diagnostics' && <BuybackAndDiagnosticsPage mode="diagnostics" onProceedToBuy={() => navigate('buy')} />}
       {route === 'repair' && <RepairAndReturnsPage initialTab="repair" />}
       {route === 'returns' && <RepairAndReturnsPage initialTab="returns" />}
       {(route === 'cash_register' || route === 'dues' || route === 'kyc' || route === 'vendors_po' || route === 'gst') && (

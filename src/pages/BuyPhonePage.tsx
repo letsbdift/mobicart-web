@@ -109,8 +109,6 @@ export const BuyPhonePage: React.FC = () => {
     tacSpecs,
     shopConfig,
     currentUser,
-    buybackHandoff,
-    setBuybackHandoff,
     submitCustomerPurchase,
     bulkImportDevices,
     uploadCompressedImage,
@@ -134,14 +132,14 @@ export const BuyPhonePage: React.FC = () => {
 
   const [tab, setTab] = useState<'single' | 'bulk'>('single');
   const [purchaseLocationId, setPurchaseLocationId] = useState<string>(defaultBranch);
-  const [imei, setImei] = useState(buybackHandoff?.imei || '');
+  const [imei, setImei] = useState('');
   const [imei2, setImei2] = useState('');
-  const [brand, setBrand] = useState(buybackHandoff?.spec.brand || BRANDS[0]);
-  const [model, setModel] = useState(buybackHandoff?.spec.model || '');
-  const [ram, setRam] = useState(buybackHandoff?.spec.ram || '8 GB');
-  const [storage, setStorage] = useState(buybackHandoff?.spec.storage || '128 GB');
-  const [color, setColor] = useState(buybackHandoff?.spec.color || '');
-  const [grade, setGrade] = useState<string>(buybackHandoff?.grade || DeviceGrade.A);
+  const [brand, setBrand] = useState(BRANDS[0]);
+  const [model, setModel] = useState('');
+  const [ram, setRam] = useState('8 GB');
+  const [storage, setStorage] = useState('128 GB');
+  const [color, setColor] = useState('');
+  const [grade, setGrade] = useState<string>(DeviceGrade.A);
   const [stockStatus, setStockStatus] = useState<'ready' | 'repair'>('ready');
 
   // IMEI verification & lookup state
@@ -160,11 +158,7 @@ export const BuyPhonePage: React.FC = () => {
   const [conditionChecklist, setConditionChecklist] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(CONDITION_CHECK_ITEMS.map((item) => [item, true]))
   );
-  const [batteryHealthPct, setBatteryHealthPct] = useState<string>(
-    buybackHandoff?.diagnosticReport?.batteryHealthPercent
-      ? String(buybackHandoff.diagnosticReport.batteryHealthPercent)
-      : ''
-  );
+  const [batteryHealthPct, setBatteryHealthPct] = useState<string>('');
   const [companyWarranty, setCompanyWarranty] = useState<string>('');
 
   // Seller KYC & Pricing
@@ -528,8 +522,8 @@ export const BuyPhonePage: React.FC = () => {
       devicePhotoUrls: devicePhotos,
       sellerSignatureUrl: signature,
       shapathGenerated: true,
-      hasBox: buybackHandoff?.hasBox ?? false,
-      hasCharger: buybackHandoff?.hasCharger ?? false,
+      hasBox: false,
+      hasCharger: false,
       hasBill: slotPhotos.phone_bill.length > 0,
       gstTreatment: 'margin_scheme',
       buyPrice: bp,
@@ -554,7 +548,6 @@ export const BuyPhonePage: React.FC = () => {
       soldAt: 0,
       purchasedAt: purchasedMs,
       diagnosticPassed: readyNow,
-      ...(buybackHandoff?.diagnosticReport ? { diagnosticReport: buybackHandoff.diagnosticReport } : {}),
       inventoryTags: [],
       notes: notes.trim()
     };
@@ -573,7 +566,6 @@ export const BuyPhonePage: React.FC = () => {
     setIsSaving(true);
     try {
       const id = await submitCustomerPurchase(devPayload, rems);
-      setBuybackHandoff(null);
       setSavedForShapath({ ...devPayload, id });
       // Clear form ready for next intake while keeping Purchase Location
       setImei('');

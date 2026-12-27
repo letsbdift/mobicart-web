@@ -378,22 +378,6 @@ interface MobiCartContextValue {
   broadcastNotificationToAllUsers: (title: string, message: string) => Promise<void>;
   markAppNotificationRead: (notif: AppNotification) => Promise<void>;
   markAllAppNotificationsRead: () => Promise<void>;
-  buybackHandoff: {
-    spec: TacSpec;
-    imei: string;
-    grade: string;
-    hasBox: boolean;
-    hasCharger: boolean;
-    diagnosticReport?: NonNullable<PhoneDevice['diagnosticReport']>;
-  } | null;
-  setBuybackHandoff: (draft: {
-    spec: TacSpec;
-    imei: string;
-    grade: string;
-    hasBox: boolean;
-    hasCharger: boolean;
-    diagnosticReport?: NonNullable<PhoneDevice['diagnosticReport']>;
-  } | null) => void;
 }
 
 const DEFAULT_SHOP_CONFIG: ShopConfig = {
@@ -459,7 +443,6 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [retrySeconds, setRetrySeconds] = useState<number>(0);
   const [offlineQueue, setOfflineQueue] = useState<QueuedMutation[]>(readOfflineQueue());
   const [toast, setToast] = useState<string | null>(null);
-  const [buybackHandoff, setBuybackHandoff] = useState<MobiCartContextValue['buybackHandoff']>(null);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -4181,9 +4164,7 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         saveDiagnosticReport,
         broadcastNotificationToAllUsers,
         markAppNotificationRead,
-        markAllAppNotificationsRead,
-        buybackHandoff,
-        setBuybackHandoff
+        markAllAppNotificationsRead
       }}
     >
       {children}

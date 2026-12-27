@@ -3,7 +3,6 @@ import {
   Activity,
   BarChart3,
   Bell,
-  Calculator,
   CheckCircle2,
   ClipboardList,
   CreditCard,
@@ -38,8 +37,6 @@ export type WebRoute =
   | 'sold'
   | 'transactions'
   | 'reports'
-  | 'buyback'
-  | 'diagnostics'
   | 'repair'
   | 'returns'
   | 'cash_register'
@@ -132,7 +129,6 @@ export const Layout: React.FC<{
     { id: 'transactions', label: 'Transaction History', icon: <History className="h-4 w-4" />, moduleKey: 'transaction_history' },
     { id: 'repair', label: 'Service Desk', icon: <Wrench className="h-4 w-4" />, sellerAllowed: true, moduleKey: 'repair_desk' },
     { id: 'cash_register', label: 'Cash & Wallet', icon: <Wallet className="h-4 w-4" />, sellerAllowed: true },
-    { id: 'buyback', label: 'Assess Phone Health & Buyback', icon: <Calculator className="h-4 w-4" />, moduleKey: 'buy_back_guess' },
     { id: 'dues', label: 'CRM & Dues (AR)', icon: <CreditCard className="h-4 w-4" />, moduleKey: 'dues_management' },
     { id: 'kyc', label: 'KYC Register', icon: <ClipboardList className="h-4 w-4" />, moduleKey: 'kyc_register' },
     { id: 'vendors_po', label: 'Vendors & POs (AP)', icon: <Truck className="h-4 w-4" />, adminOnly: true },
