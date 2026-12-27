@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Receipt, Search, Smartphone, Wrench, X } from 'lucide-react';
 import { useMobiCart } from '../context/MobiCartContext';
 import { DeviceStatus, PhoneDevice, Transaction, TransactionType } from '../types/models';
@@ -58,6 +58,24 @@ export const TransactionHistoryPage: React.FC = () => {
   const [repairCost, setRepairCost] = useState('0');
   const [readyCheck, setReadyCheck] = useState(true);
   const [repairNotes, setRepairNotes] = useState('');
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (lightbox) {
+        e.preventDefault();
+        setLightbox(null);
+      } else if (repairDev) {
+        e.preventDefault();
+        setRepairDev(null);
+      } else if (detailEntry) {
+        e.preventDefault();
+        setDetailEntry(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [lightbox, repairDev, detailEntry]);
 
   const allLookupDevices = useMemo(
     () => (rawDevicesForAdmin.length ? rawDevicesForAdmin : devices),
@@ -150,10 +168,12 @@ export const TransactionHistoryPage: React.FC = () => {
                   <p className="truncate text-sm font-extrabold text-slate-900">{t.itemTitle}</p>
 
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
-                    <span>
-                      IMEI: <strong className="tabular-nums text-slate-800">{t.imei || '-'}</strong>
-                    </span>
                     <span>Party: {t.partyName || 'Walk-in'}</span>
+                    {imeiTokens.length > 1 && (
+                      <span className="rounded-full bg-[#EFEFEF] px-2 py-0.5 text-[10.5px] font-semibold text-[#525252] mc-num">
+                        {imeiTokens.length} units
+                      </span>
+                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-0.5 text-xs">
@@ -217,8 +237,14 @@ export const TransactionHistoryPage: React.FC = () => {
 
       {/* Transaction Details & Intake Photo Gallery Modal */}
       {detailEntry && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl space-y-3">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          onClick={() => setDetailEntry(null)}
+        >
+          <div
+            className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl space-y-3"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-center justify-between border-b pb-2">
               <div>
                 <h3 className="text-base font-extrabold text-slate-900">
@@ -234,7 +260,23 @@ export const TransactionHistoryPage: React.FC = () => {
             </div>
             <div className="space-y-1.5 text-xs text-slate-700">
               <p><strong>Device:</strong> {detailEntry.txn.itemTitle}</p>
-              <p><strong>IMEI:</strong> {detailEntry.txn.imei || '-'}</p>
+              <div>
+                <strong>IMEI:</strong>{' '}
+                {(() => {
+                  const list = (detailEntry.txn.imei || '').split(',').map((s) => s.trim()).filter(Boolean);
+                  if (list.length === 0) return <span>-</span>;
+                  if (list.length === 1) return <span className="font-mono tabular-nums">{list[0]}</span>;
+                  return (
+                    <div className="mt-1 flex max-h-28 flex-wrap gap-1 overflow-y-auto rounded-xl border border-[#E2E2E2] bg-[#F7F7F7] p-2">
+                      {list.map((im, i) => (
+                        <span key={`${im}-${i}`} className="rounded bg-white px-1.5 py-0.5 font-mono text-[10.5px] text-[#171717] border border-[#E5E5E5]">
+                          {im}
+                        </span>
+                      ))}
+                    </div>
+                  );
+                })()}
+              </div>
               <p><strong>Customer / Dealer:</strong> {detailEntry.txn.partyName || 'Walk-in'} ({detailEntry.txn.partyPhone || '-'})</p>
               <p><strong>Amount:</strong> {formatCurrency(detailEntry.txn.amount)} | <strong>Paid:</strong> {formatCurrency(detailEntry.txn.paidAmount)} | <strong>Due:</strong> {formatCurrency(detailEntry.txn.dueAmount)}</p>
               {!isSeller && detailEntry.txn.type === TransactionType.PHONE_SALE && (
@@ -254,8 +296,14 @@ export const TransactionHistoryPage: React.FC = () => {
       {lightbox && <PhotoLightboxModal state={lightbox} onClose={() => setLightbox(null)} />}
 
       {repairDev && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-          <div className="w-full max-w-md space-y-3 rounded-2xl bg-white p-5 shadow-2xl">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          onClick={() => setRepairDev(null)}
+        >
+          <div
+            className="w-full max-w-md space-y-3 rounded-2xl bg-white p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
             <h3 className="text-base font-extrabold text-slate-900">Complete Repair → In Stock</h3>
             <p className="text-xs font-semibold text-slate-700">
               {repairDev.brand} {repairDev.model} • IMEI {repairDev.imei}

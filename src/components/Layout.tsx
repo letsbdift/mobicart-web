@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Activity,
   BarChart3,
@@ -108,6 +108,53 @@ export const Layout: React.FC<{
     });
   };
   const [notifOpen, setNotifOpen] = useState(false);
+
+  // Global Escape-key handler: closes ANY open popup dialog, modal, drawer, or lightbox
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (notifOpen) {
+        setNotifOpen(false);
+        return;
+      }
+      if (mobileOpen) {
+        setMobileOpen(false);
+        return;
+      }
+      const overlays = Array.from(document.querySelectorAll<HTMLElement>('.fixed.inset-0')).filter((el) => {
+        const style = window.getComputedStyle(el);
+        return (
+          style.display !== 'none' &&
+          style.visibility !== 'hidden' &&
+          Number.parseFloat(style.opacity || '1') > 0
+        );
+      });
+      if (overlays.length === 0) return;
+
+      // Pick the topmost overlay (highest z-index, DOM order tie-break)
+      const ranked = overlays
+        .map((el, idx) => ({ el, idx, z: Number.parseInt(window.getComputedStyle(el).zIndex, 10) || 0 }))
+        .sort((a, b) => (a.z !== b.z ? b.z - a.z : b.idx - a.idx));
+      const top = ranked[0].el;
+
+      // 1) Prefer an explicit close / cancel button inside the dialog
+      const closeBtn =
+        top.querySelector<HTMLButtonElement>('button[aria-label="Close" i]') ||
+        top.querySelector<HTMLButtonElement>('button[title="Close" i]') ||
+        Array.from(top.querySelectorAll<HTMLButtonElement>('button')).find((btn) =>
+          Boolean(btn.querySelector('svg.lucide-x'))
+        );
+      if (closeBtn) {
+        closeBtn.click();
+        return;
+      }
+
+      // 2) Fallback: click the backdrop element itself
+      top.click();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [notifOpen, mobileOpen]);
   const [broadcastTitle, setBroadcastTitle] = useState('');
   const [broadcastBody, setBroadcastBody] = useState('');
   const [pushPerm, setPushPerm] = useState<string>(
