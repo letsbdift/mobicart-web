@@ -199,6 +199,60 @@ function formatDateTime(ms: number): string {
   });
 }
 
+function normalizeToken(val?: string): string {
+  return String(val ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function isInStockForAudit(d: PhoneDevice): boolean {
+  const s = normalizeToken(d.status);
+  const raw = normalizeToken(d.Status);
+  if (s === normalizeToken(DeviceStatus.SOLD) || raw === 'sold') return false;
+  if (s === normalizeToken(DeviceStatus.IN_TRANSIT) || raw === 'in transit') return false;
+  if (s === normalizeToken(DeviceStatus.IN_REPAIR) || raw === 'under repair' || raw === 'in repair') return false;
+  return (
+    d.status === DeviceStatus.IN_STOCK ||
+    s === 'in stock' ||
+    s === 'ready to sell' ||
+    s === 'ready to sale' ||
+    raw === 'ready to sell' ||
+    raw === 'ready to sale' ||
+    raw === 'in stock'
+  );
+}
+
+/** Matches a device against a branch ID tolerating id, code, name, or DefaultLocation aliases. */
+function matchesBranch(d: PhoneDevice, targetBranchId: string, branches: Branch[]): boolean {
+  const target = normalizeToken(targetBranchId);
+  if (!target || target === 'all') return true;
+
+  const branchObj = branches.find(
+    (b) =>
+      normalizeToken(b.id) === target ||
+      normalizeToken(b.code) === target ||
+      normalizeToken(b.name) === target
+  );
+
+  const branchKeys = new Set<string>([target]);
+  if (branchObj) {
+    if (branchObj.id) branchKeys.add(normalizeToken(branchObj.id));
+    if (branchObj.code) branchKeys.add(normalizeToken(branchObj.code));
+    if (branchObj.name) branchKeys.add(normalizeToken(branchObj.name));
+    branchKeys.add(normalizeToken(formatReadableLocation(branchObj.id, branchObj.name)));
+  }
+
+  const devBranchId = normalizeToken(d.branchId);
+  const devDefaultLoc = normalizeToken(d.DefaultLocation);
+
+  if (devBranchId && branchKeys.has(devBranchId)) return true;
+  if (devDefaultLoc && branchKeys.has(devDefaultLoc)) return true;
+
+  // Also check if device slug matches branch short code (e.g. "branch-mk" vs "mk")
+  const devSlug = devBranchId.replace(/^branch[-_]/, '');
+  if (devSlug && branchKeys.has(devSlug)) return true;
+
+  return false;
+}
+
 function toExpectedSnapshot(d: PhoneDevice, resolveBranch: (id: string) => string): AuditExpectedDevice {
   return {
     id: d.id,
@@ -224,6 +278,7 @@ export const EodStockAuditTab: React.FC = () => {
     branches,
     selectedBranchId,
     currentUser,
+    activeRole,
     isAdmin,
     stockAudits,
     branchName,
@@ -234,6 +289,11 @@ export const EodStockAuditTab: React.FC = () => {
 
   const userId = currentUser?.id || 'local-user';
   const activeKey = useMemo(() => getActiveStorageKey(userId), [userId]);
+  const canSwitchBranch =
+    isAdmin ||
+    activeRole?.branchRestriction === 'ALL_BRANCHES' ||
+    !currentUser?.branchId ||
+    currentUser.branchId === 'ALL';
 
   const allDbDevices = useMemo(
     () => (isAdmin && rawDevicesForAdmin.length ? rawDevicesForAdmin : devices),
@@ -242,16 +302,22 @@ export const EodStockAuditTab: React.FC = () => {
 
   const defaultBranch = useMemo(() => {
     if (selectedBranchId && selectedBranchId !== 'ALL') return selectedBranchId;
-    if (currentUser?.branchId && currentUser.branchId !== 'ALL') return currentUser.branchId;
+    if (!canSwitchBranch && currentUser?.branchId && currentUser.branchId !== 'ALL') return currentUser.branchId;
     return branches[0]?.id || 'ALL';
-  }, [selectedBranchId, currentUser?.branchId, branches]);
+  }, [selectedBranchId, canSwitchBranch, currentUser?.branchId, branches]);
 
   const [auditBranchId, setAuditBranchId] = useState<string>(defaultBranch);
   useEffect(() => {
-    if (auditBranchId === 'ALL' && defaultBranch !== 'ALL') {
+    if (!canSwitchBranch && currentUser?.branchId && currentUser.branchId !== 'ALL') {
+      setAuditBranchId(currentUser.branchId);
+      return;
+    }
+    if (selectedBranchId && selectedBranchId !== 'ALL') {
+      setAuditBranchId(selectedBranchId);
+    } else if (auditBranchId === 'ALL' && defaultBranch !== 'ALL') {
       setAuditBranchId(defaultBranch);
     }
-  }, [defaultBranch, auditBranchId]);
+  }, [selectedBranchId, defaultBranch, canSwitchBranch, currentUser?.branchId, auditBranchId]);
 
   const [session, setSession] = useState<EodAuditSession | null>(() => {
     try {
@@ -363,20 +429,39 @@ export const EodStockAuditTab: React.FC = () => {
     flashTimerRef.current = window.setTimeout(() => setFlashClass(''), 650);
   }, []);
 
+  // Count live In-Stock units per branch for dropdown clarity
+  const branchUnitCounts = useMemo(() => {
+    const counts: Record<string, number> = { ALL: 0 };
+    allDbDevices.forEach((d) => {
+      if (!isInStockForAudit(d)) return;
+      counts.ALL = (counts.ALL || 0) + 1;
+      branches.forEach((b) => {
+        if (matchesBranch(d, b.id, branches)) {
+          counts[b.id] = (counts[b.id] || 0) + 1;
+        }
+      });
+    });
+    return counts;
+  }, [allDbDevices, branches]);
+
+  const buildExpectedForBranch = useCallback(
+    (targetBranchId: string) =>
+      allDbDevices
+        .filter((d) => isInStockForAudit(d) && matchesBranch(d, targetBranchId, branches))
+        .map((d) => toExpectedSnapshot(d, resolveBranchLabel)),
+    [allDbDevices, branches, resolveBranchLabel]
+  );
+
   // Baseline In-Stock devices for the selected branch (preview before starting)
   const previewBaselineDevices = useMemo(() => {
-    return allDbDevices.filter((d) => {
-      if (d.status !== DeviceStatus.IN_STOCK) return false;
-      if (!isAdmin && currentUser?.branchId && currentUser.branchId !== 'ALL') {
-        return d.branchId === currentUser.branchId;
-      }
-      if (auditBranchId && auditBranchId !== 'ALL') return d.branchId === auditBranchId;
-      return true;
-    });
-  }, [allDbDevices, auditBranchId, isAdmin, currentUser?.branchId]);
+    const targetBranch = !canSwitchBranch && currentUser?.branchId && currentUser.branchId !== 'ALL'
+      ? currentUser.branchId
+      : auditBranchId;
+    return allDbDevices.filter((d) => isInStockForAudit(d) && matchesBranch(d, targetBranch, branches));
+  }, [allDbDevices, auditBranchId, canSwitchBranch, currentUser?.branchId, branches]);
 
   const handleStartAudit = () => {
-    const targetBranch = !isAdmin && currentUser?.branchId && currentUser.branchId !== 'ALL'
+    const targetBranch = !canSwitchBranch && currentUser?.branchId && currentUser.branchId !== 'ALL'
       ? currentUser.branchId
       : auditBranchId;
     const expected = previewBaselineDevices.map((d) => toExpectedSnapshot(d, resolveBranchLabel));
@@ -399,7 +484,103 @@ export const EodStockAuditTab: React.FC = () => {
     setTableSearch('');
     setLastBanner(null);
     setFocusLock(true);
-    showToast(`Audit started — ${expected.length} expected device(s) loaded`);
+    showToast(`Audit started for ${newSession.branchLabel} — ${expected.length} expected device(s)`);
+    refocusScanner();
+  };
+
+  /** Switch target branch mid-audit and automatically re-evaluate all scanned IMEIs against it. */
+  const handleSwitchActiveBranch = (nextBranchId: string) => {
+    setAuditBranchId(nextBranchId);
+    if (!session || session.status !== 'active') return;
+    if (nextBranchId === session.branchId) return;
+
+    const nextExpected = buildExpectedForBranch(nextBranchId);
+    const nextByImei = new Map<string, AuditExpectedDevice>();
+    nextExpected.forEach((dev) => {
+      const i1 = (dev.imei || '').replace(/\D/g, '');
+      const i2 = (dev.imei2 || '').replace(/\D/g, '');
+      if (i1) nextByImei.set(i1, dev);
+      if (i2) nextByImei.set(i2, dev);
+    });
+
+    // Collect every raw scan already performed in this session (verified + unexpected)
+    const priorScans: { imei: string; rawInput: string; scannedAt: number }[] = [
+      ...Object.values(session.scanned).map((s) => ({ imei: s.imei, rawInput: s.rawInput, scannedAt: s.scannedAt })),
+      ...session.unexpected.map((u) => ({ imei: u.imei, rawInput: u.rawInput, scannedAt: u.scannedAt }))
+    ];
+
+    const reScanned: Record<string, ScannedEntry> = {};
+    const reUnexpected: UnexpectedEntry[] = [];
+    const seenUnexpected = new Set<string>();
+
+    priorScans.forEach((sc) => {
+      const { digits, is15Digits, luhnValid } = sanitizeScannedImei(sc.rawInput || sc.imei);
+      const match = nextByImei.get(digits);
+      if (match) {
+        if (!reScanned[match.id]) {
+          reScanned[match.id] = { imei: digits || match.imei, rawInput: sc.rawInput, deviceId: match.id, scannedAt: sc.scannedAt };
+        }
+        return;
+      }
+      if (digits && seenUnexpected.has(digits)) return;
+      if (digits) seenUnexpected.add(digits);
+
+      const existingInDb = allDbDevices.find((d) => {
+        const d1 = (d.imei || '').replace(/\D/g, '');
+        const d2 = (d.imei2 || d.IMEI2 || '').replace(/\D/g, '');
+        return (d1 && d1 === digits) || (d2 && d2 === digits);
+      });
+      let reason = 'Unknown / Not in Inventory';
+      let detail = '';
+      if (!is15Digits) {
+        reason = 'Invalid Format (not 15 digits)';
+        detail = `Received ${digits.length} digit(s)`;
+      } else if (!luhnValid && !existingInDb) {
+        reason = 'Invalid IMEI Checksum';
+        detail = 'Failed Luhn validation & not found in DB';
+      } else if (existingInDb) {
+        const devName = formatBrandModelLabel(existingInDb.brand, existingInDb.model);
+        if (existingInDb.status === DeviceStatus.SOLD) {
+          reason = 'Already Sold';
+          detail = `${devName} · marked Sold`;
+        } else if (existingInDb.status === DeviceStatus.IN_TRANSIT) {
+          reason = 'In Transit';
+          detail = `${devName} · ${resolveBranchLabel(existingInDb.branchId)}`;
+        } else if (existingInDb.status === DeviceStatus.IN_REPAIR) {
+          reason = 'Under Repair';
+          detail = `${devName} · ${resolveBranchLabel(existingInDb.branchId)}`;
+        } else if (nextBranchId !== 'ALL' && !matchesBranch(existingInDb, nextBranchId, branches)) {
+          reason = `Wrong Branch (${resolveBranchLabel(existingInDb.branchId || existingInDb.DefaultLocation || '')})`;
+          detail = `${devName} belongs to another branch`;
+        } else {
+          reason = `Status: ${existingInDb.status}`;
+          detail = devName;
+        }
+      }
+      reUnexpected.push({
+        id: `UX-${sc.scannedAt}-${Math.random().toString(36).slice(2, 6)}`,
+        rawInput: sc.rawInput,
+        imei: digits,
+        luhnValid,
+        reason,
+        detail,
+        scannedAt: sc.scannedAt
+      });
+    });
+
+    const nextLabel = resolveBranchLabel(nextBranchId);
+    setSession({
+      ...session,
+      branchId: nextBranchId,
+      branchLabel: nextLabel,
+      expectedDevices: nextExpected,
+      scanned: reScanned,
+      unexpected: reUnexpected
+    });
+    setLastBanner(null);
+    showToast(
+      `Switched audit to ${nextLabel} — ${Object.keys(reScanned).length}/${nextExpected.length} matched`
+    );
     refocusScanner();
   };
 
@@ -496,8 +677,8 @@ export const EodStockAuditTab: React.FC = () => {
           } else if (existingInDb.status === DeviceStatus.IN_REPAIR) {
             reason = 'Under Repair';
             detail = `${devName} · ${resolveBranchLabel(existingInDb.branchId)}`;
-          } else if (existingInDb.branchId !== session.branchId && session.branchId !== 'ALL') {
-            reason = `Wrong Branch (${resolveBranchLabel(existingInDb.branchId)})`;
+          } else if (session.branchId !== 'ALL' && !matchesBranch(existingInDb, session.branchId, branches)) {
+            reason = `Wrong Branch (${resolveBranchLabel(existingInDb.branchId || existingInDb.DefaultLocation || '')})`;
             detail = `${devName} belongs to another branch`;
           } else {
             reason = `Status: ${existingInDb.status}`;
@@ -538,7 +719,7 @@ export const EodStockAuditTab: React.FC = () => {
       setScanValue('');
       refocusScanner();
     },
-    [session, expectedIndex, allDbDevices, resolveBranchLabel, soundMuted, triggerVisualFlash, refocusScanner, showToast]
+    [session, expectedIndex, allDbDevices, branches, resolveBranchLabel, soundMuted, triggerVisualFlash, refocusScanner, showToast]
   );
 
   // Derived counters & lists
@@ -932,15 +1113,17 @@ export const EodStockAuditTab: React.FC = () => {
             <div className="flex flex-wrap items-center gap-2.5">
               <select
                 aria-label="Select branch for audit"
-                value={!isAdmin && currentUser?.branchId && currentUser.branchId !== 'ALL' ? currentUser.branchId : auditBranchId}
-                disabled={!isAdmin && Boolean(currentUser?.branchId && currentUser.branchId !== 'ALL')}
+                value={!canSwitchBranch && currentUser?.branchId && currentUser.branchId !== 'ALL' ? currentUser.branchId : auditBranchId}
+                disabled={!canSwitchBranch && Boolean(currentUser?.branchId && currentUser.branchId !== 'ALL')}
                 onChange={(e) => setAuditBranchId(e.target.value)}
                 className="h-10 rounded-xl border border-[#CFCFCF] bg-white px-3 text-xs font-semibold text-[#171717] disabled:opacity-70"
               >
-                {isAdmin && <option value="ALL">All Branches</option>}
+                {canSwitchBranch && (
+                  <option value="ALL">All Branches ({branchUnitCounts.ALL || 0} units)</option>
+                )}
                 {branches.map((b) => (
                   <option key={b.id} value={b.id}>
-                    {formatReadableLocation(b.id, b.name)}
+                    {formatReadableLocation(b.id, b.name)} ({branchUnitCounts[b.id] || 0} units)
                   </option>
                 ))}
               </select>
@@ -989,7 +1172,28 @@ export const EodStockAuditTab: React.FC = () => {
                 )}
               </span>
               <span className="font-mono text-xs font-bold text-[#171717]">{session.sessionId}</span>
-              <span className="text-xs text-[#646464]">· {session.branchLabel}</span>
+              <div className="inline-flex items-center gap-1.5">
+                <span className="text-[11px] font-semibold text-[#646464]">Branch:</span>
+                {session.status === 'active' && canSwitchBranch ? (
+                  <select
+                    aria-label="Switch branch being audited"
+                    value={session.branchId}
+                    onChange={(e) => handleSwitchActiveBranch(e.target.value)}
+                    className="h-8 rounded-lg border border-[#CFCFCF] bg-[#F7F7F7] px-2.5 text-xs font-bold text-[#171717]"
+                  >
+                    <option value="ALL">All Branches ({branchUnitCounts.ALL || 0})</option>
+                    {branches.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {formatReadableLocation(b.id, b.name)} ({branchUnitCounts[b.id] || 0})
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <span className="rounded-lg bg-[#F0F0F0] px-2.5 py-1 text-xs font-bold text-[#171717]">
+                    {session.branchLabel}
+                  </span>
+                )}
+              </div>
               <span className="text-xs text-[#646464]">· Started {formatDateTime(session.startedAt)}</span>
               {session.duplicateAttempts > 0 && (
                 <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10.5px] font-semibold text-amber-800">
