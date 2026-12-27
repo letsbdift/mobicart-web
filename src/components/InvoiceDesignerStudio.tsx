@@ -32,6 +32,8 @@ import {
   buildBaseTemplateConfig,
   downloadInvoiceSamplePdf,
   formatSampleInvoiceNumber,
+  getEffectiveOrientation,
+  getPaperDimensionsLabel,
   getPredefinedTemplates,
   getSampleInvoiceData,
   numberToIndianWords,
@@ -333,15 +335,38 @@ export const InvoiceDesignerStudio: React.FC = () => {
 
   const sampleData = useMemo(() => getSampleInvoiceData(docType, cfg, selectedBranch), [docType, cfg, selectedBranch]);
   const isThermal = cfg.paperSize === 'Thermal 80mm' || cfg.paperSize === 'Thermal 58mm';
+  const orientation = getEffectiveOrientation(cfg);
+  const paperDimLabel = getPaperDimensionsLabel(cfg);
+  const isLandscape = orientation === 'landscape';
+  const paperAspectStyle: React.CSSProperties | undefined = isThermal
+    ? undefined
+    : (() => {
+        const [w, h] =
+          cfg.paperSize === 'A5' ? [148, 210] : cfg.paperSize === 'Letter' ? [8.5, 11] : [210, 297];
+        return { aspectRatio: isLandscape ? `${h} / ${w}` : `${w} / ${h}` };
+      })();
+  const paperSizeWidthClass =
+    cfg.paperSize === 'Thermal 58mm'
+      ? 'max-w-[235px]'
+      : cfg.paperSize === 'Thermal 80mm'
+        ? 'max-w-[295px]'
+        : cfg.paperSize === 'A5'
+          ? isLandscape
+            ? 'w-full max-w-[500px]'
+            : 'w-full max-w-[385px]'
+          : isLandscape
+            ? 'w-full max-w-[740px]'
+            : 'w-full max-w-[540px]';
   const fontClass = cfg.fontFamily === 'serif' ? 'font-serif' : cfg.fontFamily === 'mono' ? 'font-mono' : 'font-sans';
   const previewPaddingClass = cfg.marginSize === 'compact' ? 'p-3' : cfg.marginSize === 'spacious' ? 'p-7' : 'p-5';
   const sectionGapClass = cfg.sectionSpacing === 'compact' ? 'space-y-2' : cfg.sectionSpacing === 'relaxed' ? 'space-y-5' : 'space-y-3';
   const boxBorderStyle: React.CSSProperties =
     cfg.borderStyle === 'none'
-      ? { border: 'none' }
+      ? { border: '1px solid #e5e5e5' }
       : cfg.borderStyle === 'strong'
         ? { border: `1.5px solid ${cfg.primaryColor}` }
-        : { border: '1px solid #d4d4d4' };
+        : { border: '1px solid #a3a3a3' };
+  const gridBorderColor = cfg.borderStyle === 'strong' ? '#222222' : '#737373';
 
   const qrPayload =
     cfg.payment.showUpiQr && cfg.payment.upiId
@@ -373,10 +398,18 @@ export const InvoiceDesignerStudio: React.FC = () => {
     }
 
     if (sec === 'items') {
+      const isGrid = cfg.tableStyle === 'grid';
       const thStyle: React.CSSProperties =
         cfg.tableStyle === 'minimal'
           ? { color: cfg.primaryColor, borderBottom: `2px solid ${cfg.primaryColor}`, background: 'transparent' }
-          : { color: '#FFFFFF', background: cfg.primaryColor };
+          : {
+              color: '#FFFFFF',
+              background: cfg.primaryColor,
+              ...(isGrid ? { border: `1px solid ${gridBorderColor}` } : {})
+            };
+      const tdBorderStyle: React.CSSProperties | undefined = isGrid
+        ? { border: `1px solid ${gridBorderColor}` }
+        : undefined;
       return (
         <table key={sec} className="w-full border-collapse text-[9.5px]">
           <thead>
@@ -413,13 +446,13 @@ export const InvoiceDesignerStudio: React.FC = () => {
                 className={
                   cfg.tableStyle === 'striped' && idx % 2 === 1
                     ? 'bg-[#F5F5F5]'
-                    : cfg.tableStyle === 'grid'
-                      ? 'border border-[#D4D4D4]'
-                      : 'border-b border-[#E5E5E5]'
+                    : isGrid
+                      ? ''
+                      : 'border-b border-[#D4D4D4]'
                 }
               >
                 {cfg.fields.productName && (
-                  <td className={`px-2 py-2 ${cfg.tableStyle === 'grid' ? 'border border-[#D4D4D4]' : ''}`}>
+                  <td style={tdBorderStyle} className="px-2 py-2">
                     <div className="flex items-center gap-1.5">
                       {cfg.fields.productImage && (
                         <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded bg-[#EAEAEA] text-[8px] text-[#737373]">IMG</span>
@@ -434,17 +467,17 @@ export const InvoiceDesignerStudio: React.FC = () => {
                   </td>
                 )}
                 {cfg.fields.skuImei && !isThermal && (
-                  <td className={`px-2 py-2 font-mono text-[9px] text-[#525252] ${cfg.tableStyle === 'grid' ? 'border border-[#D4D4D4]' : ''}`}>
+                  <td style={tdBorderStyle} className="px-2 py-2 font-mono text-[9px] text-[#525252]">
                     {it.imei || '—'}
                   </td>
                 )}
                 {cfg.fields.quantity && (
-                  <td className={`px-2 py-2 text-right ${cfg.tableStyle === 'grid' ? 'border border-[#D4D4D4]' : ''}`}>{it.qty}</td>
+                  <td style={tdBorderStyle} className="px-2 py-2 text-right">{it.qty}</td>
                 )}
                 {cfg.fields.price && (
-                  <td className={`px-2 py-2 text-right ${cfg.tableStyle === 'grid' ? 'border border-[#D4D4D4]' : ''}`}>{formatCurrency(it.rate)}</td>
+                  <td style={tdBorderStyle} className="px-2 py-2 text-right">{formatCurrency(it.rate)}</td>
                 )}
-                <td className={`px-2 py-2 text-right font-bold text-[#171717] ${cfg.tableStyle === 'grid' ? 'border border-[#D4D4D4]' : ''}`}>{formatCurrency(it.amount)}</td>
+                <td style={tdBorderStyle} className="px-2 py-2 text-right font-bold text-[#171717]">{formatCurrency(it.amount)}</td>
               </tr>
             ))}
           </tbody>
@@ -817,17 +850,17 @@ export const InvoiceDesignerStudio: React.FC = () => {
                         ...cfg,
                         layoutStyle: e.target.value as NonNullable<InvoiceTemplateConfig['layoutStyle']>,
                         ...(e.target.value === 'vyapar_grid'
-                          ? { paperSize: 'A4', titleLabel: cfg.titleLabel || 'Tax Invoice' }
+                          ? { paperSize: 'A4', orientation: 'portrait', borderStyle: 'strong', tableStyle: 'grid', titleLabel: cfg.titleLabel || 'Tax Invoice' }
                           : e.target.value === 'retail_landscape'
-                            ? { paperSize: 'A4', titleLabel: 'TAX INVOICE' }
+                            ? { paperSize: 'A4', orientation: 'landscape', borderStyle: 'strong', tableStyle: 'grid', titleLabel: 'TAX INVOICE' }
                             : {})
                       })
                     }
                     className="h-10 w-full rounded-xl border bg-white px-2.5"
                   >
                     <option value="standard">Standard Customizable</option>
-                    <option value="vyapar_grid">Vyapar GST Grid (A4)</option>
-                    <option value="retail_landscape">Retail Wide (A4 Landscape)</option>
+                    <option value="vyapar_grid">Vyapar GST Grid (A4 / A5)</option>
+                    <option value="retail_landscape">Retail Wide (Landscape)</option>
                   </select>
                 </div>
                 <div>
@@ -852,6 +885,19 @@ export const InvoiceDesignerStudio: React.FC = () => {
                     <option value="Thermal 58mm">Thermal 58mm</option>
                   </select>
                 </div>
+                {!isThermal && (
+                  <div>
+                    <label className="mb-1 block font-semibold">Orientation</label>
+                    <select
+                      value={orientation}
+                      onChange={(e) => setCfg({ ...cfg, orientation: e.target.value as 'portrait' | 'landscape' })}
+                      className="h-10 w-full rounded-xl border bg-white px-2.5"
+                    >
+                      <option value="portrait">Portrait</option>
+                      <option value="landscape">Landscape</option>
+                    </select>
+                  </div>
+                )}
                 <div>
                   <label className="mb-1 block font-semibold">Logo Position</label>
                   <select value={cfg.logoPosition} onChange={(e) => setCfg({ ...cfg, logoPosition: e.target.value as InvoiceTemplateConfig['logoPosition'] })} className="h-10 w-full rounded-xl border bg-white px-2.5">
@@ -1117,14 +1163,48 @@ export const InvoiceDesignerStudio: React.FC = () => {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <p className="text-xs font-bold text-[#171717]">
-                Live Preview — {cfg.layoutStyle === 'retail_landscape' ? 'A4 Landscape' : cfg.paperSize}
+                Live Preview — {cfg.paperSize} {!isThermal ? (isLandscape ? 'Landscape' : 'Portrait') : ''}
                 {cfg.layoutStyle === 'vyapar_grid' ? ' (Vyapar Grid)' : cfg.layoutStyle === 'retail_landscape' ? ' (Retail Wide)' : ''}
               </p>
               <p className="text-[10.5px] text-[#646464]">
-                {INVOICE_DOC_TYPES.find((d) => d.key === docType)?.label} · {selectedBranch ? selectedBranch.name : 'All Branches'}
+                {paperDimLabel} · {INVOICE_DOC_TYPES.find((d) => d.key === docType)?.label} · {selectedBranch ? selectedBranch.name : 'All Branches'}
               </p>
             </div>
-            <div className="flex gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {/* Quick Paper Size & Orientation Switcher */}
+              <div className="inline-flex items-center rounded-full border border-[#CFCFCF] bg-white p-0.5 text-[10.5px] font-semibold">
+                {(['A4', 'A5'] as const).map((sz) => (
+                  <button
+                    key={sz}
+                    type="button"
+                    onClick={() => setCfg((prev) => ({ ...prev, paperSize: sz }))}
+                    className={`min-h-0 rounded-full px-2.5 py-1 transition ${
+                      cfg.paperSize === sz ? 'bg-[#171717] text-white' : 'text-[#525252] hover:bg-[#EFEFEF]'
+                    }`}
+                  >
+                    {sz}
+                  </button>
+                ))}
+                {!isThermal && (
+                  <>
+                    <span className="mx-0.5 h-3.5 w-px bg-[#DCDCDC]" />
+                    <button
+                      type="button"
+                      title="Toggle Portrait / Landscape"
+                      onClick={() =>
+                        setCfg((prev) => ({
+                          ...prev,
+                          orientation: getEffectiveOrientation(prev) === 'landscape' ? 'portrait' : 'landscape'
+                        }))
+                      }
+                      className="min-h-0 rounded-full px-2 py-1 text-[#404040] hover:bg-[#EFEFEF]"
+                    >
+                      {isLandscape ? '↔ Land' : '↕ Port'}
+                    </button>
+                  </>
+                )}
+              </div>
+
               <button
                 type="button"
                 onClick={() => printInvoiceFromTemplate(cfg, sampleData)}
@@ -1144,6 +1224,7 @@ export const InvoiceDesignerStudio: React.FC = () => {
 
           {/* Paper Canvas */}
           {cfg.layoutStyle === 'vyapar_grid' ? (() => {
+            const isA5 = cfg.paperSize === 'A5';
             const totalQty = sampleData.items.reduce((a, it) => a + (it.qty || 1), 0);
             const taxableAmt = Math.max(0, sampleData.grandTotal - sampleData.gstAmount);
             const halfGst = sampleData.gstAmount / 2;
@@ -1151,199 +1232,201 @@ export const InvoiceDesignerStudio: React.FC = () => {
             const halfRate = gstPct / 2;
             const stateText = cfg.stateCode ? `${cfg.stateCode}` : '29 (Karnataka)';
             return (
-              <div className="overflow-x-auto rounded-xl border border-[#CFCFCF] bg-white p-3 text-[#111] shadow-sm">
-                <div className="min-w-[420px] font-sans text-[8.5px] leading-tight">
-                  <h4 className="mb-1.5 text-center text-[13px] font-extrabold tracking-tight">{cfg.titleLabel || 'Tax Invoice'}</h4>
-                  <table className="w-full border-collapse border border-[#222]">
-                    <tbody>
-                      <tr>
-                        <td rowSpan={2} className="w-[58%] border border-[#222] p-1.5 align-top">
-                          <div className="flex items-start gap-2">
-                            {cfg.logoUrl ? (
-                              <img src={cfg.logoUrl} alt="Logo" className="h-9 w-9 shrink-0 border border-[#d4d4d4] object-contain" />
-                            ) : (
-                              <div className="flex h-9 w-9 shrink-0 items-center justify-center border border-[#999] text-[7px] font-bold text-[#666]">LOGO</div>
-                            )}
-                            <div className="space-y-0.5">
-                              <p className="text-[10.5px] font-extrabold uppercase">{cfg.businessName}</p>
-                              {cfg.address && <p>{cfg.address}</p>}
-                              {cfg.phone && <p><strong>Phone No.:</strong> {cfg.phone}</p>}
-                              {cfg.email && <p><strong>Email:</strong> {cfg.email}</p>}
-                              {cfg.gstin && <p><strong>GSTIN:</strong> {cfg.gstin}</p>}
-                              <p><strong>State:</strong> {stateText}</p>
-                            </div>
-                          </div>
-                        </td>
-                        <td className="w-[21%] border border-[#222] p-1.5 align-top">
-                          <p className="text-[7px] text-[#444]">Invoice No</p>
-                          <p className="mt-0.5 font-mono font-bold">{sampleData.invoiceNumber}</p>
-                        </td>
-                        <td className="w-[21%] border border-[#222] p-1.5 align-top">
-                          <p className="text-[7px] text-[#444]">Date</p>
-                          <p className="mt-0.5 font-bold">{formatDate(sampleData.dateMs)}</p>
-                        </td>
-                      </tr>
-                      <tr>
-                        <td colSpan={2} className="border border-[#222] p-1.5 align-top text-[7.5px]">
-                          <p><strong>Place of Supply:</strong> {stateText}</p>
-                          {cfg.termsText && <p className="mt-0.5 line-clamp-2 text-[#444]">{cfg.termsText}</p>}
-                        </td>
-                      </tr>
-                      <tr>
-                        <td colSpan={3} className="border border-[#222] p-1.5">
-                          <p className="text-[7px] font-bold uppercase text-[#444]">Bill To</p>
-                          <p className="text-[9.5px] font-extrabold">{sampleData.partyName}</p>
-                          <p>Contact No.: {sampleData.partyPhone}</p>
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
+              <div className="overflow-x-auto pb-1">
+                <div
+                  style={paperAspectStyle}
+                  className={`mx-auto flex flex-col rounded-sm border border-[#B5B5B5] bg-white text-[#111] shadow-md ${isA5 ? 'p-2.5 text-[7px]' : 'p-3.5 text-[8.5px]'} ${paperSizeWidthClass} ${isLandscape ? 'min-w-[460px]' : 'min-w-[340px]'}`}
+                >
+                  <h4 className={`mb-1.5 text-center font-extrabold tracking-tight ${isA5 ? 'text-[11px]' : 'text-[13px]'}`}>
+                    {cfg.titleLabel || 'Tax Invoice'}
+                  </h4>
 
-                  <table className="-mt-[1px] w-full border-collapse border border-[#222]">
-                    <thead>
-                      <tr className="bg-[#EBEBEB] text-[7.5px] font-bold">
-                        <th className="w-[5%] border border-[#222] px-1 py-1 text-center">#</th>
-                        <th className="w-[33%] border border-[#222] px-1 py-1 text-left">Item Name</th>
-                        <th className="w-[10%] border border-[#222] px-1 py-1 text-center">HSN/SAC</th>
-                        <th className="w-[6%] border border-[#222] px-1 py-1 text-center">Qty</th>
-                        <th className="w-[7%] border border-[#222] px-1 py-1 text-center">Unit</th>
-                        <th className="w-[12%] border border-[#222] px-1 py-1 text-right">Price/Unit</th>
-                        <th className="w-[13%] border border-[#222] px-1 py-1 text-right">GST</th>
-                        <th className="w-[14%] border border-[#222] px-1 py-1 text-right">Amount</th>
-                      </tr>
-                    </thead>
-                    <tbody>
+                  {/* Single outer frame guaranteeing 100% continuous crisp borders */}
+                  <div className="flex flex-1 flex-col border-[1.5px] border-[#111]">
+                    {/* Header Grid */}
+                    <div className="grid grid-cols-[58%_21%_21%] border-b border-[#222]">
+                      <div className="row-span-2 flex items-start gap-2 border-r border-[#222] p-1.5">
+                        {cfg.logoUrl ? (
+                          <img src={cfg.logoUrl} alt="Logo" className={`${isA5 ? 'h-7 w-7' : 'h-9 w-9'} shrink-0 border border-[#333] p-0.5 object-contain`} />
+                        ) : (
+                          <div className={`flex ${isA5 ? 'h-7 w-7' : 'h-9 w-9'} shrink-0 items-center justify-center border border-[#333] text-[6.5px] font-bold text-[#555]`}>LOGO</div>
+                        )}
+                        <div className="min-w-0 space-y-0.5 leading-tight">
+                          <p className={`${isA5 ? 'text-[8.5px]' : 'text-[10px]'} font-extrabold uppercase`}>{cfg.businessName}</p>
+                          {cfg.address && <p>{cfg.address}</p>}
+                          {cfg.phone && <p><strong>Phone No.:</strong> {cfg.phone}</p>}
+                          {cfg.email && <p className="truncate"><strong>Email:</strong> {cfg.email}</p>}
+                          {cfg.gstin && <p><strong>GSTIN:</strong> {cfg.gstin}</p>}
+                          <p><strong>State:</strong> {stateText}</p>
+                        </div>
+                      </div>
+                      <div className="border-b border-r border-[#222] p-1.5">
+                        <p className="text-[6.5px] text-[#444]">Invoice No</p>
+                        <p className="mt-0.5 font-mono font-bold break-all">{sampleData.invoiceNumber}</p>
+                      </div>
+                      <div className="border-b border-[#222] p-1.5">
+                        <p className="text-[6.5px] text-[#444]">Date</p>
+                        <p className="mt-0.5 font-bold">{formatDate(sampleData.dateMs)}</p>
+                      </div>
+                      <div className="col-span-2 p-1.5 text-[7px] leading-tight">
+                        <p><strong>Place of Supply:</strong> {stateText}</p>
+                        {cfg.termsText && <p className="mt-0.5 line-clamp-2 text-[#444]">{cfg.termsText}</p>}
+                      </div>
+                    </div>
+
+                    {/* Bill To Band */}
+                    <div className="border-b border-[#222] p-1.5 leading-tight">
+                      <p className="text-[6.5px] font-bold uppercase text-[#444]">Bill To</p>
+                      <p className={`${isA5 ? 'text-[8px]' : 'text-[9.5px]'} font-extrabold`}>{sampleData.partyName}</p>
+                      <p>Contact No.: {sampleData.partyPhone}</p>
+                    </div>
+
+                    {/* 8-Column Items Table with flex-1 vertical border filler */}
+                    <div className="flex flex-1 flex-col border-b border-[#222]">
+                      <div className="grid grid-cols-[5%_33%_10%_6%_7%_12%_13%_14%] border-b border-[#222] bg-[#EBEBEB] text-[6.5px] font-bold">
+                        <div className="border-r border-[#222] px-1 py-1 text-center">#</div>
+                        <div className="border-r border-[#222] px-1 py-1 text-left">Item Name</div>
+                        <div className="border-r border-[#222] px-1 py-1 text-center">HSN/SAC</div>
+                        <div className="border-r border-[#222] px-1 py-1 text-center">Qty</div>
+                        <div className="border-r border-[#222] px-1 py-1 text-center">Unit</div>
+                        <div className="border-r border-[#222] px-1 py-1 text-right">Price/Unit</div>
+                        <div className="border-r border-[#222] px-1 py-1 text-right">GST</div>
+                        <div className="px-1 py-1 text-right">Amount</div>
+                      </div>
                       {sampleData.items.map((it, idx) => (
-                        <tr key={idx} className="align-top">
-                          <td className="border border-[#222] px-1 py-1 text-center">{idx + 1}</td>
-                          <td className="border border-[#222] px-1 py-1">
+                        <div key={idx} className="grid grid-cols-[5%_33%_10%_6%_7%_12%_13%_14%] border-b border-[#D4D4D4] leading-tight">
+                          <div className="border-r border-[#222] px-1 py-1 text-center">{idx + 1}</div>
+                          <div className="border-r border-[#222] px-1 py-1">
                             <p className="font-bold">{it.name}</p>
-                            {it.imei && <p className="font-mono text-[7px] text-[#444]">IMEI: {it.imei}</p>}
-                          </td>
-                          <td className="border border-[#222] px-1 py-1 text-center">8517</td>
-                          <td className="border border-[#222] px-1 py-1 text-center">{it.qty}</td>
-                          <td className="border border-[#222] px-1 py-1 text-center">PCS</td>
-                          <td className="border border-[#222] px-1 py-1 text-right tabular-nums">{formatCurrency(it.rate)}</td>
-                          <td className="border border-[#222] px-1 py-1 text-right tabular-nums">
+                            {it.imei && <p className="font-mono text-[6.5px] text-[#444]">IMEI: {it.imei}</p>}
+                          </div>
+                          <div className="border-r border-[#222] px-1 py-1 text-center">8517</div>
+                          <div className="border-r border-[#222] px-1 py-1 text-center">{it.qty}</div>
+                          <div className="border-r border-[#222] px-1 py-1 text-center">PCS</div>
+                          <div className="border-r border-[#222] px-1 py-1 text-right tabular-nums">{formatCurrency(it.rate)}</div>
+                          <div className="border-r border-[#222] px-1 py-1 text-right tabular-nums">
                             {formatCurrency(sampleData.items.length === 1 ? sampleData.gstAmount : 0)}
-                            <span className="block text-[6.5px] text-[#555]">({gstPct}%)</span>
-                          </td>
-                          <td className="border border-[#222] px-1 py-1 text-right font-bold tabular-nums">{formatCurrency(it.amount)}</td>
-                        </tr>
+                            <span className="block text-[6px] text-[#555]">({gstPct}%)</span>
+                          </div>
+                          <div className="px-1 py-1 text-right font-bold tabular-nums">{formatCurrency(it.amount)}</div>
+                        </div>
                       ))}
-                      <tr className="h-24">
-                        <td className="border border-[#222]" />
-                        <td className="border border-[#222]" />
-                        <td className="border border-[#222]" />
-                        <td className="border border-[#222]" />
-                        <td className="border border-[#222]" />
-                        <td className="border border-[#222]" />
-                        <td className="border border-[#222]" />
-                        <td className="border border-[#222]" />
-                      </tr>
-                      <tr className="bg-[#EBEBEB] font-bold">
-                        <td colSpan={3} className="border border-[#222] px-1 py-1 text-right">Total</td>
-                        <td className="border border-[#222] px-1 py-1 text-center">{totalQty}</td>
-                        <td className="border border-[#222]" />
-                        <td className="border border-[#222]" />
-                        <td className="border border-[#222] px-1 py-1 text-right tabular-nums">{formatCurrency(sampleData.gstAmount)}</td>
-                        <td className="border border-[#222] px-1 py-1 text-right tabular-nums">{formatCurrency(sampleData.grandTotal)}</td>
-                      </tr>
-                    </tbody>
-                  </table>
+                      {/* Expanding empty column grid fills actual A4/A5 page height */}
+                      <div className="grid flex-1 min-h-[36px] grid-cols-[5%_33%_10%_6%_7%_12%_13%_14%]">
+                        <div className="border-r border-[#222]" />
+                        <div className="border-r border-[#222]" />
+                        <div className="border-r border-[#222]" />
+                        <div className="border-r border-[#222]" />
+                        <div className="border-r border-[#222]" />
+                        <div className="border-r border-[#222]" />
+                        <div className="border-r border-[#222]" />
+                        <div />
+                      </div>
+                      {/* Total Row */}
+                      <div className="grid grid-cols-[48%_6%_7%_12%_13%_14%] border-t border-[#222] bg-[#EBEBEB] font-bold">
+                        <div className="border-r border-[#222] px-1 py-1 text-right">Total</div>
+                        <div className="border-r border-[#222] px-1 py-1 text-center">{totalQty}</div>
+                        <div className="border-r border-[#222]" />
+                        <div className="border-r border-[#222]" />
+                        <div className="border-r border-[#222] px-1 py-1 text-right tabular-nums">{formatCurrency(sampleData.gstAmount)}</div>
+                        <div className="px-1 py-1 text-right tabular-nums">{formatCurrency(sampleData.grandTotal)}</div>
+                      </div>
+                    </div>
 
-                  <table className="-mt-[1px] w-full border-collapse border border-[#222]">
-                    <tbody>
-                      <tr>
-                        <td className="w-[58%] border border-[#222] p-0 align-top">
-                          <div className="border-b border-[#222] p-1.5">
-                            <p className="text-[7px] font-bold text-[#444]">Invoice Amount in Words</p>
-                            <p className="font-bold">{numberToIndianWords(sampleData.grandTotal)}</p>
+                    {/* Amount in Words + Amounts */}
+                    <div className="grid grid-cols-[58%_42%] border-b border-[#222]">
+                      <div className="flex flex-col border-r border-[#222]">
+                        <div className="border-b border-[#222] p-1.5 leading-tight">
+                          <p className="text-[6.5px] font-bold text-[#444]">Invoice Amount in Words</p>
+                          <p className="font-bold">{numberToIndianWords(sampleData.grandTotal)}</p>
+                        </div>
+                        <div className="flex-1 p-1.5 leading-tight">
+                          <p className="text-[6.5px] font-bold text-[#444]">Payment mode</p>
+                          <p>{sampleData.paymentMode || 'Cash'} · <strong>{sampleData.paymentStatus}</strong></p>
+                        </div>
+                      </div>
+                      <div className="text-[7.5px]">
+                        <div className="grid grid-cols-2 border-b border-[#222] px-1.5 py-0.5">
+                          <span>Sub Total</span><span className="text-right tabular-nums">{formatCurrency(sampleData.subtotal)}</span>
+                        </div>
+                        {sampleData.discount > 0 && (
+                          <div className="grid grid-cols-2 border-b border-[#222] px-1.5 py-0.5">
+                            <span>Discount</span><span className="text-right tabular-nums">-{formatCurrency(sampleData.discount)}</span>
                           </div>
-                          <div className="p-1.5">
-                            <p className="text-[7px] font-bold text-[#444]">Payment mode</p>
-                            <p>{sampleData.paymentMode || 'Cash'} · <strong>{sampleData.paymentStatus}</strong></p>
-                          </div>
-                        </td>
-                        <td className="w-[42%] border border-[#222] p-0 align-top">
-                          <table className="w-full border-collapse text-[8px]">
-                            <tbody>
-                              <tr><td className="border-b border-[#ccc] px-1.5 py-1">Sub Total</td><td className="border-b border-[#ccc] px-1.5 py-1 text-right tabular-nums">{formatCurrency(sampleData.subtotal)}</td></tr>
-                              {sampleData.discount > 0 && (
-                                <tr><td className="border-b border-[#ccc] px-1.5 py-1">Discount</td><td className="border-b border-[#ccc] px-1.5 py-1 text-right tabular-nums">-{formatCurrency(sampleData.discount)}</td></tr>
-                              )}
-                              <tr className="bg-[#EBEBEB] font-bold"><td className="border-b border-[#222] px-1.5 py-1">Total</td><td className="border-b border-[#222] px-1.5 py-1 text-right tabular-nums">{formatCurrency(sampleData.grandTotal)}</td></tr>
-                              <tr><td className="border-b border-[#ccc] px-1.5 py-1">Received</td><td className="border-b border-[#ccc] px-1.5 py-1 text-right tabular-nums">{formatCurrency(sampleData.paidAmount)}</td></tr>
-                              <tr><td className="px-1.5 py-1">Balance</td><td className="px-1.5 py-1 text-right font-bold tabular-nums">{formatCurrency(sampleData.dueAmount)}</td></tr>
-                            </tbody>
-                          </table>
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
+                        )}
+                        <div className="grid grid-cols-2 border-b border-[#222] bg-[#EBEBEB] px-1.5 py-0.5 font-bold">
+                          <span>Total</span><span className="text-right tabular-nums">{formatCurrency(sampleData.grandTotal)}</span>
+                        </div>
+                        <div className="grid grid-cols-2 border-b border-[#222] px-1.5 py-0.5">
+                          <span>Received</span><span className="text-right tabular-nums">{formatCurrency(sampleData.paidAmount)}</span>
+                        </div>
+                        <div className="grid grid-cols-2 px-1.5 py-0.5 font-bold">
+                          <span>Balance</span><span className="text-right tabular-nums">{formatCurrency(sampleData.dueAmount)}</span>
+                        </div>
+                      </div>
+                    </div>
 
-                  <table className="-mt-[1px] w-full border-collapse border border-[#222]">
-                    <tbody>
-                      <tr>
-                        <td className="w-[62%] border border-[#222] p-0 align-top">
-                          <table className="w-full border-collapse text-[7px]">
-                            <thead>
-                              <tr className="bg-[#EBEBEB] font-bold">
-                                <th rowSpan={2} className="border-b border-r border-[#222] px-1 py-0.5 text-center">HSN/SAC</th>
-                                <th rowSpan={2} className="border-b border-r border-[#222] px-1 py-0.5 text-right">Taxable</th>
-                                <th colSpan={2} className="border-b border-r border-[#222] px-1 py-0.5 text-center">CGST</th>
-                                <th colSpan={2} className="border-b border-r border-[#222] px-1 py-0.5 text-center">SGST</th>
-                                <th rowSpan={2} className="border-b border-[#222] px-1 py-0.5 text-right">Total Tax</th>
-                              </tr>
-                              <tr className="bg-[#EBEBEB] text-[6.5px] font-bold">
-                                <th className="border-b border-r border-[#222] px-0.5">Rate</th>
-                                <th className="border-b border-r border-[#222] px-0.5">Amt</th>
-                                <th className="border-b border-r border-[#222] px-0.5">Rate</th>
-                                <th className="border-b border-r border-[#222] px-0.5">Amt</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              <tr className="text-center">
-                                <td className="border-b border-r border-[#222] px-1 py-1">8517</td>
-                                <td className="border-b border-r border-[#222] px-1 py-1 text-right tabular-nums">{formatCurrency(taxableAmt)}</td>
-                                <td className="border-b border-r border-[#222] px-0.5">{halfRate}%</td>
-                                <td className="border-b border-r border-[#222] px-0.5 text-right tabular-nums">{formatCurrency(halfGst)}</td>
-                                <td className="border-b border-r border-[#222] px-0.5">{halfRate}%</td>
-                                <td className="border-b border-r border-[#222] px-0.5 text-right tabular-nums">{formatCurrency(halfGst)}</td>
-                                <td className="border-b border-[#222] px-1 py-1 text-right font-bold tabular-nums">{formatCurrency(sampleData.gstAmount)}</td>
-                              </tr>
-                              <tr className="bg-[#EBEBEB] font-bold">
-                                <td className="border-r border-[#222] px-1 py-1 text-center">Total</td>
-                                <td className="border-r border-[#222] px-1 py-1 text-right tabular-nums">{formatCurrency(taxableAmt)}</td>
-                                <td className="border-r border-[#222]" />
-                                <td className="border-r border-[#222] px-0.5 text-right tabular-nums">{formatCurrency(halfGst)}</td>
-                                <td className="border-r border-[#222]" />
-                                <td className="border-r border-[#222] px-0.5 text-right tabular-nums">{formatCurrency(halfGst)}</td>
-                                <td className="px-1 py-1 text-right tabular-nums">{formatCurrency(sampleData.gstAmount)}</td>
-                              </tr>
-                            </tbody>
-                          </table>
-                        </td>
-                        <td className="w-[38%] border border-[#222] p-1.5 text-center align-top">
-                          <p className="text-[7px] font-bold">For {cfg.businessName}</p>
-                          <div className="my-1.5 flex items-center justify-center gap-2">
-                            {cfg.sealUrl ? (
-                              <img src={cfg.sealUrl} alt="Stamp" className="h-10 w-10 object-contain" />
-                            ) : (
-                              <div className="flex h-10 w-10 items-center justify-center rounded-full border border-dashed border-[#777] text-[6.5px] font-semibold text-[#666]">STAMP</div>
-                            )}
-                            {cfg.signatureUrl && <img src={cfg.signatureUrl} alt="Sign" className="h-7 max-w-[60px] object-contain" />}
-                          </div>
-                          <p className="inline-block min-w-[90px] border-t border-[#888] pt-0.5 text-[7px] font-bold">Authorized Signatory</p>
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
-                  <p className="mt-1.5 text-center text-[7px] text-[#555]">{cfg.thankYouMessage}{cfg.customFooter ? ` • ${cfg.customFooter}` : ''}</p>
+                    {/* HSN Tax Breakdown + Stamp & Signatory */}
+                    <div className="grid grid-cols-[62%_38%]">
+                      <div className="border-r border-[#222]">
+                        <table className="h-full w-full border-collapse text-[6.5px]">
+                          <thead>
+                            <tr className="bg-[#EBEBEB] font-bold">
+                              <th rowSpan={2} className="border-b border-r border-[#222] px-1 py-0.5 text-center">HSN/SAC</th>
+                              <th rowSpan={2} className="border-b border-r border-[#222] px-1 py-0.5 text-right">Taxable</th>
+                              <th colSpan={2} className="border-b border-r border-[#222] px-1 py-0.5 text-center">CGST</th>
+                              <th colSpan={2} className="border-b border-r border-[#222] px-1 py-0.5 text-center">SGST</th>
+                              <th rowSpan={2} className="border-b border-[#222] px-1 py-0.5 text-right">Total Tax</th>
+                            </tr>
+                            <tr className="bg-[#EBEBEB] text-[6px] font-bold">
+                              <th className="border-b border-r border-[#222] px-0.5 py-0.5">Rate</th>
+                              <th className="border-b border-r border-[#222] px-0.5 py-0.5">Amt</th>
+                              <th className="border-b border-r border-[#222] px-0.5 py-0.5">Rate</th>
+                              <th className="border-b border-r border-[#222] px-0.5 py-0.5">Amt</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            <tr className="text-center">
+                              <td className="border-b border-r border-[#222] px-1 py-1">8517</td>
+                              <td className="border-b border-r border-[#222] px-1 py-1 text-right tabular-nums">{formatCurrency(taxableAmt)}</td>
+                              <td className="border-b border-r border-[#222] px-0.5">{halfRate}%</td>
+                              <td className="border-b border-r border-[#222] px-0.5 text-right tabular-nums">{formatCurrency(halfGst)}</td>
+                              <td className="border-b border-r border-[#222] px-0.5">{halfRate}%</td>
+                              <td className="border-b border-r border-[#222] px-0.5 text-right tabular-nums">{formatCurrency(halfGst)}</td>
+                              <td className="border-b border-[#222] px-1 py-1 text-right font-bold tabular-nums">{formatCurrency(sampleData.gstAmount)}</td>
+                            </tr>
+                            <tr className="bg-[#EBEBEB] font-bold">
+                              <td className="border-r border-[#222] px-1 py-1 text-center">Total</td>
+                              <td className="border-r border-[#222] px-1 py-1 text-right tabular-nums">{formatCurrency(taxableAmt)}</td>
+                              <td className="border-r border-[#222]" />
+                              <td className="border-r border-[#222] px-0.5 text-right tabular-nums">{formatCurrency(halfGst)}</td>
+                              <td className="border-r border-[#222]" />
+                              <td className="border-r border-[#222] px-0.5 text-right tabular-nums">{formatCurrency(halfGst)}</td>
+                              <td className="px-1 py-1 text-right tabular-nums">{formatCurrency(sampleData.gstAmount)}</td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+                      <div className="flex flex-col items-center justify-between p-1.5 text-center">
+                        <p className="text-[6.5px] font-bold">For {cfg.businessName}</p>
+                        <div className="my-1 flex items-center justify-center gap-2">
+                          {cfg.sealUrl ? (
+                            <img src={cfg.sealUrl} alt="Stamp" className={`${isA5 ? 'h-8 w-8' : 'h-10 w-10'} object-contain`} />
+                          ) : (
+                            <div className={`flex ${isA5 ? 'h-8 w-8' : 'h-10 w-10'} items-center justify-center rounded-full border border-dashed border-[#444] text-[6px] font-bold text-[#555]`}>STAMP</div>
+                          )}
+                          {cfg.signatureUrl && <img src={cfg.signatureUrl} alt="Sign" className="h-6 max-w-[56px] object-contain" />}
+                        </div>
+                        <p className="w-[82%] border-t border-[#222] pt-0.5 text-[6.5px] font-bold">Authorized Signatory</p>
+                      </div>
+                    </div>
+                  </div>
+                  <p className="mt-1 text-center text-[6.5px] text-[#555]">{cfg.thankYouMessage}{cfg.customFooter ? ` • ${cfg.customFooter}` : ''}</p>
                 </div>
               </div>
             );
           })() : cfg.layoutStyle === 'retail_landscape' ? (() => {
+            const isA5 = cfg.paperSize === 'A5';
             const taxableAmt = Math.max(0, sampleData.grandTotal - sampleData.gstAmount);
             const halfGst = sampleData.gstAmount / 2;
             const gstPct = taxableAmt > 0 && sampleData.gstAmount > 0 ? Math.round((sampleData.gstAmount / taxableAmt) * 1000) / 10 : 0;
@@ -1352,136 +1435,143 @@ export const InvoiceDesignerStudio: React.FC = () => {
             const roundOff = roundedTotal - sampleData.grandTotal;
             const stateText = cfg.stateCode ? `${cfg.stateCode}` : 'Karnataka 29';
             return (
-              <div className="overflow-x-auto rounded-xl border border-[#CFCFCF] bg-white p-3 text-[#111] shadow-sm">
-                <div className="min-w-[640px] font-sans text-[8px] leading-tight">
-                  {/* 3-Column Header */}
-                  <div className="flex items-center justify-between gap-2 border border-[#9CA3AF] p-2">
-                    <div className="w-[21%]">
-                      {cfg.logoUrl ? (
-                        <img src={cfg.logoUrl} alt="Logo" className="max-h-9 max-w-[110px] object-contain" />
-                      ) : (
-                        <p className="text-[10px] font-black tracking-tight">{cfg.businessName}</p>
-                      )}
-                      <div className="mt-1 flex flex-wrap gap-1">
-                        <span className="rounded-sm border border-[#333] px-1 py-[1px] text-[6px] font-bold">ELECTRONICS</span>
-                        <span className="rounded-sm border border-[#111] bg-[#111] px-1 py-[1px] text-[6px] font-bold text-white">MOBILES</span>
+              <div className="overflow-x-auto pb-1">
+                <div
+                  style={paperAspectStyle}
+                  className={`mx-auto flex flex-col rounded-sm border border-[#B5B5B5] bg-white text-[#111] shadow-md ${isA5 ? 'p-2 text-[6.5px]' : 'p-3 text-[7.5px]'} ${paperSizeWidthClass} ${isLandscape ? 'min-w-[460px]' : 'min-w-[360px]'}`}
+                >
+                  <div className="flex flex-1 flex-col border-[1.5px] border-[#222]">
+                    {/* 3-Column Header */}
+                    <div className="grid grid-cols-[20%_49%_31%] border-b border-[#374151]">
+                      <div className="flex flex-col justify-center border-r border-[#374151] p-1.5">
+                        {cfg.logoUrl ? (
+                          <img src={cfg.logoUrl} alt="Logo" className="max-h-8 max-w-[100px] object-contain" />
+                        ) : (
+                          <p className={`${isA5 ? 'text-[8px]' : 'text-[9.5px]'} font-black leading-tight`}>{cfg.businessName}</p>
+                        )}
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          <span className="rounded-sm border border-[#111] px-1 py-[1px] text-[5.5px] font-bold">ELECTRONICS</span>
+                          <span className="rounded-sm border border-[#111] bg-[#111] px-1 py-[1px] text-[5.5px] font-bold text-white">MOBILES</span>
+                        </div>
+                      </div>
+                      <div className="flex flex-col justify-center p-1.5 text-center">
+                        <p className={`${isA5 ? 'text-[9.5px]' : 'text-[11.5px]'} font-black uppercase`}>{cfg.businessName}</p>
+                        {cfg.address && <p className="mt-0.5 text-[7px] text-[#222]">{cfg.address}</p>}
+                        <p className="mt-0.5 text-[6.5px] text-[#444]">
+                          {[cfg.phone ? `Helpline: ${cfg.phone}` : '', cfg.website ? `Web: ${cfg.website}` : '', cfg.email ? `Email: ${cfg.email}` : ''].filter(Boolean).join(' | ')}
+                        </p>
+                      </div>
+                      <div className="border-l border-[#374151] p-1.5">
+                        <p className="mb-0.5 border-b border-[#9CA3AF] pb-0.5 text-right text-[8.5px] font-black">{cfg.titleLabel || 'TAX INVOICE'}</p>
+                        <div className="grid grid-cols-[auto_1fr] gap-x-1.5 gap-y-[1px] text-[6.5px] leading-tight">
+                          <span className="font-bold">GSTIN No:</span><span>{cfg.gstin || '—'}</span>
+                          {cfg.cinNo && (<><span className="font-bold">CIN No:</span><span>{cfg.cinNo}</span></>)}
+                          <span className="font-bold">State Code:</span><span>{stateText}</span>
+                          <span className="font-bold">Invoice No:</span><span className="font-mono font-bold break-all">{sampleData.invoiceNumber}</span>
+                          <span className="font-bold">Date:</span><span>{formatDate(sampleData.dateMs)}</span>
+                          <span className="font-bold">Branch:</span><span className="truncate">{selectedBranch?.name || cfg.businessName}</span>
+                          <span className="font-bold">Ref No:</span><span>{sampleData.paymentMode || '—'}</span>
+                        </div>
                       </div>
                     </div>
-                    <div className="flex-1 text-center">
-                      <p className="text-[11.5px] font-black uppercase">{cfg.businessName}</p>
-                      {cfg.address && <p className="mt-0.5 text-[7.5px] text-[#333]">{cfg.address}</p>}
-                      <p className="mt-0.5 text-[7px] text-[#555]">
-                        {[cfg.phone ? `Helpline: ${cfg.phone}` : '', cfg.website ? `Web: ${cfg.website}` : '', cfg.email ? `Email: ${cfg.email}` : ''].filter(Boolean).join(' | ')}
-                      </p>
-                    </div>
-                    <div className="w-[30%] border-l border-[#D1D5DB] pl-2">
-                      <p className="mb-0.5 text-right text-[9.5px] font-black">{cfg.titleLabel || 'TAX INVOICE'}</p>
-                      <div className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-[1px] text-[7px]">
-                        <span className="font-bold">GSTIN No:</span><span>{cfg.gstin || '—'}</span>
-                        {cfg.cinNo && (<><span className="font-bold">CIN No:</span><span>{cfg.cinNo}</span></>)}
-                        <span className="font-bold">State Code:</span><span>{stateText}</span>
-                        <span className="font-bold">Invoice No:</span><span className="font-mono font-bold">{sampleData.invoiceNumber}</span>
-                        <span className="font-bold">Date:</span><span>{formatDate(sampleData.dateMs)}</span>
-                        <span className="font-bold">Branch:</span><span>{selectedBranch?.name || cfg.businessName}</span>
-                        <span className="font-bold">Ref No:</span><span>{sampleData.paymentMode || '—'}</span>
+
+                    {/* Bill / Ship To */}
+                    <div className="grid grid-cols-2 border-b border-[#374151] leading-tight">
+                      <div className="border-r border-[#374151] p-1.5">
+                        <p className="text-[6px] font-bold uppercase text-[#444]">Bill Address</p>
+                        <p className="font-bold">{sampleData.partyName}</p>
+                        <p>Phone: {sampleData.partyPhone}{sampleData.partyGstin ? ` | GSTIN: ${sampleData.partyGstin}` : ''}</p>
+                        <p>Place of Supply: {stateText}</p>
+                      </div>
+                      <div className="p-1.5">
+                        <p className="text-[6px] font-bold uppercase text-[#444]">Ship To Address</p>
+                        <p className="font-bold">{sampleData.partyName}</p>
+                        <p>Phone: {sampleData.partyPhone}</p>
                       </div>
                     </div>
-                  </div>
 
-                  {/* Bill / Ship To */}
-                  <div className="grid grid-cols-2 border border-t-0 border-[#9CA3AF] text-[7.5px]">
-                    <div className="border-r border-[#9CA3AF] p-1.5">
-                      <p className="font-bold">Bill Address</p>
-                      <p className="font-bold">{sampleData.partyName}</p>
-                      <p>Phone: {sampleData.partyPhone}{sampleData.partyGstin ? ` | GSTIN: ${sampleData.partyGstin}` : ''}</p>
-                      <p>Place of Supply: {stateText}</p>
-                    </div>
-                    <div className="p-1.5">
-                      <p className="font-bold">Ship To Address</p>
-                      <p className="font-bold">{sampleData.partyName}</p>
-                      <p>Phone: {sampleData.partyPhone}</p>
-                    </div>
-                  </div>
-
-                  {/* 10-Column Item Table */}
-                  <table className="mt-1.5 w-full border-collapse text-[7.5px]">
-                    <thead>
-                      <tr className="bg-[#F3F4F6] font-bold">
-                        <th className="w-[4%] border border-[#9CA3AF] px-1 py-1 text-center">Sl.</th>
-                        <th className="w-[30%] border border-[#9CA3AF] px-1 py-1 text-left">Item Name</th>
-                        <th className="w-[7%] border border-[#9CA3AF] px-1 py-1 text-center">HSN</th>
-                        <th className="w-[5%] border border-[#9CA3AF] px-1 py-1 text-center">Qty</th>
-                        <th className="w-[9%] border border-[#9CA3AF] px-1 py-1 text-right">Price</th>
-                        <th className="w-[9%] border border-[#9CA3AF] px-1 py-1 text-right">Total</th>
-                        <th className="w-[6%] border border-[#9CA3AF] px-1 py-1 text-right">GST %</th>
-                        <th className="w-[9%] border border-[#9CA3AF] px-1 py-1 text-right">SGST</th>
-                        <th className="w-[9%] border border-[#9CA3AF] px-1 py-1 text-right">CGST</th>
-                        <th className="w-[12%] border border-[#9CA3AF] px-1 py-1 text-right">Total</th>
-                      </tr>
-                    </thead>
-                    <tbody>
+                    {/* 10-Column Item Table with continuous vertical borders */}
+                    <div className="flex flex-1 flex-col border-b border-[#374151]">
+                      <div className="grid grid-cols-[4%_30%_7%_5%_9%_9%_6%_9%_9%_12%] border-b border-[#374151] bg-[#F3F4F6] text-[6.5px] font-bold">
+                        <div className="border-r border-[#374151] px-0.5 py-1 text-center">Sl.</div>
+                        <div className="border-r border-[#374151] px-1 py-1 text-left">Item Name</div>
+                        <div className="border-r border-[#374151] px-0.5 py-1 text-center">HSN</div>
+                        <div className="border-r border-[#374151] px-0.5 py-1 text-center">Qty</div>
+                        <div className="border-r border-[#374151] px-1 py-1 text-right">Price</div>
+                        <div className="border-r border-[#374151] px-1 py-1 text-right">Total</div>
+                        <div className="border-r border-[#374151] px-0.5 py-1 text-right">GST%</div>
+                        <div className="border-r border-[#374151] px-1 py-1 text-right">SGST</div>
+                        <div className="border-r border-[#374151] px-1 py-1 text-right">CGST</div>
+                        <div className="px-1 py-1 text-right">Total</div>
+                      </div>
                       {sampleData.items.map((it, idx) => {
                         const itemTaxable = Math.max(0, it.amount - (sampleData.items.length === 1 ? sampleData.gstAmount : 0));
                         return (
-                          <tr key={idx}>
-                            <td className="border border-[#9CA3AF] px-1 py-1 text-center">{idx + 1}</td>
-                            <td className="border border-[#9CA3AF] px-1 py-1">
+                          <div key={idx} className="grid grid-cols-[4%_30%_7%_5%_9%_9%_6%_9%_9%_12%] border-b border-[#D1D5DB] leading-tight">
+                            <div className="border-r border-[#374151] px-0.5 py-1 text-center">{idx + 1}</div>
+                            <div className="border-r border-[#374151] px-1 py-1">
                               <p className="font-bold">{it.name}</p>
-                              {it.imei && <p className="font-mono text-[6.5px] text-[#444]">IMEI / S.No: {it.imei}</p>}
-                            </td>
-                            <td className="border border-[#9CA3AF] px-1 py-1 text-center">8517</td>
-                            <td className="border border-[#9CA3AF] px-1 py-1 text-center">{it.qty}</td>
-                            <td className="border border-[#9CA3AF] px-1 py-1 text-right tabular-nums">{formatCurrency(itemTaxable / (it.qty || 1))}</td>
-                            <td className="border border-[#9CA3AF] px-1 py-1 text-right tabular-nums">{formatCurrency(itemTaxable)}</td>
-                            <td className="border border-[#9CA3AF] px-1 py-1 text-right">{gstPct}%</td>
-                            <td className="border border-[#9CA3AF] px-1 py-1 text-right tabular-nums">{formatCurrency(halfGst)}<span className="block text-[6px] text-[#666]">({halfPct}%)</span></td>
-                            <td className="border border-[#9CA3AF] px-1 py-1 text-right tabular-nums">{formatCurrency(halfGst)}<span className="block text-[6px] text-[#666]">({halfPct}%)</span></td>
-                            <td className="border border-[#9CA3AF] px-1 py-1 text-right font-bold tabular-nums">{formatCurrency(it.amount)}</td>
-                          </tr>
+                              {it.imei && <p className="font-mono text-[6px] text-[#444]">IMEI: {it.imei}</p>}
+                            </div>
+                            <div className="border-r border-[#374151] px-0.5 py-1 text-center">8517</div>
+                            <div className="border-r border-[#374151] px-0.5 py-1 text-center">{it.qty}</div>
+                            <div className="border-r border-[#374151] px-1 py-1 text-right tabular-nums">{formatCurrency(itemTaxable / (it.qty || 1))}</div>
+                            <div className="border-r border-[#374151] px-1 py-1 text-right tabular-nums">{formatCurrency(itemTaxable)}</div>
+                            <div className="border-r border-[#374151] px-0.5 py-1 text-right">{gstPct}%</div>
+                            <div className="border-r border-[#374151] px-1 py-1 text-right tabular-nums">{formatCurrency(halfGst)}<span className="block text-[5.5px] text-[#555]">({halfPct}%)</span></div>
+                            <div className="border-r border-[#374151] px-1 py-1 text-right tabular-nums">{formatCurrency(halfGst)}<span className="block text-[5.5px] text-[#555]">({halfPct}%)</span></div>
+                            <div className="px-1 py-1 text-right font-bold tabular-nums">{formatCurrency(it.amount)}</div>
+                          </div>
                         );
                       })}
-                    </tbody>
-                  </table>
-
-                  {/* Tax Summary Strip */}
-                  <div className="flex items-center justify-between border border-t-0 border-[#9CA3AF] bg-[#F9FAFB] px-2 py-1 text-[7.5px]">
-                    <span><strong>Taxable Amt:</strong> {formatCurrency(taxableAmt)}</span>
-                    <span><strong>SGST Amt:</strong> {formatCurrency(halfGst)}</span>
-                    <span><strong>CGST Amt:</strong> {formatCurrency(halfGst)}</span>
-                    <span><strong>Total GST:</strong> {formatCurrency(sampleData.gstAmount)}</span>
-                    <span><strong>Round Off:</strong> {roundOff >= 0 ? '+' : ''}{roundOff.toFixed(2)}</span>
-                    <span className="text-[9.5px] font-black">Total: {formatCurrency(roundedTotal)}</span>
-                  </div>
-
-                  {/* Payment Breakdown + Branch Stamp */}
-                  <div className="mt-1.5 grid grid-cols-[1.2fr_1fr] gap-2 text-[7.5px]">
-                    <div className="border border-[#9CA3AF] p-1.5">
-                      <p className="font-bold">Payment Breakdown</p>
-                      <p>Mode: {sampleData.paymentMode} | Paid: <strong>{formatCurrency(sampleData.paidAmount)}</strong> | Due: <strong>{formatCurrency(sampleData.dueAmount)}</strong></p>
-                      <p className="mt-0.5 text-[6.5px] text-[#444]">In Words: <strong>{numberToIndianWords(roundedTotal)}</strong></p>
+                      <div className="grid flex-1 min-h-[28px] grid-cols-[4%_30%_7%_5%_9%_9%_6%_9%_9%_12%]">
+                        {Array.from({ length: 9 }).map((_, i) => (
+                          <div key={i} className="border-r border-[#374151]" />
+                        ))}
+                        <div />
+                      </div>
                     </div>
-                    <div className="border border-[#9CA3AF] p-1.5 text-right">
-                      <p className="font-bold">{selectedBranch?.name || cfg.businessName}</p>
-                      <p>{selectedBranch?.address || cfg.address}</p>
-                      <p>GSTIN: {selectedBranch?.gstin || cfg.gstin || '—'}</p>
-                    </div>
-                  </div>
 
-                  {/* Footer */}
-                  <div className="mt-3 flex items-end justify-between gap-4 text-[7px]">
-                    <div className="w-[55%] text-[#333]">
-                      <p className="font-bold">Terms &amp; Conditions:</p>
-                      <p>{cfg.termsText || 'Goods once sold cannot be taken back or exchanged. Subject to local jurisdiction.'}</p>
+                    {/* Divided Horizontal Tax Summary Strip */}
+                    <div className="grid grid-cols-[17%_15%_15%_16%_14%_23%] border-b border-[#374151] bg-[#F9FAFB] text-[6.5px]">
+                      <div className="border-r border-[#374151] px-1 py-1"><strong>Taxable:</strong> {formatCurrency(taxableAmt)}</div>
+                      <div className="border-r border-[#374151] px-1 py-1"><strong>SGST:</strong> {formatCurrency(halfGst)}</div>
+                      <div className="border-r border-[#374151] px-1 py-1"><strong>CGST:</strong> {formatCurrency(halfGst)}</div>
+                      <div className="border-r border-[#374151] px-1 py-1"><strong>Total GST:</strong> {formatCurrency(sampleData.gstAmount)}</div>
+                      <div className="border-r border-[#374151] px-1 py-1"><strong>Round:</strong> {roundOff >= 0 ? '+' : ''}{roundOff.toFixed(2)}</div>
+                      <div className="px-1.5 py-1 text-right text-[8.5px] font-black">Total: {formatCurrency(roundedTotal)}</div>
                     </div>
-                    <div className="w-[42%] text-right">
-                      <p className="text-[6.5px] text-[#666]">Page 1 of 1</p>
-                      <p className="mb-4 font-bold">For {cfg.businessName}</p>
-                      <div className="flex items-end justify-between gap-3">
-                        <span className="flex-1 border-t border-[#666] pt-0.5 text-center">Customer&apos;s Signature</span>
-                        <span className="flex-1 border-t border-[#666] pt-0.5 text-center">
-                          {cfg.signatureUrl && <img src={cfg.signatureUrl} alt="Sign" className="mx-auto mb-0.5 h-5 object-contain" />}
-                          Authorised Signatory
-                        </span>
+
+                    {/* Payment Breakdown + Branch Stamp */}
+                    <div className="grid grid-cols-[55%_45%] border-b border-[#374151] leading-tight">
+                      <div className="border-r border-[#374151] p-1.5">
+                        <p className="font-bold">Payment Breakdown</p>
+                        <p>Mode: {sampleData.paymentMode} | Paid: <strong>{formatCurrency(sampleData.paidAmount)}</strong> | Due: <strong>{formatCurrency(sampleData.dueAmount)}</strong></p>
+                        <p className="mt-0.5 text-[6px] text-[#444]">In Words: <strong>{numberToIndianWords(roundedTotal)}</strong></p>
+                      </div>
+                      <div className="p-1.5 text-right">
+                        <p className="font-bold">{selectedBranch?.name || cfg.businessName}</p>
+                        <p>{selectedBranch?.address || cfg.address}</p>
+                        <p>GSTIN: {selectedBranch?.gstin || cfg.gstin || '—'}</p>
+                      </div>
+                    </div>
+
+                    {/* Footer */}
+                    <div className="flex items-end justify-between gap-3 p-1.5 text-[6.5px]">
+                      <div className="w-[55%] text-[#222]">
+                        <p className="font-bold">Terms &amp; Conditions:</p>
+                        <p>{cfg.termsText || 'Goods once sold cannot be taken back or exchanged. Subject to local jurisdiction.'}</p>
+                      </div>
+                      <div className="w-[42%] text-right">
+                        <p className="text-[6px] text-[#555]">Page 1 of 1</p>
+                        <p className="mb-3 font-bold">For {cfg.businessName}</p>
+                        <div className="flex items-end justify-between gap-2">
+                          <span className="flex-1 border-t border-[#222] pt-0.5 text-center">Customer&apos;s Signature</span>
+                          <span className="flex-1 border-t border-[#222] pt-0.5 text-center">
+                            {cfg.signatureUrl && <img src={cfg.signatureUrl} alt="Sign" className="mx-auto mb-0.5 h-4 object-contain" />}
+                            Authorised Signatory
+                          </span>
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -1489,17 +1579,10 @@ export const InvoiceDesignerStudio: React.FC = () => {
               </div>
             );
           })() : (
+          <div className="overflow-x-auto pb-1">
           <div
-            className={`mx-auto rounded-xl bg-white shadow-sm ${fontClass} ${previewPaddingClass} ${sectionGapClass} ${
-              cfg.paperSize === 'Thermal 58mm'
-                ? 'max-w-[235px]'
-                : cfg.paperSize === 'Thermal 80mm'
-                  ? 'max-w-[295px]'
-                  : cfg.paperSize === 'A5'
-                    ? 'max-w-[390px]'
-                    : 'w-full'
-            }`}
-            style={boxBorderStyle}
+            className={`mx-auto flex flex-col rounded-sm bg-white shadow-md ${fontClass} ${previewPaddingClass} ${sectionGapClass} ${paperSizeWidthClass}`}
+            style={{ ...boxBorderStyle, ...paperAspectStyle }}
           >
             {/* Header */}
             {cfg.headerStyle === 'banner' ? (
@@ -1568,7 +1651,7 @@ export const InvoiceDesignerStudio: React.FC = () => {
 
             {/* Footer */}
             <div
-              className={`pt-2 text-center text-[9px] ${
+              className={`mt-auto pt-2 text-center text-[9px] ${
                 cfg.footerStyle === 'accent'
                   ? 'border-t-[3px]'
                   : cfg.footerStyle === 'bordered'
@@ -1580,6 +1663,7 @@ export const InvoiceDesignerStudio: React.FC = () => {
               <p className="font-bold" style={{ color: cfg.primaryColor }}>{cfg.thankYouMessage}</p>
               {cfg.customFooter && <p className="text-[#737373]">{cfg.customFooter}</p>}
             </div>
+          </div>
           </div>
           )}
         </div>

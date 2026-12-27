@@ -68,6 +68,7 @@ export function buildBaseTemplateConfig(
     borderStyle: 'light',
     marginSize: 'normal',
     paperSize: shop.defaultPrintFormat === 'Thermal 80mm' ? 'Thermal 80mm' : 'A4',
+    orientation: 'portrait',
     numberPrefix: meta.defaultPrefix,
     startingNumber: 1001,
     autoNumbering: true,
@@ -229,6 +230,7 @@ export function getPredefinedTemplates(shop: ShopConfig, docType: InvoiceDocType
           secondaryColor: '#444444',
           fontFamily: 'sans',
           paperSize: 'A4',
+          orientation: 'portrait',
           tableStyle: 'grid',
           borderStyle: 'strong',
           marginSize: 'compact',
@@ -250,8 +252,9 @@ export function getPredefinedTemplates(shop: ShopConfig, docType: InvoiceDocType
           secondaryColor: '#4B5563',
           fontFamily: 'sans',
           paperSize: 'A4',
+          orientation: 'landscape',
           tableStyle: 'grid',
-          borderStyle: 'light',
+          borderStyle: 'strong',
           marginSize: 'compact',
           tagline: 'Corporate / Retail Electronics & Mobiles',
           termsText: 'Goods once sold cannot be taken back or exchanged. Subject to local jurisdiction.',
@@ -503,333 +506,396 @@ export function buildInvoiceFromTransaction(txn: Transaction, dev?: PhoneDevice)
   };
 }
 
+export function getEffectiveOrientation(cfg: InvoiceTemplateConfig): 'portrait' | 'landscape' {
+  if (cfg.paperSize === 'Thermal 80mm' || cfg.paperSize === 'Thermal 58mm') return 'portrait';
+  if (cfg.orientation) return cfg.orientation;
+  return cfg.layoutStyle === 'retail_landscape' ? 'landscape' : 'portrait';
+}
+
+export function getPaperDimensionsLabel(cfg: InvoiceTemplateConfig): string {
+  if (cfg.paperSize === 'Thermal 58mm') return '58 mm roll';
+  if (cfg.paperSize === 'Thermal 80mm') return '80 mm roll';
+  const orient = getEffectiveOrientation(cfg);
+  const map: Record<'A4' | 'A5' | 'Letter', [number, number, string]> = {
+    A4: [210, 297, 'mm'],
+    A5: [148, 210, 'mm'],
+    Letter: [8.5, 11, 'in']
+  };
+  const [w, h, unit] = map[cfg.paperSize] || map.A4;
+  return orient === 'landscape' ? `${h} × ${w} ${unit}` : `${w} × ${h} ${unit}`;
+}
+
+function getPrintPageSizeCss(cfg: InvoiceTemplateConfig): string {
+  if (cfg.paperSize === 'Thermal 58mm') return '58mm auto';
+  if (cfg.paperSize === 'Thermal 80mm') return '80mm auto';
+  const orient = getEffectiveOrientation(cfg);
+  const paper = cfg.paperSize === 'A5' ? 'A5' : cfg.paperSize === 'Letter' ? 'Letter' : 'A4';
+  return `${paper} ${orient}`;
+}
+
 function buildVyaparGridHtml(cfg: InvoiceTemplateConfig, data: PrintableInvoiceData): string {
+  const isA5 = cfg.paperSize === 'A5';
+  const orient = getEffectiveOrientation(cfg);
   const totalQty = data.items.reduce((a, it) => a + (it.qty || 1), 0);
   const taxableAmt = Math.max(0, data.grandTotal - data.gstAmount);
   const halfGst = data.gstAmount / 2;
   const gstPct = taxableAmt > 0 && data.gstAmount > 0 ? Math.round((data.gstAmount / taxableAmt) * 1000) / 10 : 0;
   const halfRate = gstPct / 2;
-  const stateLabel = cfg.stateCode ? `${cfg.stateCode} (Karnataka)` : '29 (Karnataka)';
+  const stateLabel = cfg.stateCode ? cfg.stateCode : '29 (Karnataka)';
   const logoHtml = cfg.logoUrl
-    ? `<img src="${escapeHtml(cfg.logoUrl)}" style="width:54px;height:54px;object-fit:contain;border:1px solid #d4d4d4;" />`
-    : `<div style="width:54px;height:54px;border:1px solid #999;display:flex;align-items:center;justify-content:center;font-size:9px;color:#666;">LOGO</div>`;
+    ? `<img src="${escapeHtml(cfg.logoUrl)}" style="width:${isA5 ? '40px' : '54px'};height:${isA5 ? '40px' : '54px'};object-fit:contain;border:1px solid #333;padding:2px;" />`
+    : `<div style="width:${isA5 ? '40px' : '54px'};height:${isA5 ? '40px' : '54px'};border:1px solid #333;display:flex;align-items:center;justify-content:center;font-size:8px;font-weight:700;color:#555;flex-shrink:0;">LOGO</div>`;
+  const minSheetH = isA5 ? (orient === 'landscape' ? '128mm' : '188mm') : (orient === 'landscape' ? '186mm' : '268mm');
+  const fillerH = isA5 ? (orient === 'landscape' ? '26mm' : '68mm') : (orient === 'landscape' ? '58mm' : '115mm');
 
   return `<!doctype html><html><head><meta charset="utf-8" /><title>${escapeHtml(data.invoiceNumber)} - Tax Invoice</title>
   <style>
-    @page { size: A4 portrait; margin: 10mm; }
+    @page { size: ${getPrintPageSizeCss(cfg)}; margin: ${isA5 ? '7mm' : '10mm'}; }
     * { box-sizing: border-box; }
-    body { font-family: Arial, Helvetica, sans-serif; color: #000; background: #fff; margin: 0; font-size: 11px; }
-    h1 { text-align: center; font-size: 18px; margin: 0 0 8px; letter-spacing: 0.4px; }
-    .grid { width: 100%; border-collapse: collapse; }
-    .grid th, .grid td { border: 1px solid #222; padding: 5px 6px; vertical-align: top; }
+    body { font-family: Arial, Helvetica, sans-serif; color: #111; background: #fff; margin: 0; font-size: ${isA5 ? '9px' : '11px'}; }
+    h1 { text-align: center; font-size: ${isA5 ? '14px' : '18px'}; margin: 0 0 ${isA5 ? '4px' : '8px'}; letter-spacing: 0.4px; }
+    .frame { border: 1.5px solid #111; display: flex; flex-direction: column; min-height: ${minSheetH}; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { border: 1px solid #222; padding: ${isA5 ? '3px 4px' : '5px 6px'}; vertical-align: top; }
+    .bt0 { border-top: 0 !important; }
+    .bl0 { border-left: 0 !important; }
+    .br0 { border-right: 0 !important; }
+    .bb0 { border-bottom: 0 !important; }
     .gray { background: #ebebeb; font-weight: 700; }
     .num { text-align: right; font-variant-numeric: tabular-nums; }
     .center { text-align: center; }
     .b { font-weight: 700; }
-    .sm { font-size: 9.5px; }
-    .xs { font-size: 8.5px; color: #333; }
-    .items-body td { height: 280px; }
-    .stamp { width: 72px; height: 72px; border: 1.5px dashed #777; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 8.5px; color: #666; }
+    .sm { font-size: ${isA5 ? '8px' : '9.5px'}; }
+    .xs { font-size: ${isA5 ? '7px' : '8.5px'}; color: #222; }
+    .items-grow { flex: 1; display: flex; flex-direction: column; }
+    .items-filler td { height: ${fillerH}; border-top: 0; border-bottom: 0; }
+    .stamp { width: ${isA5 ? '52px' : '68px'}; height: ${isA5 ? '52px' : '68px'}; border: 1.5px dashed #444; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: ${isA5 ? '7px' : '8.5px'}; font-weight: 700; color: #555; }
   </style></head><body>
   <h1>${escapeHtml(cfg.titleLabel || 'Tax Invoice')}</h1>
-  <table class="grid">
-    <tr>
-      <td style="width:58%;" rowspan="2">
-        <div style="display:flex;gap:10px;align-items:flex-start;">
-          ${logoHtml}
-          <div style="line-height:1.4;">
-            <div class="b" style="font-size:14px;text-transform:uppercase;">${escapeHtml(cfg.businessName)}</div>
-            ${cfg.address ? `<div class="sm">${escapeHtml(cfg.address)}</div>` : ''}
-            ${cfg.phone ? `<div class="sm"><strong>Phone No.:</strong> ${escapeHtml(cfg.phone)}</div>` : ''}
-            ${cfg.email ? `<div class="sm"><strong>Email:</strong> ${escapeHtml(cfg.email)}</div>` : ''}
-            ${cfg.gstin ? `<div class="sm"><strong>GSTIN:</strong> ${escapeHtml(cfg.gstin)}</div>` : ''}
-            <div class="sm"><strong>State:</strong> ${escapeHtml(stateLabel)}</div>
+  <div class="frame">
+    <table>
+      <tr>
+        <td style="width:58%;" class="bt0 bl0" rowspan="2">
+          <div style="display:flex;gap:8px;align-items:flex-start;">
+            ${logoHtml}
+            <div style="line-height:1.35;">
+              <div class="b" style="font-size:${isA5 ? '11px' : '14px'};text-transform:uppercase;">${escapeHtml(cfg.businessName)}</div>
+              ${cfg.address ? `<div class="sm">${escapeHtml(cfg.address)}</div>` : ''}
+              ${cfg.phone ? `<div class="sm"><strong>Phone No.:</strong> ${escapeHtml(cfg.phone)}</div>` : ''}
+              ${cfg.email ? `<div class="sm"><strong>Email:</strong> ${escapeHtml(cfg.email)}</div>` : ''}
+              ${cfg.gstin ? `<div class="sm"><strong>GSTIN:</strong> ${escapeHtml(cfg.gstin)}</div>` : ''}
+              <div class="sm"><strong>State:</strong> ${escapeHtml(stateLabel)}</div>
+            </div>
           </div>
-        </div>
-      </td>
-      <td style="width:21%;">
-        <div class="xs">Invoice No</div>
-        <div class="b" style="margin-top:3px;">${escapeHtml(data.invoiceNumber)}</div>
-      </td>
-      <td style="width:21%;">
-        <div class="xs">Date</div>
-        <div class="b" style="margin-top:3px;">${escapeHtml(formatDate(data.dateMs))}</div>
-      </td>
-    </tr>
-    <tr>
-      <td colspan="2" class="sm">
-        <div><strong>Place of Supply:</strong> ${escapeHtml(stateLabel)}</div>
-        ${cfg.termsText ? `<div class="xs" style="margin-top:4px;">${escapeHtml(cfg.termsText)}</div>` : ''}
-      </td>
-    </tr>
-    <tr>
-      <td colspan="3">
-        <div class="xs b" style="text-transform:uppercase;">Bill To</div>
-        <div class="b" style="font-size:12px;margin-top:2px;">${escapeHtml(data.partyName)}</div>
-        <div class="sm">Contact No.: ${escapeHtml(data.partyPhone || '-')} ${data.partyGstin ? ` &nbsp;|&nbsp; GSTIN: ${escapeHtml(data.partyGstin)}` : ''}</div>
-      </td>
-    </tr>
-  </table>
-
-  <table class="grid" style="margin-top:-1px;">
-    <thead>
-      <tr class="gray sm">
-        <th style="width:4%;">#</th>
-        <th style="width:34%;">Item Name</th>
-        <th style="width:9%;">HSN/SAC</th>
-        <th style="width:7%;">Qty</th>
-        <th style="width:6%;">Unit</th>
-        <th style="width:12%;" class="num">Price/ Unit</th>
-        <th style="width:14%;" class="num">GST</th>
-        <th style="width:14%;" class="num">Amount</th>
+        </td>
+        <td style="width:21%;" class="bt0">
+          <div class="xs">Invoice No</div>
+          <div class="b" style="margin-top:2px;font-family:monospace;">${escapeHtml(data.invoiceNumber)}</div>
+        </td>
+        <td style="width:21%;" class="bt0 br0">
+          <div class="xs">Date</div>
+          <div class="b" style="margin-top:2px;">${escapeHtml(formatDate(data.dateMs))}</div>
+        </td>
       </tr>
-    </thead>
-    <tbody>
-      ${data.items
-        .map(
-          (it, idx) => `<tr class="sm">
-            <td class="center">${idx + 1}</td>
-            <td>
-              <div class="b">${escapeHtml(it.name)}</div>
-              ${it.imei ? `<div class="xs" style="font-family:monospace;">IMEI/Serial: ${escapeHtml(it.imei)}</div>` : ''}
-            </td>
-            <td class="center">8517</td>
-            <td class="center">${it.qty}</td>
-            <td class="center">PCS</td>
-            <td class="num">${escapeHtml(formatCurrency(it.rate))}</td>
-            <td class="num">${escapeHtml(formatCurrency(data.items.length === 1 ? data.gstAmount : 0))}<br/><span class="xs">(${gstPct}%)</span></td>
-            <td class="num b">${escapeHtml(formatCurrency(it.amount))}</td>
-          </tr>`
-        )
-        .join('')}
-      <tr class="items-body"><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
-      <tr class="gray sm">
-        <td colspan="3" class="num">Total</td>
-        <td class="center">${totalQty}</td>
-        <td></td>
-        <td></td>
-        <td class="num">${escapeHtml(formatCurrency(data.gstAmount))}</td>
-        <td class="num">${escapeHtml(formatCurrency(data.grandTotal))}</td>
+      <tr>
+        <td colspan="2" class="br0 sm">
+          <div><strong>Place of Supply:</strong> ${escapeHtml(stateLabel)}</div>
+          ${cfg.termsText ? `<div class="xs" style="margin-top:3px;">${escapeHtml(cfg.termsText)}</div>` : ''}
+        </td>
       </tr>
-    </tbody>
-  </table>
+      <tr>
+        <td colspan="3" class="bl0 br0">
+          <div class="xs b" style="text-transform:uppercase;">Bill To</div>
+          <div class="b" style="font-size:${isA5 ? '10px' : '12px'};margin-top:1px;">${escapeHtml(data.partyName)}</div>
+          <div class="sm">Contact No.: ${escapeHtml(data.partyPhone || '-')}${data.partyGstin ? ` &nbsp;|&nbsp; GSTIN: ${escapeHtml(data.partyGstin)}` : ''}</div>
+        </td>
+      </tr>
+    </table>
 
-  <table class="grid" style="margin-top:-1px;">
-    <tr>
-      <td style="width:58%;padding:0;">
-        <div style="padding:6px 8px;border-bottom:1px solid #222;">
-          <div class="xs b">Invoice Amount in Words</div>
-          <div class="sm b" style="margin-top:2px;">${escapeHtml(numberToIndianWords(data.grandTotal))}</div>
-        </div>
-        <div style="padding:6px 8px;">
-          <div class="xs b">Payment mode</div>
-          <div class="sm" style="margin-top:2px;">${escapeHtml(data.paymentMode || 'Cash')} &nbsp;|&nbsp; Status: <strong>${escapeHtml(data.paymentStatus)}</strong></div>
-        </div>
-      </td>
-      <td style="width:42%;padding:0;">
-        <table style="width:100%;border-collapse:collapse;" class="sm">
-          <tr><td style="border:0;border-bottom:1px solid #ccc;">Sub Total</td><td style="border:0;border-bottom:1px solid #ccc;" class="num">${escapeHtml(formatCurrency(data.subtotal))}</td></tr>
-          ${data.discount > 0 ? `<tr><td style="border:0;border-bottom:1px solid #ccc;">Discount</td><td style="border:0;border-bottom:1px solid #ccc;" class="num">-${escapeHtml(formatCurrency(data.discount))}</td></tr>` : ''}
-          <tr class="gray"><td style="border:0;border-bottom:1px solid #222;">Total</td><td style="border:0;border-bottom:1px solid #222;" class="num b">${escapeHtml(formatCurrency(data.grandTotal))}</td></tr>
-          <tr><td style="border:0;border-bottom:1px solid #ccc;">Received</td><td style="border:0;border-bottom:1px solid #ccc;" class="num">${escapeHtml(formatCurrency(data.paidAmount))}</td></tr>
-          <tr><td style="border:0;">Balance</td><td style="border:0;" class="num b">${escapeHtml(formatCurrency(data.dueAmount))}</td></tr>
-        </table>
-      </td>
-    </tr>
-  </table>
+    <table class="items-grow" style="display:table;width:100%;">
+      <thead>
+        <tr class="gray sm">
+          <th class="bt0 bl0" style="width:4%;">#</th>
+          <th class="bt0" style="width:34%;text-align:left;">Item Name</th>
+          <th class="bt0" style="width:9%;">HSN/SAC</th>
+          <th class="bt0" style="width:7%;">Qty</th>
+          <th class="bt0" style="width:6%;">Unit</th>
+          <th class="bt0 num" style="width:12%;">Price/ Unit</th>
+          <th class="bt0 num" style="width:14%;">GST</th>
+          <th class="bt0 br0 num" style="width:14%;">Amount</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${data.items
+          .map(
+            (it, idx) => `<tr class="sm">
+              <td class="bl0 center">${idx + 1}</td>
+              <td>
+                <div class="b">${escapeHtml(it.name)}</div>
+                ${it.imei ? `<div class="xs" style="font-family:monospace;">IMEI/Serial: ${escapeHtml(it.imei)}</div>` : ''}
+              </td>
+              <td class="center">8517</td>
+              <td class="center">${it.qty}</td>
+              <td class="center">PCS</td>
+              <td class="num">${escapeHtml(formatCurrency(it.rate))}</td>
+              <td class="num">${escapeHtml(formatCurrency(data.items.length === 1 ? data.gstAmount : 0))}<br/><span class="xs">(${gstPct}%)</span></td>
+              <td class="br0 num b">${escapeHtml(formatCurrency(it.amount))}</td>
+            </tr>`
+          )
+          .join('')}
+        <tr class="items-filler">
+          <td class="bl0"></td><td></td><td></td><td></td><td></td><td></td><td></td><td class="br0"></td>
+        </tr>
+        <tr class="gray sm">
+          <td colspan="3" class="bl0 num">Total</td>
+          <td class="center">${totalQty}</td>
+          <td></td>
+          <td></td>
+          <td class="num">${escapeHtml(formatCurrency(data.gstAmount))}</td>
+          <td class="br0 num">${escapeHtml(formatCurrency(data.grandTotal))}</td>
+        </tr>
+      </tbody>
+    </table>
 
-  <table class="grid" style="margin-top:-1px;">
-    <tr>
-      <td style="width:62%;padding:0;">
-        <table style="width:100%;border-collapse:collapse;" class="sm">
-          <thead>
-            <tr class="gray center">
-              <th rowspan="2" style="border-top:0;border-left:0;">HSN/ SAC</th>
-              <th rowspan="2" style="border-top:0;">Taxable Amount</th>
-              <th colspan="2" style="border-top:0;">CGST</th>
-              <th colspan="2" style="border-top:0;">SGST</th>
-              <th rowspan="2" style="border-top:0;border-right:0;">Total Tax Amount</th>
-            </tr>
-            <tr class="gray center xs">
-              <th>Rate</th><th>Amount</th><th>Rate</th><th>Amount</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr class="center">
-              <td style="border-left:0;">8517</td>
-              <td class="num">${escapeHtml(formatCurrency(taxableAmt))}</td>
-              <td>${halfRate}%</td>
-              <td class="num">${escapeHtml(formatCurrency(halfGst))}</td>
-              <td>${halfRate}%</td>
-              <td class="num">${escapeHtml(formatCurrency(halfGst))}</td>
-              <td class="num b" style="border-right:0;">${escapeHtml(formatCurrency(data.gstAmount))}</td>
-            </tr>
-            <tr class="gray center">
-              <td style="border-left:0;border-bottom:0;">Total</td>
-              <td class="num" style="border-bottom:0;">${escapeHtml(formatCurrency(taxableAmt))}</td>
-              <td style="border-bottom:0;"></td>
-              <td class="num" style="border-bottom:0;">${escapeHtml(formatCurrency(halfGst))}</td>
-              <td style="border-bottom:0;"></td>
-              <td class="num" style="border-bottom:0;">${escapeHtml(formatCurrency(halfGst))}</td>
-              <td class="num" style="border-right:0;border-bottom:0;">${escapeHtml(formatCurrency(data.gstAmount))}</td>
-            </tr>
-          </tbody>
-        </table>
-      </td>
-      <td style="width:38%;text-align:center;">
-        <div class="xs b">For ${escapeHtml(cfg.businessName)}</div>
-        <div style="margin:6px 0;display:flex;align-items:center;justify-content:center;gap:12px;">
-          ${cfg.sealUrl ? `<img src="${escapeHtml(cfg.sealUrl)}" style="height:56px;width:56px;object-fit:contain;" />` : `<div class="stamp">STAMP</div>`}
-          ${cfg.signatureUrl ? `<img src="${escapeHtml(cfg.signatureUrl)}" style="height:40px;max-width:95px;object-fit:contain;" />` : ''}
-        </div>
-        <div class="xs b" style="border-top:1px solid #999;padding-top:3px;display:inline-block;min-width:130px;">Authorized Signatory</div>
-      </td>
-    </tr>
-  </table>
-  <div class="center xs" style="margin-top:8px;">${escapeHtml(cfg.thankYouMessage)} ${cfg.customFooter ? `• ${escapeHtml(cfg.customFooter)}` : ''}</div>
+    <div style="margin-top:auto;">
+      <table>
+        <tr>
+          <td style="width:58%;padding:0;" class="bt0 bl0">
+            <div style="padding:5px 7px;border-bottom:1px solid #222;">
+              <div class="xs b">Invoice Amount in Words</div>
+              <div class="sm b" style="margin-top:2px;">${escapeHtml(numberToIndianWords(data.grandTotal))}</div>
+            </div>
+            <div style="padding:5px 7px;">
+              <div class="xs b">Payment mode</div>
+              <div class="sm" style="margin-top:2px;">${escapeHtml(data.paymentMode || 'Cash')} &nbsp;|&nbsp; Status: <strong>${escapeHtml(data.paymentStatus)}</strong></div>
+            </div>
+          </td>
+          <td style="width:42%;padding:0;" class="bt0 br0">
+            <table class="sm">
+              <tr><td class="bt0 bl0">Sub Total</td><td class="bt0 br0 num">${escapeHtml(formatCurrency(data.subtotal))}</td></tr>
+              ${data.discount > 0 ? `<tr><td class="bl0">Discount</td><td class="br0 num">-${escapeHtml(formatCurrency(data.discount))}</td></tr>` : ''}
+              <tr class="gray"><td class="bl0">Total</td><td class="br0 num b">${escapeHtml(formatCurrency(data.grandTotal))}</td></tr>
+              <tr><td class="bl0">Received</td><td class="br0 num">${escapeHtml(formatCurrency(data.paidAmount))}</td></tr>
+              <tr><td class="bl0 bb0 b">Balance</td><td class="br0 bb0 num b">${escapeHtml(formatCurrency(data.dueAmount))}</td></tr>
+            </table>
+          </td>
+        </tr>
+      </table>
+
+      <table>
+        <tr>
+          <td style="width:62%;padding:0;" class="bt0 bl0 bb0">
+            <table class="sm">
+              <thead>
+                <tr class="gray center">
+                  <th rowspan="2" class="bt0 bl0">HSN/ SAC</th>
+                  <th rowspan="2" class="bt0">Taxable Amount</th>
+                  <th colspan="2" class="bt0">CGST</th>
+                  <th colspan="2" class="bt0">SGST</th>
+                  <th rowspan="2" class="bt0 br0">Total Tax Amount</th>
+                </tr>
+                <tr class="gray center xs">
+                  <th>Rate</th><th>Amount</th><th>Rate</th><th>Amount</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr class="center">
+                  <td class="bl0">8517</td>
+                  <td class="num">${escapeHtml(formatCurrency(taxableAmt))}</td>
+                  <td>${halfRate}%</td>
+                  <td class="num">${escapeHtml(formatCurrency(halfGst))}</td>
+                  <td>${halfRate}%</td>
+                  <td class="num">${escapeHtml(formatCurrency(halfGst))}</td>
+                  <td class="br0 num b">${escapeHtml(formatCurrency(data.gstAmount))}</td>
+                </tr>
+                <tr class="gray center">
+                  <td class="bl0 bb0">Total</td>
+                  <td class="bb0 num">${escapeHtml(formatCurrency(taxableAmt))}</td>
+                  <td class="bb0"></td>
+                  <td class="bb0 num">${escapeHtml(formatCurrency(halfGst))}</td>
+                  <td class="bb0"></td>
+                  <td class="bb0 num">${escapeHtml(formatCurrency(halfGst))}</td>
+                  <td class="br0 bb0 num">${escapeHtml(formatCurrency(data.gstAmount))}</td>
+                </tr>
+              </tbody>
+            </table>
+          </td>
+          <td style="width:38%;text-align:center;" class="bt0 br0 bb0">
+            <div class="xs b">For ${escapeHtml(cfg.businessName)}</div>
+            <div style="margin:6px 0;display:flex;align-items:center;justify-content:center;gap:10px;">
+              ${cfg.sealUrl ? `<img src="${escapeHtml(cfg.sealUrl)}" style="height:${isA5 ? '42px' : '54px'};width:${isA5 ? '42px' : '54px'};object-fit:contain;" />` : `<div class="stamp">STAMP</div>`}
+              ${cfg.signatureUrl ? `<img src="${escapeHtml(cfg.signatureUrl)}" style="height:${isA5 ? '30px' : '40px'};max-width:90px;object-fit:contain;" />` : ''}
+            </div>
+            <div class="xs b" style="border-top:1px solid #333;padding-top:3px;display:inline-block;min-width:120px;">Authorized Signatory</div>
+          </td>
+        </tr>
+      </table>
+    </div>
+  </div>
+  <div class="center xs" style="margin-top:6px;">${escapeHtml(cfg.thankYouMessage)}${cfg.customFooter ? ` • ${escapeHtml(cfg.customFooter)}` : ''}</div>
   </body></html>`;
 }
 
 function buildRetailLandscapeHtml(cfg: InvoiceTemplateConfig, data: PrintableInvoiceData): string {
+  const isA5 = cfg.paperSize === 'A5';
+  const orient = getEffectiveOrientation(cfg);
   const taxableAmt = Math.max(0, data.grandTotal - data.gstAmount);
   const halfGst = data.gstAmount / 2;
   const gstPct = taxableAmt > 0 && data.gstAmount > 0 ? Math.round((data.gstAmount / taxableAmt) * 1000) / 10 : 0;
   const halfPct = gstPct / 2;
   const roundedTotal = Math.round(data.grandTotal);
   const roundOff = roundedTotal - data.grandTotal;
-  const stateLabel = cfg.stateCode ? `${cfg.stateCode} (Karnataka)` : 'Karnataka 29';
+  const stateLabel = cfg.stateCode ? cfg.stateCode : 'Karnataka 29';
   const dateTimeStr = new Date(data.dateMs).toLocaleString('en-IN', {
     day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'
   });
+  const minSheetH = isA5 ? (orient === 'landscape' ? '132mm' : '192mm') : (orient === 'landscape' ? '190mm' : '272mm');
+  const fillerH = isA5 ? '26mm' : '64mm';
 
   return `<!doctype html><html><head><meta charset="utf-8" /><title>${escapeHtml(data.invoiceNumber)} - Retail Tax Invoice</title>
   <style>
-    @page { size: A4 landscape; margin: 8mm; }
+    @page { size: ${getPrintPageSizeCss(cfg)}; margin: ${isA5 ? '6mm' : '8mm'}; }
     * { box-sizing: border-box; }
-    body { font-family: Arial, Helvetica, sans-serif; color: #111; background: #fff; margin: 0; font-size: 10px; }
-    .box { border: 1px solid #9ca3af; padding: 6px 8px; }
+    body { font-family: Arial, Helvetica, sans-serif; color: #111; background: #fff; margin: 0; font-size: ${isA5 ? '8px' : '10px'}; }
+    .frame { border: 1.5px solid #222; display: flex; flex-direction: column; min-height: ${minSheetH}; }
     table { width: 100%; border-collapse: collapse; }
-    th, td { border: 1px solid #9ca3af; padding: 4px 5px; }
-    .hdr-tbl td { border: 0; padding: 1px 3px; font-size: 9px; }
+    th, td { border: 1px solid #374151; padding: ${isA5 ? '3px 3px' : '4.5px 6px'}; vertical-align: top; }
+    .hdr-tbl td { border: 0; padding: 1px 3px; font-size: ${isA5 ? '7px' : '9px'}; }
+    .bt0 { border-top: 0 !important; }
+    .bl0 { border-left: 0 !important; }
+    .br0 { border-right: 0 !important; }
+    .bb0 { border-bottom: 0 !important; }
     .num { text-align: right; font-variant-numeric: tabular-nums; }
     .b { font-weight: 700; }
-    .badge { display: inline-block; border: 1px solid #333; padding: 1px 5px; font-size: 7.5px; font-weight: 700; border-radius: 3px; margin-right: 3px; }
+    .badge { display: inline-block; border: 1px solid #111; padding: 1px 5px; font-size: ${isA5 ? '6px' : '7.5px'}; font-weight: 700; border-radius: 3px; margin-right: 3px; }
+    .filler td { height: ${fillerH}; border-top: 0; border-bottom: 0; }
   </style></head><body>
-  <div class="box" style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
-    <div style="width:20%;">
-      ${cfg.logoUrl ? `<img src="${escapeHtml(cfg.logoUrl)}" style="max-height:42px;max-width:130px;object-fit:contain;" />` : `<div style="font-size:13px;font-weight:900;letter-spacing:0.3px;">${escapeHtml(cfg.businessName)}</div>`}
-      <div style="margin-top:4px;"><span class="badge">ELECTRONICS</span><span class="badge" style="background:#111;color:#fff;">MOBILES</span></div>
-    </div>
-    <div style="flex:1;text-align:center;">
-      <div style="font-size:15px;font-weight:900;text-transform:uppercase;">${escapeHtml(cfg.businessName)}</div>
-      ${cfg.address ? `<div style="font-size:9px;color:#333;margin-top:2px;">${escapeHtml(cfg.address)}</div>` : ''}
-      <div style="font-size:8.5px;color:#444;margin-top:2px;">
-        ${[cfg.phone ? `Helpline: ${cfg.phone}` : '', cfg.website ? `Web: ${cfg.website}` : '', cfg.email ? `Email: ${cfg.email}` : ''].filter(Boolean).join('  |  ')}
+  <div class="frame">
+    <div style="display:flex;justify-content:space-between;align-items:stretch;border-bottom:1px solid #374151;">
+      <div style="width:20%;padding:${isA5 ? '5px' : '8px'};border-right:1px solid #374151;display:flex;flex-direction:column;justify-content:center;">
+        ${cfg.logoUrl ? `<img src="${escapeHtml(cfg.logoUrl)}" style="max-height:${isA5 ? '30px' : '42px'};max-width:130px;object-fit:contain;" />` : `<div style="font-size:${isA5 ? '10px' : '13px'};font-weight:900;letter-spacing:0.3px;">${escapeHtml(cfg.businessName)}</div>`}
+        <div style="margin-top:4px;"><span class="badge">ELECTRONICS</span><span class="badge" style="background:#111;color:#fff;">MOBILES</span></div>
+      </div>
+      <div style="flex:1;padding:${isA5 ? '5px' : '8px'};text-align:center;display:flex;flex-direction:column;justify-content:center;">
+        <div style="font-size:${isA5 ? '11.5px' : '15px'};font-weight:900;text-transform:uppercase;">${escapeHtml(cfg.businessName)}</div>
+        ${cfg.address ? `<div style="font-size:${isA5 ? '7.5px' : '9px'};color:#222;margin-top:2px;">${escapeHtml(cfg.address)}</div>` : ''}
+        <div style="font-size:${isA5 ? '7px' : '8.5px'};color:#333;margin-top:2px;">
+          ${[cfg.phone ? `Helpline: ${cfg.phone}` : '', cfg.website ? `Web: ${cfg.website}` : '', cfg.email ? `Email: ${cfg.email}` : ''].filter(Boolean).join('  |  ')}
+        </div>
+      </div>
+      <div style="width:31%;border-left:1px solid #374151;padding:${isA5 ? '4px 6px' : '6px 8px'};">
+        <div style="font-size:${isA5 ? '9.5px' : '12px'};font-weight:900;text-align:right;margin-bottom:3px;border-bottom:1px solid #d1d5db;padding-bottom:2px;">${escapeHtml(cfg.titleLabel || 'TAX INVOICE')}</div>
+        <table class="hdr-tbl">
+          <tr><td class="b">GSTIN No:</td><td>${escapeHtml(cfg.gstin || '-')}</td></tr>
+          ${cfg.cinNo ? `<tr><td class="b">CIN No:</td><td>${escapeHtml(cfg.cinNo)}</td></tr>` : ''}
+          <tr><td class="b">State Code:</td><td>${escapeHtml(stateLabel)}</td></tr>
+          <tr><td class="b">Invoice No:</td><td class="b" style="font-family:monospace;">${escapeHtml(data.invoiceNumber)}</td></tr>
+          <tr><td class="b">Date &amp; Time:</td><td>${escapeHtml(dateTimeStr)}</td></tr>
+          <tr><td class="b">Branch:</td><td>${escapeHtml(cfg.businessName)}</td></tr>
+          <tr><td class="b">Ref No:</td><td>${escapeHtml(data.paymentMode || '-')}</td></tr>
+        </table>
       </div>
     </div>
-    <div style="width:31%;border-left:1px solid #d1d5db;padding-left:8px;">
-      <div style="font-size:12px;font-weight:900;text-align:right;margin-bottom:3px;">${escapeHtml(cfg.titleLabel || 'TAX INVOICE')}</div>
-      <table class="hdr-tbl">
-        <tr><td class="b">GSTIN No:</td><td>${escapeHtml(cfg.gstin || '-')}</td></tr>
-        ${cfg.cinNo ? `<tr><td class="b">CIN No:</td><td>${escapeHtml(cfg.cinNo)}</td></tr>` : ''}
-        <tr><td class="b">State Code:</td><td>${escapeHtml(stateLabel)}</td></tr>
-        <tr><td class="b">Invoice No:</td><td class="b">${escapeHtml(data.invoiceNumber)}</td></tr>
-        <tr><td class="b">Date &amp; Time:</td><td>${escapeHtml(dateTimeStr)}</td></tr>
-        <tr><td class="b">Branch:</td><td>${escapeHtml(cfg.businessName)}</td></tr>
-        <tr><td class="b">Ref No:</td><td>${escapeHtml(data.paymentMode || '-')}</td></tr>
+
+    <div style="display:flex;border-bottom:1px solid #374151;">
+      <div style="width:50%;padding:${isA5 ? '4px 6px' : '6px 8px'};border-right:1px solid #374151;">
+        <div class="b" style="text-transform:uppercase;font-size:${isA5 ? '6.5px' : '8px'};color:#444;margin-bottom:2px;">Bill Address</div>
+        <div class="b">${escapeHtml(data.partyName)}</div>
+        <div>Phone: ${escapeHtml(data.partyPhone || '-')}${data.partyGstin ? ` | GSTIN: ${escapeHtml(data.partyGstin)}` : ''}</div>
+        <div>Place of Supply: ${escapeHtml(stateLabel)}</div>
+      </div>
+      <div style="width:50%;padding:${isA5 ? '4px 6px' : '6px 8px'};">
+        <div class="b" style="text-transform:uppercase;font-size:${isA5 ? '6.5px' : '8px'};color:#444;margin-bottom:2px;">Ship To Address</div>
+        <div class="b">${escapeHtml(data.partyName)}</div>
+        <div>Phone: ${escapeHtml(data.partyPhone || '-')}</div>
+      </div>
+    </div>
+
+    <table>
+      <thead>
+        <tr style="background:#f3f4f6;font-size:${isA5 ? '7.5px' : '9px'};">
+          <th class="bt0 bl0" style="width:4%;">Sl.</th>
+          <th class="bt0" style="width:31%;text-align:left;">Item Name</th>
+          <th class="bt0" style="width:7%;">HSN</th>
+          <th class="bt0" style="width:5%;">Qty</th>
+          <th class="bt0 num" style="width:9%;">Price</th>
+          <th class="bt0 num" style="width:9%;">Total</th>
+          <th class="bt0 num" style="width:6%;">GST %</th>
+          <th class="bt0 num" style="width:9%;">SGST</th>
+          <th class="bt0 num" style="width:9%;">CGST</th>
+          <th class="bt0 br0 num" style="width:11%;">Total</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${data.items
+          .map((it, idx) => {
+            const itemTaxable = Math.max(0, it.amount - (data.items.length === 1 ? data.gstAmount : 0));
+            return `<tr>
+              <td class="bl0" style="text-align:center;">${idx + 1}</td>
+              <td>
+                <div class="b">${escapeHtml(it.name)}</div>
+                ${it.imei ? `<div style="font-family:monospace;font-size:${isA5 ? '7px' : '8.5px'};color:#333;">IMEI / S.No: ${escapeHtml(it.imei)}</div>` : ''}
+              </td>
+              <td style="text-align:center;">8517</td>
+              <td style="text-align:center;">${it.qty}</td>
+              <td class="num">${escapeHtml(formatCurrency(itemTaxable / (it.qty || 1)))}</td>
+              <td class="num">${escapeHtml(formatCurrency(itemTaxable))}</td>
+              <td class="num">${gstPct}%</td>
+              <td class="num">${escapeHtml(formatCurrency(halfGst))}<br/><span style="font-size:7px;color:#555;">(${halfPct}%)</span></td>
+              <td class="num">${escapeHtml(formatCurrency(halfGst))}<br/><span style="font-size:7px;color:#555;">(${halfPct}%)</span></td>
+              <td class="br0 num b">${escapeHtml(formatCurrency(it.amount))}</td>
+            </tr>`;
+          })
+          .join('')}
+        <tr class="filler">
+          <td class="bl0"></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td class="br0"></td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div style="margin-top:auto;">
+      <table style="background:#f9fafb;">
+        <tr>
+          <td class="bl0" style="width:17%;"><strong>Taxable Amt:</strong> ${escapeHtml(formatCurrency(taxableAmt))}</td>
+          <td style="width:15%;"><strong>SGST Amt:</strong> ${escapeHtml(formatCurrency(halfGst))}</td>
+          <td style="width:15%;"><strong>CGST Amt:</strong> ${escapeHtml(formatCurrency(halfGst))}</td>
+          <td style="width:16%;"><strong>Total GST:</strong> ${escapeHtml(formatCurrency(data.gstAmount))}</td>
+          <td style="width:14%;"><strong>Round Off:</strong> ${roundOff >= 0 ? '+' : ''}${roundOff.toFixed(2)}</td>
+          <td class="br0 num" style="width:23%;font-size:${isA5 ? '10px' : '12px'};font-weight:900;">Total: ${escapeHtml(formatCurrency(roundedTotal))}</td>
+        </tr>
       </table>
-    </div>
-  </div>
 
-  <div style="display:flex;border:1px solid #9ca3af;border-top:0;">
-    <div style="width:50%;padding:6px 8px;border-right:1px solid #9ca3af;font-size:9.5px;">
-      <div class="b" style="margin-bottom:2px;">Bill Address</div>
-      <div class="b">${escapeHtml(data.partyName)}</div>
-      <div>Phone: ${escapeHtml(data.partyPhone || '-')} ${data.partyGstin ? ` | GSTIN: ${escapeHtml(data.partyGstin)}` : ''}</div>
-      <div>Place of Supply: ${escapeHtml(stateLabel)}</div>
-    </div>
-    <div style="width:50%;padding:6px 8px;font-size:9.5px;">
-      <div class="b" style="margin-bottom:2px;">Ship To Address</div>
-      <div class="b">${escapeHtml(data.partyName)}</div>
-      <div>Phone: ${escapeHtml(data.partyPhone || '-')}</div>
-    </div>
-  </div>
+      <table>
+        <tr>
+          <td class="bt0 bl0" style="width:55%;padding:${isA5 ? '4px 6px' : '6px 8px'};">
+            <div class="b">Payment Breakdown</div>
+            <div>Mode: ${escapeHtml(data.paymentMode)} &nbsp;|&nbsp; Paid: <strong>${escapeHtml(formatCurrency(data.paidAmount))}</strong> &nbsp;|&nbsp; Due: <strong>${escapeHtml(formatCurrency(data.dueAmount))}</strong></div>
+            <div style="margin-top:2px;font-size:${isA5 ? '7px' : '8.5px'};color:#333;">In Words: <strong>${escapeHtml(numberToIndianWords(roundedTotal))}</strong></div>
+          </td>
+          <td class="bt0 br0" style="width:45%;text-align:right;padding:${isA5 ? '4px 6px' : '6px 8px'};">
+            <div class="b">${escapeHtml(cfg.businessName)}</div>
+            <div>${escapeHtml(cfg.address)}</div>
+            <div>GSTIN: ${escapeHtml(cfg.gstin || '-')}</div>
+          </td>
+        </tr>
+      </table>
 
-  <table style="margin-top:6px;">
-    <thead>
-      <tr style="background:#f3f4f6;font-size:9px;">
-        <th style="width:4%;">Sl.</th>
-        <th style="width:31%;">Item Name</th>
-        <th style="width:7%;">HSN</th>
-        <th style="width:5%;">Qty</th>
-        <th style="width:9%;" class="num">Price</th>
-        <th style="width:9%;" class="num">Total</th>
-        <th style="width:6%;" class="num">GST %</th>
-        <th style="width:9%;" class="num">SGST</th>
-        <th style="width:9%;" class="num">CGST</th>
-        <th style="width:11%;" class="num">Total</th>
-      </tr>
-    </thead>
-    <tbody>
-      ${data.items
-        .map((it, idx) => {
-          const itemTaxable = Math.max(0, it.amount - (data.items.length === 1 ? data.gstAmount : 0));
-          return `<tr style="font-size:9.5px;">
-            <td style="text-align:center;">${idx + 1}</td>
-            <td>
-              <div class="b">${escapeHtml(it.name)}</div>
-              ${it.imei ? `<div style="font-family:monospace;font-size:8.5px;color:#444;">IMEI / S.No: ${escapeHtml(it.imei)}</div>` : ''}
-            </td>
-            <td style="text-align:center;">8517</td>
-            <td style="text-align:center;">${it.qty}</td>
-            <td class="num">${escapeHtml(formatCurrency(itemTaxable / (it.qty || 1)))}</td>
-            <td class="num">${escapeHtml(formatCurrency(itemTaxable))}</td>
-            <td class="num">${gstPct}%</td>
-            <td class="num">${escapeHtml(formatCurrency(halfGst))}<br/><span style="font-size:7.5px;color:#555;">(${halfPct}%)</span></td>
-            <td class="num">${escapeHtml(formatCurrency(halfGst))}<br/><span style="font-size:7.5px;color:#555;">(${halfPct}%)</span></td>
-            <td class="num b">${escapeHtml(formatCurrency(it.amount))}</td>
-          </tr>`;
-        })
-        .join('')}
-    </tbody>
-  </table>
-
-  <div style="display:flex;justify-content:space-between;align-items:center;border:1px solid #9ca3af;border-top:0;background:#f9fafb;padding:5px 8px;font-size:9.5px;">
-    <div><strong>Taxable Amt:</strong> ${escapeHtml(formatCurrency(taxableAmt))}</div>
-    <div><strong>SGST Amt:</strong> ${escapeHtml(formatCurrency(halfGst))}</div>
-    <div><strong>CGST Amt:</strong> ${escapeHtml(formatCurrency(halfGst))}</div>
-    <div><strong>Total GST:</strong> ${escapeHtml(formatCurrency(data.gstAmount))}</div>
-    <div><strong>Round Off:</strong> ${roundOff >= 0 ? '+' : ''}${roundOff.toFixed(2)}</div>
-    <div style="font-size:12px;font-weight:900;">Total: ${escapeHtml(formatCurrency(roundedTotal))}</div>
-  </div>
-
-  <div style="display:flex;justify-content:space-between;gap:10px;margin-top:6px;">
-    <div class="box" style="width:55%;font-size:9.5px;">
-      <div class="b">Payment Breakdown</div>
-      <div>Mode: ${escapeHtml(data.paymentMode)} &nbsp;|&nbsp; Paid: <strong>${escapeHtml(formatCurrency(data.paidAmount))}</strong> &nbsp;|&nbsp; Due: <strong>${escapeHtml(formatCurrency(data.dueAmount))}</strong></div>
-      <div style="margin-top:3px;font-size:8.5px;color:#444;">In Words: <strong>${escapeHtml(numberToIndianWords(roundedTotal))}</strong></div>
-    </div>
-    <div class="box" style="width:45%;font-size:9px;text-align:right;">
-      <div class="b">${escapeHtml(cfg.businessName)}</div>
-      <div>${escapeHtml(cfg.address)}</div>
-      <div>GSTIN: ${escapeHtml(cfg.gstin || '-')}</div>
-    </div>
-  </div>
-
-  <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:14px;font-size:9px;">
-    <div style="width:55%;color:#333;">
-      <div class="b">Terms &amp; Conditions:</div>
-      <div>${escapeHtml(cfg.termsText || 'Goods once sold cannot be taken back or exchanged. Subject to local jurisdiction.')}</div>
-    </div>
-    <div style="width:42%;text-align:right;">
-      <div style="font-size:8px;color:#666;">Page 1 of 1</div>
-      <div class="b" style="margin-bottom:18px;">For ${escapeHtml(cfg.businessName)}</div>
-      <div style="display:flex;justify-content:space-between;gap:14px;align-items:flex-end;">
-        <span style="border-top:1px solid #666;padding-top:2px;flex:1;text-align:center;">Customer&apos;s Signature</span>
-        <span style="border-top:1px solid #666;padding-top:2px;flex:1;text-align:center;">
-          ${cfg.signatureUrl ? `<img src="${escapeHtml(cfg.signatureUrl)}" style="height:26px;display:block;margin:0 auto 2px;" />` : ''}
-          Authorised Signatory
-        </span>
+      <div style="display:flex;justify-content:space-between;align-items:flex-end;padding:${isA5 ? '6px' : '10px'};font-size:${isA5 ? '7.5px' : '9px'};">
+        <div style="width:55%;color:#222;">
+          <div class="b">Terms &amp; Conditions:</div>
+          <div>${escapeHtml(cfg.termsText || 'Goods once sold cannot be taken back or exchanged. Subject to local jurisdiction.')}</div>
+        </div>
+        <div style="width:42%;text-align:right;">
+          <div style="font-size:7.5px;color:#555;">Page 1 of 1</div>
+          <div class="b" style="margin-bottom:${isA5 ? '14px' : '22px'};">For ${escapeHtml(cfg.businessName)}</div>
+          <div style="display:flex;justify-content:space-between;gap:14px;align-items:flex-end;">
+            <span style="border-top:1px solid #333;padding-top:2px;flex:1;text-align:center;">Customer&apos;s Signature</span>
+            <span style="border-top:1px solid #333;padding-top:2px;flex:1;text-align:center;">
+              ${cfg.signatureUrl ? `<img src="${escapeHtml(cfg.signatureUrl)}" style="height:24px;display:block;margin:0 auto 2px;" />` : ''}
+              Authorised Signatory
+            </span>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -838,6 +904,7 @@ function buildRetailLandscapeHtml(cfg: InvoiceTemplateConfig, data: PrintableInv
 
 export function printInvoiceFromTemplate(cfg: InvoiceTemplateConfig, data: PrintableInvoiceData) {
   const isThermal = cfg.paperSize === 'Thermal 80mm' || cfg.paperSize === 'Thermal 58mm';
+  const thermalMm = cfg.paperSize === 'Thermal 58mm' ? 58 : 80;
   const customHtml =
     cfg.layoutStyle === 'vyapar_grid'
       ? buildVyaparGridHtml(cfg, data)
@@ -864,15 +931,7 @@ export function printInvoiceFromTemplate(cfg: InvoiceTemplateConfig, data: Print
     }
     return;
   }
-  const thermalMm = cfg.paperSize === 'Thermal 58mm' ? 58 : 80;
-  const pageSizeCss =
-    cfg.paperSize === 'A5'
-      ? 'A5'
-      : cfg.paperSize === 'Letter'
-        ? 'Letter'
-        : isThermal
-          ? `${thermalMm}mm auto`
-          : 'A4';
+  const pageSizeCss = getPrintPageSizeCss(cfg);
   const marginMm = cfg.marginSize === 'compact' ? 8 : cfg.marginSize === 'spacious' ? 18 : 13;
   const fontCss =
     cfg.fontFamily === 'serif'
@@ -1013,8 +1072,8 @@ export function printInvoiceFromTemplate(cfg: InvoiceTemplateConfig, data: Print
       table { width: 100%; border-collapse: collapse; }
       th, td { padding: ${isThermal ? '4px 3px' : '7px 8px'}; font-size: ${isThermal ? '9.5px' : '11px'}; }
       table.striped tbody tr:nth-child(even) { background: #f5f5f5; }
-      table.grid td, table.grid th { border: 1px solid #d4d4d4; }
-      table.minimal td { border-bottom: 1px solid #e5e5e5; }
+      table.grid td, table.grid th { border: 1px solid ${cfg.borderStyle === 'strong' ? '#222' : '#737373'}; }
+      table.minimal td { border-bottom: 1px solid #d4d4d4; }
       .totals { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; border-top: ${borderCss}; padding-top: 8px; }
     </style></head><body>${headerHtml}${cfg.sectionOrder.map(renderSection).join('')}${footerHtml}</body></html>`;
 
@@ -1047,15 +1106,22 @@ export function downloadInvoiceSamplePdf(cfg: InvoiceTemplateConfig, data: Print
       : cfg.paperSize === 'Letter'
         ? 'letter'
         : 'a4';
-  const isLandscape = cfg.layoutStyle === 'retail_landscape';
+  const isLandscape = getEffectiveOrientation(cfg) === 'landscape';
   const doc = new jsPDF({
     orientation: isLandscape ? 'landscape' : 'portrait',
     unit: isThermal ? 'mm' : 'pt',
     format: format as string | number[]
   });
   const [r, g, b] = hexToRgb(cfg.primaryColor);
-  const margin = isThermal ? 4 : cfg.marginSize === 'compact' ? 28 : cfg.marginSize === 'spacious' ? 52 : 40;
+  const isA5 = cfg.paperSize === 'A5';
+  const margin = isThermal ? 4 : isA5 ? 22 : cfg.marginSize === 'compact' ? 26 : cfg.marginSize === 'spacious' ? 48 : 36;
   const pageW = doc.internal.pageSize.getWidth();
+  const pageH = doc.internal.pageSize.getHeight();
+  if (!isThermal && (cfg.borderStyle !== 'none' || cfg.layoutStyle === 'vyapar_grid' || cfg.layoutStyle === 'retail_landscape')) {
+    doc.setDrawColor(cfg.borderStyle === 'strong' || cfg.layoutStyle === 'vyapar_grid' ? 25 : 150);
+    doc.setLineWidth(cfg.layoutStyle === 'vyapar_grid' || cfg.layoutStyle === 'retail_landscape' ? 1.1 : 0.7);
+    doc.rect(margin - 6, margin - 6, pageW - (margin - 6) * 2, pageH - (margin - 6) * 2);
+  }
 
   let y = isThermal ? 10 : margin + 12;
   doc.setTextColor(r, g, b);
@@ -1093,9 +1159,9 @@ export function downloadInvoiceSamplePdf(cfg: InvoiceTemplateConfig, data: Print
         ? [it.name, formatCurrency(it.amount)]
         : [it.name, cfg.fields.skuImei ? it.imei || '—' : '—', String(it.qty), formatCurrency(it.rate), formatCurrency(it.amount)]
     ),
-    styles: { fontSize: isThermal ? 6.5 : 9 },
-    headStyles: { fillColor: [r, g, b] },
-    theme: cfg.tableStyle === 'grid' ? 'grid' : cfg.tableStyle === 'minimal' ? 'plain' : 'striped'
+    styles: { fontSize: isThermal ? 6.5 : isA5 ? 7.5 : 9, lineColor: [60, 60, 60], lineWidth: cfg.tableStyle === 'grid' || cfg.layoutStyle === 'vyapar_grid' || cfg.layoutStyle === 'retail_landscape' ? 0.6 : 0 },
+    headStyles: { fillColor: [r, g, b], lineColor: [40, 40, 40], lineWidth: 0.6 },
+    theme: cfg.tableStyle === 'grid' || cfg.layoutStyle === 'vyapar_grid' || cfg.layoutStyle === 'retail_landscape' ? 'grid' : cfg.tableStyle === 'minimal' ? 'plain' : 'striped'
   });
 
   let fy = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + (isThermal ? 6 : 18);

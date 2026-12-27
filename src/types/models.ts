@@ -751,6 +751,7 @@ export interface InvoiceTemplateConfig {
   borderStyle: 'none' | 'light' | 'strong';
   marginSize: 'compact' | 'normal' | 'spacious';
   paperSize: 'A4' | 'A5' | 'Letter' | 'Thermal 80mm' | 'Thermal 58mm';
+  orientation?: 'portrait' | 'landscape';
   // Numbering
   numberPrefix: string;
   startingNumber: number;
