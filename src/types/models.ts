@@ -733,9 +733,13 @@ export interface InvoiceTemplateConfig {
   phone: string;
   email: string;
   gstin: string;
+  stateCode?: string;
+  cinNo?: string;
+  website?: string;
   signatureUrl: string;
   sealUrl: string;
   // Appearance
+  layoutStyle?: 'standard' | 'vyapar_grid' | 'retail_landscape';
   titleLabel: string;
   primaryColor: string;
   secondaryColor: string;
