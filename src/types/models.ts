@@ -689,6 +689,24 @@ export interface ShopConfig {
     repairReadyAlerts?: boolean;
     dailySummaryAlerts?: boolean;
   };
+  financeCompanies?: {
+    id: string;
+    name: string;
+    code?: string;
+    contactPhone?: string;
+    active: boolean;
+  }[];
+  labelSettings?: {
+    shopName?: string;
+    defaultSize?: '38x25' | '50x25';
+    defaultCopies?: number;
+    imeiFormat?: 'full' | 'last5';
+    showShopName?: boolean;
+    showColor?: boolean;
+    showSpecs?: boolean;
+    showPrice?: boolean;
+    showWarranty?: boolean;
+  };
 }
 
 export interface TacSpec {

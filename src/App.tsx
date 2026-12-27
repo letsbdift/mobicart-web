@@ -47,7 +47,7 @@ const MobiCartAppShell: React.FC = () => {
         <FinanceAndGstPage section={route} />
       )}
       {route === 'audit' && <AdminGovernancePage section="audit" />}
-      {route === 'governance' && <SettingsPage />}
+      {route === 'governance' && <SettingsPage onNavigate={navigate} />}
     </Layout>
   );
 };
