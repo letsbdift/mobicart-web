@@ -661,6 +661,34 @@ export interface ShopConfig {
   openingFloatDefault?: number;
   idPrefixes?: Record<string, string>;
   subscriptionPlan: string;
+  invoiceDesign?: {
+    titleLabel?: string;
+    accentColor?: string;
+    headerNote?: string;
+    termsText?: string;
+    showGstin?: boolean;
+    showAddress?: boolean;
+    showPhone?: boolean;
+    showImei?: boolean;
+    showWarranty?: boolean;
+    showTerms?: boolean;
+    showSignatureBox?: boolean;
+    thermalWidthMm?: 58 | 80;
+  };
+  displayPrefs?: {
+    compactTables?: boolean;
+    defaultSidebarCollapsed?: boolean;
+    dateFormat?: 'DD MMM YYYY' | 'DD/MM/YYYY' | 'YYYY-MM-DD';
+    showLatencyBadge?: boolean;
+  };
+  notificationPrefs?: {
+    enableSound?: boolean;
+    enableBrowserPush?: boolean;
+    lowMarginAlerts?: boolean;
+    transferAlerts?: boolean;
+    repairReadyAlerts?: boolean;
+    dailySummaryAlerts?: boolean;
+  };
 }
 
 export interface TacSpec {

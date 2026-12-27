@@ -12,6 +12,7 @@ import { TransactionHistoryPage } from './pages/TransactionHistoryPage';
 import { RepairAndReturnsPage } from './pages/RepairAndReturnsPage';
 import { FinanceAndGstPage } from './pages/FinanceAndGstPage';
 import { AdminGovernancePage } from './pages/AdminGovernancePage';
+import { SettingsPage } from './pages/SettingsPage';
 
 export type StockTabKey = 'ready' | 'floor' | 'overall' | 'grading' | 'audit' | 'labels' | 'shifts';
 
@@ -45,9 +46,8 @@ const MobiCartAppShell: React.FC = () => {
       {(route === 'cash_register' || route === 'dues' || route === 'kyc' || route === 'vendors_po' || route === 'gst') && (
         <FinanceAndGstPage section={route} />
       )}
-      {(route === 'audit' || route === 'governance') && (
-        <AdminGovernancePage section={route} />
-      )}
+      {route === 'audit' && <AdminGovernancePage section="audit" />}
+      {route === 'governance' && <SettingsPage />}
     </Layout>
   );
 };

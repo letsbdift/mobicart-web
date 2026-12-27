@@ -426,6 +426,19 @@
   border-top: 1px solid #d8d8d8;
 }
 
+/* Display preference: Compact table density */
+[data-compact-tables='1'] .mc-table thead th {
+  height: 38px;
+  padding: 0 9px;
+  font-size: 11px;
+}
+
+[data-compact-tables='1'] .mc-table tbody td {
+  height: 40px;
+  padding: 4px 9px;
+  font-size: 12px;
+}
+
 .mc-action-btn {
   display: inline-flex;
   align-items: center;

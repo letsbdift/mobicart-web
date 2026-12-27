@@ -84,19 +84,45 @@ export function exportSaleInvoicePdf(
   shop: ShopConfig,
   isThermal80mm = false
 ) {
+  const d = shop.invoiceDesign || {};
+  const thermalMm = d.thermalWidthMm === 58 ? 58 : 80;
+  const accentHex = d.accentColor || '#171717';
+  const hexToRgb = (hex: string): [number, number, number] => {
+    const clean = hex.replace('#', '');
+    if (clean.length !== 6) return [23, 23, 23];
+    return [
+      parseInt(clean.slice(0, 2), 16) || 0,
+      parseInt(clean.slice(2, 4), 16) || 0,
+      parseInt(clean.slice(4, 6), 16) || 0
+    ];
+  };
+  const showGstin = d.showGstin !== false;
+  const showAddress = d.showAddress !== false;
+  const showPhone = d.showPhone !== false;
+  const showImei = d.showImei !== false;
+  const showWarranty = d.showWarranty !== false;
+  const showTerms = d.showTerms !== false;
+  const showSig = d.showSignatureBox !== false;
+  const titleLabel = d.titleLabel || 'TAX / RETAIL INVOICE';
+
   const doc = isThermal80mm
-    ? new jsPDF({ orientation: 'portrait', unit: 'mm', format: [80, 210] })
+    ? new jsPDF({ orientation: 'portrait', unit: 'mm', format: [thermalMm, 210] })
     : new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
 
   const shopTitle = shop.shopName || 'M K COMMUNICATION';
   if (isThermal80mm) {
+    const centerX = thermalMm / 2;
     let y = 10;
-    doc.setFontSize(11);
-    doc.text(shopTitle, 40, y, { align: 'center' });
+    doc.setFontSize(thermalMm === 58 ? 9.5 : 11);
+    doc.text(shopTitle, centerX, y, { align: 'center' });
     y += 5;
     doc.setFontSize(7.5);
-    if (shop.gstin) {
-      doc.text(`GSTIN: ${shop.gstin}`, 40, y, { align: 'center' });
+    if (d.headerNote) {
+      doc.text(d.headerNote, centerX, y, { align: 'center' });
+      y += 4;
+    }
+    if (showGstin && shop.gstin) {
+      doc.text(`GSTIN: ${shop.gstin}`, centerX, y, { align: 'center' });
       y += 4;
     }
     doc.text(`Invoice: ${txn.invoiceNumber} | ${formatDate(txn.timestamp)}`, 4, y);
@@ -107,8 +133,10 @@ export function exportSaleInvoicePdf(
     y += 4;
     doc.text(`Specs: ${dev?.ram || '-'} / ${dev?.storage || '-'}`, 4, y);
     y += 4;
-    doc.text(`IMEI: ${txn.imei}`, 4, y);
-    y += 5;
+    if (showImei) {
+      doc.text(`IMEI: ${txn.imei}`, 4, y);
+      y += 5;
+    }
     doc.text(`Selling Price: ${formatCurrency(txn.amount)}`, 4, y);
     y += 4;
     doc.text(`Mode: ${txn.paymentMode} | Paid: ${formatCurrency(txn.paidAmount)}`, 4, y);
@@ -117,30 +145,50 @@ export function exportSaleInvoicePdf(
       doc.text(`Balance Due: ${formatCurrency(txn.dueAmount)}`, 4, y);
       y += 4;
     }
-    doc.text(`Warranty: ${txn.warrantyDays} Days`, 4, y);
-    y += 6;
-    doc.text(shop.invoiceFooter || 'Thank you!', 40, y, { align: 'center' });
-    doc.save(`${txn.invoiceNumber}_80mm.pdf`);
+    if (showWarranty) {
+      doc.text(`Warranty: ${txn.warrantyDays} Days`, 4, y);
+      y += 6;
+    }
+    doc.text(shop.invoiceFooter || 'Thank you!', centerX, y, { align: 'center' });
+    doc.save(`${txn.invoiceNumber}_${thermalMm}mm.pdf`);
     return;
   }
 
   doc.setFontSize(18);
+  doc.setTextColor(...hexToRgb(accentHex));
   doc.text(shopTitle, 40, 44);
+  doc.setTextColor(15, 23, 42);
   doc.setFontSize(9.5);
-  doc.text(`${shop.address} | Ph: ${shop.phone}`, 40, 60);
-  if (shop.gstin || txn.gstNumber) {
-    doc.text(`GSTIN: ${txn.gstNumber || shop.gstin}`, 40, 74);
+  let headerY = 60;
+  if (d.headerNote) {
+    doc.text(d.headerNote, 40, headerY);
+    headerY += 13;
+  }
+  const addrLine = [showAddress ? shop.address : '', showPhone && shop.phone ? `Ph: ${shop.phone}` : '']
+    .filter(Boolean)
+    .join(' | ');
+  if (addrLine) {
+    doc.text(addrLine, 40, headerY);
+    headerY += 14;
+  }
+  if (showGstin && (shop.gstin || txn.gstNumber)) {
+    doc.text(`GSTIN: ${txn.gstNumber || shop.gstin}`, 40, headerY);
+    headerY += 14;
   }
   doc.setFontSize(12);
-  doc.text(`TAX / RETAIL INVOICE: ${txn.invoiceNumber}`, 40, 100);
+  doc.text(`${titleLabel}: ${txn.invoiceNumber}`, 40, Math.max(headerY + 12, 100));
   doc.setFontSize(10);
-  doc.text(`Date: ${formatDate(txn.timestamp)}   |   Warranty: ${txn.warrantyDays} Days`, 40, 116);
+  doc.text(
+    `Date: ${formatDate(txn.timestamp)}${showWarranty ? `   |   Warranty: ${txn.warrantyDays} Days` : ''}`,
+    40,
+    Math.max(headerY + 28, 116)
+  );
 
-  autoTable(doc, {
-    startY: 132,
-    head: [['Customer Name', 'Mobile Number', 'IMEI Number', 'Model Name', 'Storage', 'RAM', 'Selling Price']],
-    body: [
-      [
+  const headRow = showImei
+    ? ['Customer Name', 'Mobile Number', 'IMEI Number', 'Model Name', 'Storage', 'RAM', 'Selling Price']
+    : ['Customer Name', 'Mobile Number', 'Model Name', 'Storage', 'RAM', 'Selling Price'];
+  const bodyRow = showImei
+    ? [
         txn.partyName,
         txn.partyPhone || '-',
         txn.imei,
@@ -149,23 +197,48 @@ export function exportSaleInvoicePdf(
         dev?.ram || '-',
         formatCurrency(txn.amount)
       ]
-    ],
+    : [
+        txn.partyName,
+        txn.partyPhone || '-',
+        dev ? `${dev.brand} ${dev.model}` : txn.itemTitle,
+        dev?.storage || '-',
+        dev?.ram || '-',
+        formatCurrency(txn.amount)
+      ];
+
+  autoTable(doc, {
+    startY: Math.max(headerY + 44, 132),
+    head: [headRow],
+    body: [bodyRow],
     styles: { fontSize: 9 },
-    headStyles: { fillColor: [19, 78, 53] }
+    headStyles: { fillColor: hexToRgb(accentHex) }
   });
 
-  const finalY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 20;
+  let finalY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 20;
   doc.setFontSize(10);
   doc.text(`Payment Mode: ${txn.paymentMode}   |   Paid: ${formatCurrency(txn.paidAmount)}   |   Due: ${formatCurrency(txn.dueAmount)}`, 40, finalY);
   if (txn.gstAmount) {
+    finalY += 16;
     doc.text(
       `GST (${txn.gstTreatment === 'margin_scheme' ? 'Sec 32(5) Margin Scheme' : 'Standard 18%'}): ${formatCurrency(txn.gstAmount)}`,
       40,
-      finalY + 16
+      finalY
     );
   }
+  if (showTerms && d.termsText) {
+    finalY += 20;
+    doc.setFontSize(8.5);
+    doc.text(`Terms: ${d.termsText}`, 40, finalY, { maxWidth: 515 });
+    finalY += 16;
+  }
+  if (showSig) {
+    finalY += 32;
+    doc.setFontSize(9);
+    doc.text('Customer Signature', 40, finalY);
+    doc.text('Authorized Signatory', 450, finalY);
+  }
   doc.setFontSize(9);
-  doc.text(shop.invoiceFooter || 'Thank you for your business!', 40, finalY + 42);
+  doc.text(shop.invoiceFooter || 'Thank you for your business!', 40, finalY + 26);
   doc.save(`${txn.invoiceNumber}_A4.pdf`);
 }
 
@@ -184,6 +257,19 @@ export function printSaleInvoiceDirectly(
   shop: ShopConfig,
   isThermal80mm = false
 ) {
+  const d = shop.invoiceDesign || {};
+  const thermalMm = d.thermalWidthMm === 58 ? 58 : 80;
+  const bodyMm = thermalMm === 58 ? 50 : 72;
+  const accentColor = d.accentColor || '#171717';
+  const titleLabel = d.titleLabel || 'RETAIL / TAX INVOICE';
+  const showGstin = d.showGstin !== false;
+  const showAddress = d.showAddress !== false;
+  const showPhone = d.showPhone !== false;
+  const showImei = d.showImei !== false;
+  const showWarranty = d.showWarranty !== false;
+  const showTerms = d.showTerms !== false;
+  const showSig = d.showSignatureBox !== false;
+
   const shopTitle = shop.shopName || 'M K COMMUNICATION';
   const modelLabel = dev ? `${dev.brand} ${dev.model}` : txn.itemTitle;
   const gstLine =
@@ -198,9 +284,9 @@ export function printSaleInvoiceDirectly(
 <meta charset="utf-8" />
 <title>${escapeHtml(txn.invoiceNumber)} - Receipt</title>
 <style>
-  @page { size: 80mm auto; margin: 4mm; }
-  body { font-family: monospace, sans-serif; width: 72mm; margin: 0 auto; font-size: 11px; color: #000; }
-  h2 { margin: 0 0 4px; font-size: 14px; text-align: center; }
+  @page { size: ${thermalMm}mm auto; margin: 4mm; }
+  body { font-family: monospace, sans-serif; width: ${bodyMm}mm; margin: 0 auto; font-size: ${thermalMm === 58 ? '9.5px' : '11px'}; color: #000; }
+  h2 { margin: 0 0 4px; font-size: ${thermalMm === 58 ? '12px' : '14px'}; text-align: center; }
   .center { text-align: center; }
   .hr { border-top: 1px dashed #000; margin: 6px 0; }
   .row { display: flex; justify-content: space-between; gap: 6px; margin: 2px 0; }
@@ -209,9 +295,10 @@ export function printSaleInvoiceDirectly(
 </head>
 <body>
   <h2>${escapeHtml(shopTitle)}</h2>
-  ${shop.address ? `<div class="center">${escapeHtml(shop.address)}</div>` : ''}
-  ${shop.phone ? `<div class="center">Ph: ${escapeHtml(shop.phone)}</div>` : ''}
-  ${shop.gstin || txn.gstNumber ? `<div class="center">GSTIN: ${escapeHtml(txn.gstNumber || shop.gstin)}</div>` : ''}
+  ${d.headerNote ? `<div class="center">${escapeHtml(d.headerNote)}</div>` : ''}
+  ${showAddress && shop.address ? `<div class="center">${escapeHtml(shop.address)}</div>` : ''}
+  ${showPhone && shop.phone ? `<div class="center">Ph: ${escapeHtml(shop.phone)}</div>` : ''}
+  ${showGstin && (shop.gstin || txn.gstNumber) ? `<div class="center">GSTIN: ${escapeHtml(txn.gstNumber || shop.gstin)}</div>` : ''}
   <div class="hr"></div>
   <div class="row"><span>Invoice:</span><span class="bold">${escapeHtml(txn.invoiceNumber)}</span></div>
   <div class="row"><span>Date:</span><span>${escapeHtml(formatDate(txn.timestamp))}</span></div>
@@ -220,13 +307,14 @@ export function printSaleInvoiceDirectly(
   <div class="hr"></div>
   <div class="bold">${escapeHtml(modelLabel)}</div>
   <div>Specs: ${escapeHtml(dev?.ram || '-')} / ${escapeHtml(dev?.storage || '-')}</div>
-  <div>IMEI: ${escapeHtml(txn.imei || '-')}</div>
+  ${showImei ? `<div>IMEI: ${escapeHtml(txn.imei || '-')}</div>` : ''}
   <div class="hr"></div>
   <div class="row bold"><span>Total Payable:</span><span>${escapeHtml(formatCurrency(txn.amount))}</span></div>
   <div class="row"><span>Mode / Paid:</span><span>${escapeHtml(txn.paymentMode)} (${escapeHtml(formatCurrency(txn.paidAmount))})</span></div>
   ${txn.dueAmount > 0 ? `<div class="row bold"><span>Balance Due:</span><span>${escapeHtml(formatCurrency(txn.dueAmount))}</span></div>` : ''}
   ${gstLine ? `<div>${escapeHtml(gstLine)}</div>` : ''}
-  <div>Warranty: ${txn.warrantyDays} Days</div>
+  ${showWarranty ? `<div>Warranty: ${txn.warrantyDays} Days</div>` : ''}
+  ${showTerms && d.termsText ? `<div class="hr"></div><div style="font-size:9px;">${escapeHtml(d.termsText)}</div>` : ''}
   <div class="hr"></div>
   <div class="center">${escapeHtml(shop.invoiceFooter || 'Thank you for your business!')}</div>
 </body>
@@ -235,33 +323,35 @@ export function printSaleInvoiceDirectly(
 <html>
 <head>
 <meta charset="utf-8" />
-<title>${escapeHtml(txn.invoiceNumber)} - Tax / Retail Invoice</title>
+<title>${escapeHtml(txn.invoiceNumber)} - ${escapeHtml(titleLabel)}</title>
 <style>
   @page { size: A4; margin: 14mm; }
   body { font-family: Arial, Helvetica, sans-serif; color: #0f172a; margin: 0; font-size: 12px; }
-  .header { display: flex; justify-content: space-between; border-bottom: 2px solid #134E35; padding-bottom: 10px; margin-bottom: 14px; }
-  .shop { font-size: 20px; font-weight: 800; color: #134E35; margin: 0 0 4px; }
+  .header { display: flex; justify-content: space-between; border-bottom: 2px solid ${escapeHtml(accentColor)}; padding-bottom: 10px; margin-bottom: 14px; }
+  .shop { font-size: 20px; font-weight: 800; color: ${escapeHtml(accentColor)}; margin: 0 0 4px; }
   .meta { text-align: right; font-size: 12px; }
   .box { background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; padding: 10px 12px; margin-bottom: 14px; }
   table { width: 100%; border-collapse: collapse; margin-bottom: 14px; }
-  th { background: #134E35; color: #fff; text-align: left; padding: 8px 10px; font-size: 11px; }
+  th { background: ${escapeHtml(accentColor)}; color: #fff; text-align: left; padding: 8px 10px; font-size: 11px; }
   td { border-bottom: 1px solid #e2e8f0; padding: 9px 10px; font-size: 12px; }
   .num { text-align: right; }
   .summary { display: flex; justify-content: space-between; align-items: flex-start; border-top: 2px solid #e2e8f0; padding-top: 12px; }
-  .badge { display: inline-block; background: #d1fae5; color: #065f46; padding: 3px 10px; border-radius: 999px; font-weight: 700; font-size: 11px; }
-  .footer { margin-top: 28px; font-size: 11px; color: #475569; border-top: 1px dashed #cbd5e1; padding-top: 8px; }
+  .badge { display: inline-block; background: #dcf2e4; color: #23613d; padding: 3px 10px; border-radius: 999px; font-weight: 700; font-size: 11px; }
+  .sigs { display: flex; justify-content: space-between; margin-top: 42px; font-size: 11px; color: #475569; }
+  .footer { margin-top: 24px; font-size: 11px; color: #475569; border-top: 1px dashed #cbd5e1; padding-top: 8px; }
 </style>
 </head>
 <body>
   <div class="header">
     <div>
       <p class="shop">${escapeHtml(shopTitle)}</p>
-      <div>${escapeHtml(shop.address || '')}</div>
-      <div>Phone: ${escapeHtml(shop.phone || '-')}</div>
-      ${shop.gstin || txn.gstNumber ? `<div><strong>GSTIN:</strong> ${escapeHtml(txn.gstNumber || shop.gstin)}</div>` : ''}
+      ${d.headerNote ? `<div style="margin-bottom:2px;color:#475569;">${escapeHtml(d.headerNote)}</div>` : ''}
+      ${showAddress && shop.address ? `<div>${escapeHtml(shop.address)}</div>` : ''}
+      ${showPhone && shop.phone ? `<div>Phone: ${escapeHtml(shop.phone)}</div>` : ''}
+      ${showGstin && (shop.gstin || txn.gstNumber) ? `<div><strong>GSTIN:</strong> ${escapeHtml(txn.gstNumber || shop.gstin)}</div>` : ''}
     </div>
     <div class="meta">
-      <div style="font-size:15px;font-weight:800;">RETAIL / TAX INVOICE</div>
+      <div style="font-size:15px;font-weight:800;">${escapeHtml(titleLabel)}</div>
       <div><strong>No:</strong> ${escapeHtml(txn.invoiceNumber)}</div>
       <div><strong>Date:</strong> ${escapeHtml(formatDate(txn.timestamp))}</div>
       <div style="margin-top:4px;"><span class="badge">SOLD</span></div>
@@ -278,7 +368,7 @@ export function printSaleInvoiceDirectly(
     <thead>
       <tr>
         <th>Model Name</th>
-        <th>IMEI Number</th>
+        ${showImei ? '<th>IMEI Number</th>' : ''}
         <th>Storage</th>
         <th>RAM</th>
         <th class="num">Selling Price</th>
@@ -287,7 +377,7 @@ export function printSaleInvoiceDirectly(
     <tbody>
       <tr>
         <td><strong>${escapeHtml(modelLabel)}</strong></td>
-        <td style="font-family:monospace;">${escapeHtml(txn.imei || '-')}</td>
+        ${showImei ? `<td style="font-family:monospace;">${escapeHtml(txn.imei || '-')}</td>` : ''}
         <td>${escapeHtml(dev?.storage || '-')}</td>
         <td>${escapeHtml(dev?.ram || '-')}</td>
         <td class="num"><strong>${escapeHtml(formatCurrency(txn.amount))}</strong></td>
@@ -298,16 +388,18 @@ export function printSaleInvoiceDirectly(
   <div class="summary">
     <div>
       <div><strong>Payment Mode:</strong> ${escapeHtml(txn.paymentMode)}</div>
-      <div><strong>Warranty:</strong> ${txn.warrantyDays} Days</div>
+      ${showWarranty ? `<div><strong>Warranty:</strong> ${txn.warrantyDays} Days</div>` : ''}
       ${gstLine ? `<div>${escapeHtml(gstLine)}</div>` : ''}
     </div>
     <div style="text-align:right;font-size:13px;">
       <div><strong>Total Payable:</strong> ${escapeHtml(formatCurrency(txn.amount))}</div>
       <div><strong>Amount Paid:</strong> ${escapeHtml(formatCurrency(txn.paidAmount))}</div>
-      ${txn.dueAmount > 0 ? `<div style="color:#be123c;"><strong>Balance Due:</strong> ${escapeHtml(formatCurrency(txn.dueAmount))}</div>` : ''}
+      ${txn.dueAmount > 0 ? `<div style="color:#a52a2a;"><strong>Balance Due:</strong> ${escapeHtml(formatCurrency(txn.dueAmount))}</div>` : ''}
     </div>
   </div>
 
+  ${showTerms && d.termsText ? `<div style="margin-top:16px;font-size:10.5px;color:#475569;"><strong>Terms &amp; Conditions:</strong> ${escapeHtml(d.termsText)}</div>` : ''}
+  ${showSig ? `<div class="sigs"><div>_______________________<br/>Customer Signature</div><div style="text-align:right;">_______________________<br/>Authorized Signatory</div></div>` : ''}
   <div class="footer">${escapeHtml(shop.invoiceFooter || 'Thank you for your business!')}</div>
 </body>
 </html>`;

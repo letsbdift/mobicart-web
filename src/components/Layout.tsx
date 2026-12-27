@@ -15,7 +15,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   RefreshCw,
-  Shield,
+  Settings,
   ShoppingBag,
   ShoppingCart,
   Smartphone,
@@ -135,7 +135,7 @@ export const Layout: React.FC<{
     { id: 'gst', label: 'GST Compliance', icon: <FileSpreadsheet className="h-4 w-4" />, adminOnly: true },
     { id: 'reports', label: 'Reports & P&L', icon: <BarChart3 className="h-4 w-4" />, adminOnly: true },
     { id: 'audit', label: 'Audit Trail', icon: <Activity className="h-4 w-4" />, adminOnly: true },
-    { id: 'governance', label: 'Admin & Roles', icon: <Shield className="h-4 w-4" />, adminOnly: true }
+    { id: 'governance', label: 'Settings', icon: <Settings className="h-4 w-4" />, adminOnly: true }
   ];
 
   const visibleNav = navItems.filter((item) => {
@@ -253,7 +253,10 @@ export const Layout: React.FC<{
   );
 
   return (
-    <div className="flex min-h-dvh w-full bg-[#F7F7F7] text-[#171717]">
+    <div
+      className="flex min-h-dvh w-full bg-[#F7F7F7] text-[#171717]"
+      data-compact-tables={shopConfig.displayPrefs?.compactTables ? '1' : '0'}
+    >
       {/* Desktop Sidebar (240px expanded / 72px collapsed) */}
       <aside
         className={`no-print hidden shrink-0 transition-[width] duration-200 lg:block ${
@@ -320,7 +323,7 @@ export const Layout: React.FC<{
               )}
               <span>
                 {syncState === 'online'
-                  ? `Synced${latencyMs ? ` • ${latencyMs}ms` : ''}`
+                  ? `Synced${shopConfig.displayPrefs?.showLatencyBadge !== false && latencyMs ? ` • ${latencyMs}ms` : ''}`
                   : syncState === 'syncing'
                     ? 'Syncing...'
                     : `Offline (${retrySeconds}s)`}

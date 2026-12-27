@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Lock, LogOut, Mail, Phone, ShieldAlert, UserCheck } from 'lucide-react';
+import { Lock, LogOut, Mail, ShieldAlert } from 'lucide-react';
 import { useMobiCart } from '../context/MobiCartContext';
 
 export const AuthGate: React.FC = () => {
@@ -9,17 +9,13 @@ export const AuthGate: React.FC = () => {
     currentUser,
     isApproved,
     loginEmail,
-    registerAccount,
     resetPassword,
     logout
   } = useMobiCart();
 
-  const [mode, setMode] = useState<'login' | 'signup' | 'reset'>('login');
-  const [name, setName] = useState('');
+  const [mode, setMode] = useState<'login' | 'reset'>('login');
   const [email, setEmail] = useState('');
-  const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
-  const [reqRole, setReqRole] = useState('Seller');
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
   const [busy, setBusy] = useState(false);
@@ -75,9 +71,6 @@ export const AuthGate: React.FC = () => {
     try {
       if (mode === 'login') {
         await loginEmail(email, password);
-      } else if (mode === 'signup') {
-        const res = await registerAccount(name, email, phone, password, reqRole);
-        if (res.pending) setInfo('Your account is pending Admin approval.');
       } else {
         await resetPassword(email);
         setInfo('Password reset link sent to your email.');
@@ -101,62 +94,10 @@ export const AuthGate: React.FC = () => {
           </div>
         </div>
 
-        <div className="mb-5 flex rounded-full border border-[#DCDCDC] bg-[#E2E2E2] p-1 text-xs font-bold">
-          <button
-            type="button"
-            onClick={() => setMode('login')}
-            className={`min-h-0 flex-1 rounded-full py-2 transition ${mode === 'login' ? 'bg-[#171717] text-white' : 'text-[#525252] hover:text-[#171717]'}`}
-          >
-            Sign In
-          </button>
-          <button
-            type="button"
-            onClick={() => setMode('signup')}
-            className={`min-h-0 flex-1 rounded-full py-2 transition ${mode === 'signup' ? 'bg-[#171717] text-white' : 'text-[#525252] hover:text-[#171717]'}`}
-          >
-            Register Staff
-          </button>
-        </div>
-
         {error && <div className="mb-3 rounded-2xl bg-[#EBD9D9] p-3 text-xs font-semibold text-[#6B2121]">{error}</div>}
         {info && <div className="mb-3 rounded-2xl bg-[#CDE8CF] p-3 text-xs font-semibold text-[#234E29]">{info}</div>}
 
         <form onSubmit={handleSubmit} className="space-y-3">
-          {mode === 'signup' && (
-            <>
-              <div className="relative">
-                <UserCheck className="absolute left-3.5 top-3 h-4 w-4 text-[#737373]" />
-                <input
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Full Name"
-                  className="w-full rounded-2xl border border-[#D4D4D4] bg-white py-2.5 pl-10 pr-3 text-sm"
-                />
-              </div>
-              <div className="relative">
-                <Phone className="absolute left-3.5 top-3 h-4 w-4 text-[#737373]" />
-                <input
-                  required
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="Mobile Number (+91...)"
-                  className="w-full rounded-2xl border border-[#D4D4D4] bg-white py-2.5 pl-10 pr-3 text-sm"
-                />
-              </div>
-              <select
-                value={reqRole}
-                onChange={(e) => setReqRole(e.target.value)}
-                className="w-full rounded-2xl border border-[#D4D4D4] bg-white px-3.5 py-2.5 text-sm"
-              >
-                <option value="Seller">Seller / Counter Staff</option>
-                <option value="Staff">Floor Staff</option>
-                <option value="Cashier">Cashier</option>
-                <option value="Repair Desk Manager">Repair Desk Manager</option>
-                <option value="Admin">Branch Admin</option>
-              </select>
-            </>
-          )}
           <div className="relative">
             <Mail className="absolute left-3.5 top-3 h-4 w-4 text-[#737373]" />
             <input
@@ -187,11 +128,11 @@ export const AuthGate: React.FC = () => {
             type="submit"
             className="w-full rounded-full bg-[#171717] py-2.5 text-sm font-bold text-white hover:bg-[#2A2A2A] disabled:opacity-60"
           >
-            {busy ? 'Please wait...' : mode === 'login' ? 'Sign In' : mode === 'signup' ? 'Request Account Approval' : 'Send Reset Link'}
+            {busy ? 'Please wait...' : mode === 'login' ? 'Sign In' : 'Send Reset Link'}
           </button>
         </form>
 
-        <div className="mt-4 text-center">
+        <div className="mt-4 space-y-2 text-center">
           <button
             type="button"
             onClick={() => setMode(mode === 'reset' ? 'login' : 'reset')}
@@ -199,6 +140,9 @@ export const AuthGate: React.FC = () => {
           >
             {mode === 'reset' ? 'Back to Sign In' : 'Forgot password?'}
           </button>
+          <p className="text-[11px] text-[#737373]">
+            Accounts are provisioned exclusively by the Super Admin inside Settings.
+          </p>
         </div>
       </div>
     </div>

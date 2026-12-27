@@ -1,6 +1,8 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { initializeApp, getApps } from 'firebase/app';
 import {
   User,
+  getAuth,
   onAuthStateChanged,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
@@ -21,7 +23,7 @@ import {
   limit
 } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
-import { auth, db, storage } from '../firebase/config';
+import { auth, db, storage, firebaseConfig } from '../firebase/config';
 import {
   AppNotification,
   AuditLogEntry,
@@ -365,6 +367,15 @@ interface MobiCartContextValue {
   lockGstPeriod: (period: string, arn: string, outputTax: number, itc: number) => Promise<void>;
   redeemStaffPoints: (points: number, itemLabel: string) => Promise<void>;
   approveUserAccount: (user: StaffUser, role: string, branchId: string, isCashHandler?: boolean) => Promise<void>;
+  createStaffUser: (params: {
+    name: string;
+    email: string;
+    phone: string;
+    password: string;
+    role: string;
+    branchId: string;
+    isCashHandler?: boolean;
+  }) => Promise<StaffUser>;
   toggleUserStatus: (user: StaffUser, status: 'approved' | 'disabled' | 'rejected') => Promise<void>;
   transferSuperAdmin: (targetUser: StaffUser) => Promise<void>;
   saveRoleDefinition: (role: RoleDefinition) => Promise<void>;
@@ -372,6 +383,12 @@ interface MobiCartContextValue {
   shiftAllRecordsToBranch: (targetBranchId: string) => Promise<{ totalUpdated: number; breakdown: Record<string, number> }>;
   resetOperationalData: () => Promise<{ totalDeleted: number; breakdown: Record<string, number>; skipped: Record<string, string> }>;
   clearRemindersAndNotifications: () => Promise<{ totalDeleted: number; breakdown: Record<string, number> }>;
+  exportFullBackupJson: () => Promise<{
+    filename: string;
+    totalRecords: number;
+    counts: Record<string, number>;
+    skipped: Record<string, string>;
+  }>;
   saveShopConfig: (cfg: ShopConfig) => Promise<void>;
   saveDealer: (dealer: Omit<Dealer, 'id'> & { id?: string }) => Promise<void>;
   saveDiagnosticReport: (device: PhoneDevice, report: NonNullable<PhoneDevice['diagnosticReport']>) => Promise<void>;
@@ -3690,6 +3707,77 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
   };
 
+  const createStaffUser = async (params: {
+    name: string;
+    email: string;
+    phone: string;
+    password: string;
+    role: string;
+    branchId: string;
+    isCashHandler?: boolean;
+  }): Promise<StaffUser> => {
+    if (!isSuperAdmin) {
+      throw new Error('Only Super Admin can create new user accounts.');
+    }
+    const cleanName = params.name.trim();
+    const cleanEmail = params.email.trim().toLowerCase();
+    const cleanPhone = params.phone.trim();
+    if (!cleanName || !cleanEmail || !params.password) {
+      throw new Error('Name, email, and password are required.');
+    }
+    if (params.password.length < 6) {
+      throw new Error('Password must be at least 6 characters.');
+    }
+
+    // Use a secondary Firebase app so creating a staff Auth account does NOT sign out the Super Admin
+    const secondaryApp =
+      getApps().find((a) => a.name === 'secondary-user-creator') ||
+      initializeApp(firebaseConfig, 'secondary-user-creator');
+    const secondaryAuth = getAuth(secondaryApp);
+    let newUid = '';
+    try {
+      const cred = await createUserWithEmailAndPassword(secondaryAuth, cleanEmail, params.password);
+      newUid = cred.user.uid;
+    } finally {
+      try {
+        await signOut(secondaryAuth);
+      } catch {
+        // ignore secondary signout errors
+      }
+    }
+
+    const matchedRole = [...roles, ...DEFAULT_ROLES].find(
+      (r) => r.name.toLowerCase() === params.role.toLowerCase()
+    );
+    const now = Date.now();
+    const profile: StaffUser = {
+      id: newUid,
+      name: cleanName,
+      email: cleanEmail,
+      phone: cleanPhone,
+      role: matchedRole?.name || params.role,
+      roleId: matchedRole?.id || 'role-seller',
+      branchId: params.branchId || 'ALL',
+      storeId: 'default',
+      status: 'approved',
+      isApproved: true,
+      isCashHandler: Boolean(params.isCashHandler),
+      pinCode: '1234',
+      createdAt: now,
+      approvedBy: currentUser?.name || 'Super Admin',
+      approvedAt: now
+    };
+    await setDoc(doc(db, Collections.USERS, newUid), stripUndefined(profile));
+    await logAudit({
+      action: 'STAFF_USER_CREATED',
+      module: 'Settings / User Management',
+      severity: 'warning',
+      branchId: profile.branchId,
+      summary: `Super Admin created user ${cleanName} (${cleanEmail}) with role ${profile.role}`
+    });
+    return profile;
+  };
+
   const toggleUserStatus = async (user: StaffUser, status: 'approved' | 'disabled' | 'rejected') => {
     if (status !== 'approved') {
       const check = canDeactivateUser(user, users);
@@ -3908,6 +3996,77 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       summary: `Cleared ${totalDeleted} reminder(s) & notification(s) (${Object.entries(breakdown).map(([k, v]) => `${k}: ${v}`).join(', ') || 'none'})`
     });
     return { totalDeleted, breakdown };
+  };
+
+  const exportFullBackupJson = async (): Promise<{
+    filename: string;
+    totalRecords: number;
+    counts: Record<string, number>;
+    skipped: Record<string, string>;
+  }> => {
+    if (!isAdmin && !isSuperAdmin) {
+      throw new Error('Only Admin or Super Admin can export a full database backup.');
+    }
+    const allCollections = Array.from(new Set<string>(Object.values(Collections)));
+    const data: Record<string, unknown[]> = {};
+    const counts: Record<string, number> = {};
+    const skipped: Record<string, string> = {};
+    let totalRecords = 0;
+
+    for (const colName of allCollections) {
+      try {
+        const snap = await getDocs(collection(db, colName));
+        const docs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        data[colName] = docs;
+        counts[colName] = docs.length;
+        totalRecords += docs.length;
+      } catch (err) {
+        skipped[colName] = err instanceof Error ? err.message : 'Read denied';
+      }
+    }
+
+    const now = new Date();
+    const stamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}_${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}`;
+    const filename = `MobiCart_Full_Backup_${stamp}.json`;
+    const payload = JSON.stringify(
+      {
+        metadata: {
+          application: 'MobiCart / Prime Mobile Store',
+          projectId: firebaseConfig.projectId,
+          exportedAt: now.getTime(),
+          exportedAtIso: now.toISOString(),
+          exportedBy: currentUser?.name || currentUser?.email || 'Admin',
+          exportedByEmail: currentUser?.email || '',
+          totalRecords,
+          collectionCount: Object.keys(counts).length,
+          counts,
+          skipped
+        },
+        collections: data
+      },
+      null,
+      2
+    );
+
+    const blob = new Blob([payload], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+
+    await logAudit({
+      action: 'FULL_BACKUP_EXPORTED',
+      module: 'Settings / Backup',
+      severity: 'info',
+      branchId: 'ALL',
+      summary: `Exported full JSON backup (${totalRecords} record(s) across ${Object.keys(counts).length} collection(s))`
+    });
+
+    return { filename, totalRecords, counts, skipped };
   };
 
   const saveShopConfig = async (cfg: ShopConfig) => {
@@ -4152,6 +4311,7 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         lockGstPeriod,
         redeemStaffPoints,
         approveUserAccount,
+        createStaffUser,
         toggleUserStatus,
         transferSuperAdmin,
         saveRoleDefinition,
@@ -4159,6 +4319,7 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         shiftAllRecordsToBranch,
         resetOperationalData,
         clearRemindersAndNotifications,
+        exportFullBackupJson,
         saveShopConfig,
         saveDealer,
         saveDiagnosticReport,
