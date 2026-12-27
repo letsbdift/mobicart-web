@@ -1,6 +1,6 @@
 {
   "hosting": {
-    "site": "mkcommunication",
+    "site": "mkcommunication-pos",
     "public": "dist",
     "ignore": [
       "firebase.json",
