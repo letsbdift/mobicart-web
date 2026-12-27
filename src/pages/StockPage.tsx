@@ -57,8 +57,9 @@ import {
   printThermalStickerLabels
 } from '../components/StockManagementModals';
 import { BranchTransfersTab, groupStockTransfersToBatches } from '../components/BranchTransfersTab';
+import { EodStockAuditTab } from '../components/EodStockAuditTab';
 
-type MainTab = 'overview' | 'transfers' | 'labels';
+type MainTab = 'overview' | 'transfers' | 'labels' | 'audit';
 type PrimaryStatusTab = 'all' | 'ready' | 'transit' | 'sold';
 type ChannelFilterKey = 'none' | 'share' | 'dealer';
 type BulkStatusOption = 'Ready to Sell' | 'Under Repair' | 'Reserved' | 'Sold';
@@ -174,8 +175,16 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
     showToast
   } = useMobiCart();
 
-  // Three main tabs: Stock Overview, Branch Transfers, Label Studio
-  const [mainTab, setMainTab] = useState<MainTab>(initialTab === 'labels' ? 'labels' : 'overview');
+  // Four main tabs: Stock Overview, Branch Transfers, Label Studio, EOD Stock Audit
+  const [mainTab, setMainTab] = useState<MainTab>(
+    initialTab === 'labels'
+      ? 'labels'
+      : initialTab === 'audit'
+        ? 'audit'
+        : initialTab === 'shifts'
+          ? 'transfers'
+          : 'overview'
+  );
   const [focusSendTick] = useState(0);
 
   // Real inventory records from Firestore (no dummy data, no duplicates)
@@ -957,10 +966,21 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
           >
             Label Studio
           </button>
+          <button
+            type="button"
+            onClick={() => setMainTab('audit')}
+            className={`min-h-0 rounded-lg px-4 py-1.5 text-xs font-semibold transition ${
+              mainTab === 'audit' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            EOD Stock Audit
+          </button>
         </div>
       </div>
 
-      {mainTab === 'transfers' ? (
+      {mainTab === 'audit' ? (
+        <EodStockAuditTab />
+      ) : mainTab === 'transfers' ? (
         <BranchTransfersTab
           stockTransfers={stockTransfers}
           devices={allDbDevices}
