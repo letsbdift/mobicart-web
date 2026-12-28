@@ -8,9 +8,36 @@ import type {
   PhoneDevice,
   SavedInvoiceTemplate,
   ShopConfig,
+  ThermalTemplateSettings,
   Transaction
 } from '../types/models';
 import { formatCurrency, formatDate } from './gstAndMath';
+
+export const DEFAULT_THERMAL_SETTINGS: ThermalTemplateSettings = {
+  paperWidthMm: 80,
+  showLogo: true,
+  logoSize: 'medium',
+  fontSize: 'standard',
+  showBusinessDetails: true,
+  showCustomerDetails: true,
+  showImei: true,
+  showGstBreakdown: true,
+  showAmountInWords: true,
+  showPaymentDetails: true,
+  showTerms: true,
+  showSignature: true,
+  showFooterContact: true,
+  copyTitle: 'ORIGINAL'
+};
+
+export function getThermalSettings(cfg: InvoiceTemplateConfig): ThermalTemplateSettings {
+  const widthFromPaper: 58 | 80 = cfg.paperSize === 'Thermal 58mm' ? 58 : 80;
+  return {
+    ...DEFAULT_THERMAL_SETTINGS,
+    paperWidthMm: cfg.thermal?.paperWidthMm === 58 ? 58 : cfg.thermal?.paperWidthMm === 80 ? 80 : widthFromPaper,
+    ...(cfg.thermal || {})
+  };
+}
 
 export const INVOICE_DOC_TYPES: { key: InvoiceDocType; label: string; short: string; defaultTitle: string; defaultPrefix: string }[] = [
   { key: 'sales_invoice', label: 'Sales Invoice', short: 'Sales', defaultTitle: 'TAX / RETAIL INVOICE', defaultPrefix: 'INV' },
@@ -191,24 +218,30 @@ export function getPredefinedTemplates(shop: ShopConfig, docType: InvoiceDocType
     },
     {
       id: `builtin-compact-${docType}`,
-      name: 'Compact',
+      name: 'Thermal',
       docType,
       builtIn: true,
       updatedAt: 0,
       config: {
         ...base,
-        layoutStyle: 'standard',
-        primaryColor: '#1E2E42',
-        secondaryColor: '#64748B',
+        layoutStyle: 'thermal',
+        titleLabel: 'TAX INVOICE',
+        primaryColor: '#000000',
+        secondaryColor: '#000000',
         fontFamily: 'mono',
-        headerStyle: 'split',
-        logoPosition: 'left',
+        headerStyle: 'centered',
+        logoPosition: 'center',
         tableStyle: 'minimal',
         borderStyle: 'light',
-        footerStyle: 'minimal',
+        footerStyle: 'bordered',
         marginSize: 'compact',
         sectionSpacing: 'compact',
-        paperSize: 'A5',
+        paperSize: 'Thermal 80mm',
+        orientation: 'portrait',
+        thermal: { ...DEFAULT_THERMAL_SETTINGS },
+        termsText: 'Goods once sold will not be taken back. Warranty as per applicable policy. Subject to local jurisdiction.',
+        thankYouMessage: 'THANK YOU FOR YOUR BUSINESS!',
+        customFooter: 'VISIT AGAIN',
         fields: { ...base.fields, productImage: false }
       }
     }
@@ -343,6 +376,7 @@ function mergeConfig(base: InvoiceTemplateConfig, override: Partial<InvoiceTempl
     fields: { ...base.fields, ...(override.fields || {}) },
     payment: { ...base.payment, ...(override.payment || {}) },
     columnWidths: { ...base.columnWidths, ...(override.columnWidths || {}) },
+    thermal: override.thermal ? { ...DEFAULT_THERMAL_SETTINGS, ...override.thermal } : base.thermal,
     sectionOrder: override.sectionOrder?.length ? override.sectionOrder : base.sectionOrder
   };
 }
@@ -370,17 +404,42 @@ export interface PrintableInvoiceData {
   docType: InvoiceDocType;
   invoiceNumber: string;
   dateMs: number;
+  branchName?: string;
+  placeOfSupply?: string;
+  salespersonName?: string;
   partyName: string;
   partyPhone: string;
+  partyAddress?: string;
   partyGstin?: string;
-  items: { name: string; imei?: string; qty: number; rate: number; amount: number; imageUrl?: string }[];
+  items: {
+    name: string;
+    brand?: string;
+    model?: string;
+    ram?: string;
+    storage?: string;
+    color?: string;
+    imei?: string;
+    hsn?: string;
+    qty: number;
+    rate: number;
+    gstRate?: number;
+    amount: number;
+    imageUrl?: string;
+  }[];
   subtotal: number;
   discount: number;
+  additionalCharges?: number;
   gstAmount: number;
+  cgstAmount?: number;
+  sgstAmount?: number;
+  igstAmount?: number;
   gstLabel?: string;
   grandTotal: number;
   paidAmount: number;
   dueAmount: number;
+  cashAmount?: number;
+  upiAmount?: number;
+  cardAmount?: number;
   paymentMode: string;
   paymentStatus: string;
   warrantyDays?: number;
@@ -457,51 +516,107 @@ export function getSampleInvoiceData(docType: InvoiceDocType, cfg: InvoiceTempla
     docType: 'sales_invoice',
     invoiceNumber: invNum,
     dateMs: Date.now(),
+    branchName: branch?.name || cfg.businessName,
+    placeOfSupply: cfg.stateCode ? `${cfg.stateCode}` : '29 (Karnataka)',
+    salespersonName: 'Rahul',
     partyName: 'Rahul Sharma',
     partyPhone: '+91 98765 43210',
+    partyAddress: 'KB Extension, Davanagere',
     partyGstin: '',
-    items: [{ name: 'Apple iPhone 15 Pro (8/256 GB · Natural Titanium)', imei: '356789110001234', qty: 1, rate: 76000, amount: 76000 }],
+    items: [
+      {
+        name: 'Apple iPhone 15 Pro (8/256 GB · Natural Titanium)',
+        brand: 'Apple',
+        model: 'iPhone 15 Pro',
+        ram: '8 GB',
+        storage: '256 GB',
+        color: 'Natural Titanium',
+        imei: '356789110001234',
+        hsn: '8517',
+        qty: 1,
+        rate: 76000,
+        gstRate: 18,
+        amount: 76000
+      }
+    ],
     subtotal: 76000,
     discount: 1100,
+    additionalCharges: 0,
     gstAmount: 1678,
+    cgstAmount: 839,
+    sgstAmount: 839,
+    igstAmount: 0,
     gstLabel: 'GST (Sec 32(5) Margin Scheme)',
     grandTotal: 74900,
     paidAmount: 74900,
     dueAmount: 0,
+    cashAmount: 24900,
+    upiAmount: 50000,
+    cardAmount: 0,
     paymentMode: 'Split (Cash+UPI)',
     paymentStatus: 'PAID',
     warrantyDays: 7
   };
 }
 
+export function resolvePaymentStatusLabel(data: PrintableInvoiceData): 'PAID' | 'PARTIALLY PAID' | 'UNPAID' {
+  const total = Number(data.grandTotal || 0);
+  const paid = Number(data.paidAmount || 0);
+  const due = Number(data.dueAmount || Math.max(0, total - paid));
+  if (total > 0 && paid <= 0) return 'UNPAID';
+  if (due > 0.5 && paid > 0) return 'PARTIALLY PAID';
+  return 'PAID';
+}
+
 export function buildInvoiceFromTransaction(txn: Transaction, dev?: PhoneDevice): PrintableInvoiceData {
   const subtotal = (txn.amount || 0) + (txn.discount || 0);
+  const gstAmt = txn.gstAmount || 0;
+  const igst = txn.igstAmount || 0;
+  const cgst = txn.cgstAmount ?? (igst > 0 ? 0 : gstAmt / 2);
+  const sgst = txn.sgstAmount ?? (igst > 0 ? 0 : gstAmt / 2);
   return {
     docType: 'sales_invoice',
     invoiceNumber: txn.invoiceNumber,
     dateMs: txn.timestamp,
+    branchName: dev?.DefaultLocation || undefined,
+    placeOfSupply: txn.placeOfSupply || undefined,
+    salespersonName: txn.staffName || undefined,
     partyName: txn.partyName || 'Walk-in Customer',
-    partyPhone: txn.partyPhone || '-',
+    partyPhone: txn.partyPhone || '',
     partyGstin: txn.partyGstin || '',
     items: [
       {
         name: dev ? `${dev.brand} ${dev.model}${dev.storage ? ` (${dev.ram ? `${dev.ram}/` : ''}${dev.storage})` : ''}` : txn.itemTitle,
+        brand: dev?.brand,
+        model: dev?.model,
+        ram: dev?.ram,
+        storage: dev?.storage,
+        color: dev?.color,
         imei: txn.imei,
+        hsn: txn.hsnCode || '8517',
         qty: txn.itemCount || 1,
-        rate: subtotal,
+        rate: subtotal / Math.max(1, txn.itemCount || 1),
+        gstRate: txn.gstTreatment === 'margin_scheme' ? 18 : gstAmt > 0 ? 18 : 0,
         amount: subtotal,
         imageUrl: dev?.devicePhotoUrls?.[0]
       }
     ],
     subtotal,
     discount: txn.discount || 0,
-    gstAmount: txn.gstAmount || 0,
+    additionalCharges: 0,
+    gstAmount: gstAmt,
+    cgstAmount: cgst,
+    sgstAmount: sgst,
+    igstAmount: igst,
     gstLabel: txn.gstTreatment === 'margin_scheme' ? 'GST (Sec 32(5) Margin Scheme)' : 'GST (18%)',
     grandTotal: txn.amount || 0,
     paidAmount: txn.paidAmount || 0,
     dueAmount: txn.dueAmount || 0,
+    cashAmount: txn.cashAmount || 0,
+    upiAmount: txn.upiAmount || 0,
+    cardAmount: txn.cardAmount || 0,
     paymentMode: txn.paymentMode || '',
-    paymentStatus: txn.paymentStatus || (txn.dueAmount > 0 ? 'DUE' : 'PAID'),
+    paymentStatus: txn.paymentStatus || (txn.dueAmount > 0 ? (txn.paidAmount > 0 ? 'PARTIALLY PAID' : 'UNPAID') : 'PAID'),
     warrantyDays: txn.warrantyDays
   };
 }
@@ -545,18 +660,19 @@ function buildVyaparGridHtml(cfg: InvoiceTemplateConfig, data: PrintableInvoiceD
   const logoHtml = cfg.logoUrl
     ? `<img src="${escapeHtml(cfg.logoUrl)}" style="width:${isA5 ? '40px' : '54px'};height:${isA5 ? '40px' : '54px'};object-fit:contain;border:1px solid #333;padding:2px;" />`
     : `<div style="width:${isA5 ? '40px' : '54px'};height:${isA5 ? '40px' : '54px'};border:1px solid #333;display:flex;align-items:center;justify-content:center;font-size:8px;font-weight:700;color:#555;flex-shrink:0;">LOGO</div>`;
-  const minSheetH = isA5 ? (orient === 'landscape' ? '128mm' : '188mm') : (orient === 'landscape' ? '186mm' : '268mm');
-  const fillerH = isA5 ? (orient === 'landscape' ? '26mm' : '68mm') : (orient === 'landscape' ? '58mm' : '115mm');
+  const minSheetH = isA5 ? (orient === 'landscape' ? '118mm' : '176mm') : (orient === 'landscape' ? '174mm' : '256mm');
+  const fillerH = isA5 ? (orient === 'landscape' ? '16mm' : '50mm') : (orient === 'landscape' ? '40mm' : '88mm');
 
   return `<!doctype html><html><head><meta charset="utf-8" /><title>${escapeHtml(data.invoiceNumber)} - Tax Invoice</title>
   <style>
-    @page { size: ${getPrintPageSizeCss(cfg)}; margin: ${isA5 ? '7mm' : '10mm'}; }
+    @page { size: ${getPrintPageSizeCss(cfg)}; margin: ${isA5 ? '6mm' : '8mm'}; }
     * { box-sizing: border-box; }
-    body { font-family: Arial, Helvetica, sans-serif; color: #111; background: #fff; margin: 0; font-size: ${isA5 ? '9px' : '11px'}; }
-    h1 { text-align: center; font-size: ${isA5 ? '14px' : '18px'}; margin: 0 0 ${isA5 ? '4px' : '8px'}; letter-spacing: 0.4px; }
-    .frame { border: 1.5px solid #111; display: flex; flex-direction: column; min-height: ${minSheetH}; }
-    table { width: 100%; border-collapse: collapse; }
-    th, td { border: 1px solid #222; padding: ${isA5 ? '3px 4px' : '5px 6px'}; vertical-align: top; }
+    html, body { width: 100%; max-width: 100%; overflow: hidden; margin: 0; padding: 0; }
+    body { font-family: Arial, Helvetica, sans-serif; color: #111; background: #fff; font-size: ${isA5 ? '8.5px' : '10.5px'}; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    h1 { text-align: center; font-size: ${isA5 ? '13px' : '16px'}; margin: 0 0 ${isA5 ? '4px' : '6px'}; letter-spacing: 0.4px; }
+    .frame { width: 100%; border: 1.5px solid #111; display: flex; flex-direction: column; min-height: ${minSheetH}; }
+    table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+    th, td { border: 1px solid #222; padding: ${isA5 ? '2.5px 3.5px' : '4px 5px'}; vertical-align: top; overflow-wrap: anywhere; word-break: break-word; }
     .bt0 { border-top: 0 !important; }
     .bl0 { border-left: 0 !important; }
     .br0 { border-right: 0 !important; }
@@ -749,17 +865,18 @@ function buildRetailLandscapeHtml(cfg: InvoiceTemplateConfig, data: PrintableInv
   const dateTimeStr = new Date(data.dateMs).toLocaleString('en-IN', {
     day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'
   });
-  const minSheetH = isA5 ? (orient === 'landscape' ? '132mm' : '192mm') : (orient === 'landscape' ? '190mm' : '272mm');
-  const fillerH = isA5 ? '26mm' : '64mm';
+  const minSheetH = isA5 ? (orient === 'landscape' ? '120mm' : '180mm') : (orient === 'landscape' ? '176mm' : '256mm');
+  const fillerH = isA5 ? '18mm' : '44mm';
 
   return `<!doctype html><html><head><meta charset="utf-8" /><title>${escapeHtml(data.invoiceNumber)} - Retail Tax Invoice</title>
   <style>
-    @page { size: ${getPrintPageSizeCss(cfg)}; margin: ${isA5 ? '6mm' : '8mm'}; }
+    @page { size: ${getPrintPageSizeCss(cfg)}; margin: ${isA5 ? '5mm' : '7mm'}; }
     * { box-sizing: border-box; }
-    body { font-family: Arial, Helvetica, sans-serif; color: #111; background: #fff; margin: 0; font-size: ${isA5 ? '8px' : '10px'}; }
-    .frame { border: 1.5px solid #222; display: flex; flex-direction: column; min-height: ${minSheetH}; }
-    table { width: 100%; border-collapse: collapse; }
-    th, td { border: 1px solid #374151; padding: ${isA5 ? '3px 3px' : '4.5px 6px'}; vertical-align: top; }
+    html, body { width: 100%; max-width: 100%; overflow: hidden; margin: 0; padding: 0; }
+    body { font-family: Arial, Helvetica, sans-serif; color: #111; background: #fff; font-size: ${isA5 ? '7.5px' : '9.5px'}; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .frame { width: 100%; border: 1.5px solid #222; display: flex; flex-direction: column; min-height: ${minSheetH}; }
+    table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+    th, td { border: 1px solid #374151; padding: ${isA5 ? '2.5px 3px' : '4px 5px'}; vertical-align: top; overflow-wrap: anywhere; word-break: break-word; }
     .hdr-tbl td { border: 0; padding: 1px 3px; font-size: ${isA5 ? '7px' : '9px'}; }
     .bt0 { border-top: 0 !important; }
     .bl0 { border-left: 0 !important; }
@@ -902,15 +1019,216 @@ function buildRetailLandscapeHtml(cfg: InvoiceTemplateConfig, data: PrintableInv
   </body></html>`;
 }
 
+export function buildThermalReceiptHtml(cfg: InvoiceTemplateConfig, data: PrintableInvoiceData): string {
+  const th = getThermalSettings(cfg);
+  const wMm = th.paperWidthMm;
+  const is58 = wMm === 58;
+  const padMm = is58 ? 2.5 : 3.5;
+  const basePx =
+    th.fontSize === 'compact' ? (is58 ? 8.5 : 9.5) : th.fontSize === 'large' ? (is58 ? 10.5 : 12) : is58 ? 9.5 : 10.5;
+  const logoPx = th.logoSize === 'small' ? 28 : th.logoSize === 'large' ? 52 : 38;
+  const dateTimeStr = new Date(data.dateMs).toLocaleString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit'
+  });
+  const statusLabel = resolvePaymentStatusLabel(data);
+  const totalTax = Math.max(0, data.gstAmount || 0);
+  const igstAmt = Math.max(0, data.igstAmount || 0);
+  const cgstAmt = data.cgstAmount ?? (igstAmt > 0 ? 0 : totalTax / 2);
+  const sgstAmt = data.sgstAmount ?? (igstAmt > 0 ? 0 : totalTax / 2);
+  const taxableAmt = Math.max(0, data.grandTotal - totalTax);
+  const fullRate = taxableAmt > 0 && totalTax > 0 ? Math.round((totalTax / taxableAmt) * 1000) / 10 : 0;
+  const halfRate = Math.round((fullRate / 2) * 100) / 100;
+  const cashAmt = Math.max(0, data.cashAmount || 0);
+  const upiAmt = Math.max(0, data.upiAmount || 0);
+  const cardAmt = Math.max(0, data.cardAmount || 0);
+  const hasSplitDetail = cashAmt > 0 || upiAmt > 0 || cardAmt > 0;
+  const stateText = data.placeOfSupply || (cfg.stateCode ? `${cfg.stateCode}` : '');
+
+  const itemsHtml = data.items
+    .map((it, idx) => {
+      const specs = [it.ram && it.storage ? `${it.ram}/${it.storage}` : it.storage || it.ram || '', it.color || '']
+        .filter(Boolean)
+        .join(' | ');
+      const titleLine = it.brand && it.model ? `${it.brand} ${it.model}` : it.name;
+      return `<div class="item">
+        <div class="b">${idx + 1}. ${escapeHtml(titleLine)}</div>
+        ${specs ? `<div class="sub">${escapeHtml(specs)}</div>` : ''}
+        ${th.showImei && it.imei ? `<div class="sub mono">IMEI: ${escapeHtml(it.imei)}</div>` : ''}
+        <div class="sub">HSN: ${escapeHtml(it.hsn || '8517')}${it.gstRate ? ` · GST ${it.gstRate}%` : ''}</div>
+        <div class="row b">
+          <span>${it.qty} × ${escapeHtml(formatCurrency(it.rate))}</span>
+          <span>${escapeHtml(formatCurrency(it.amount))}</span>
+        </div>
+      </div>`;
+    })
+    .join('<div class="dash"></div>');
+
+  return `<!doctype html><html><head><meta charset="utf-8" /><title>${escapeHtml(data.invoiceNumber)} - Receipt</title>
+  <style>
+    @page { size: ${wMm}mm auto; margin: 0; }
+    * { box-sizing: border-box; }
+    html, body {
+      width: ${wMm}mm;
+      max-width: ${wMm}mm;
+      margin: 0;
+      padding: 0;
+      background: #fff;
+      color: #000;
+      font-family: "Courier New", Courier, monospace;
+      font-size: ${basePx}px;
+      line-height: 1.32;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    .receipt { width: ${wMm}mm; padding: ${padMm}mm ${padMm}mm ${padMm + 2}mm; overflow-wrap: anywhere; word-break: break-word; }
+    .c { text-align: center; }
+    .r { text-align: right; }
+    .b { font-weight: 700; }
+    .mono { font-family: "Courier New", Courier, monospace; }
+    .sub { font-size: ${Math.max(7.5, basePx - 1)}px; padding-left: 10px; }
+    .dash { border-top: 1px dashed #000; margin: 5px 0; }
+    .solid { border-top: 1.5px solid #000; margin: 5px 0; }
+    .row { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
+    .row > span:last-child { white-space: nowrap; text-align: right; }
+    .title { font-size: ${basePx + 2.5}px; font-weight: 800; letter-spacing: 0.4px; }
+    .grand { font-size: ${basePx + 3}px; font-weight: 900; padding: 3px 0; }
+    .item { padding: 2px 0; }
+    .logo { max-height: ${logoPx}px; max-width: ${wMm - padMm * 2 - 4}mm; object-fit: contain; filter: grayscale(100%) contrast(150%); display: block; margin: 0 auto 3px; }
+    .copy { font-size: ${Math.max(7, basePx - 1.5)}px; font-weight: 700; letter-spacing: 0.6px; border: 1px solid #000; display: inline-block; padding: 0 5px; margin-bottom: 3px; }
+    .sig { margin-top: 18px; border-top: 1px dashed #000; display: inline-block; min-width: 70%; padding-top: 2px; font-size: ${Math.max(7.5, basePx - 1)}px; }
+  </style></head><body>
+  <div class="receipt">
+    ${
+      th.showBusinessDetails
+        ? `<div class="c">
+            ${th.showLogo && cfg.logoUrl ? `<img src="${escapeHtml(cfg.logoUrl)}" class="logo" alt="Logo" />` : ''}
+            <div class="b" style="font-size:${basePx + 2}px;text-transform:uppercase;">${escapeHtml(cfg.businessName)}</div>
+            ${cfg.address ? `<div>${escapeHtml(cfg.address)}</div>` : ''}
+            ${cfg.phone ? `<div>Ph: ${escapeHtml(cfg.phone)}</div>` : ''}
+            ${cfg.email ? `<div>${escapeHtml(cfg.email)}</div>` : ''}
+            ${cfg.gstin ? `<div class="b">GSTIN: ${escapeHtml(cfg.gstin)}</div>` : ''}
+            ${cfg.stateCode ? `<div>State Code: ${escapeHtml(cfg.stateCode)}</div>` : ''}
+          </div><div class="dash"></div>`
+        : ''
+    }
+
+    <div class="c">
+      ${th.copyTitle ? `<div class="copy">${escapeHtml(th.copyTitle)}</div><br/>` : ''}
+      <div class="title">TAX INVOICE</div>
+    </div>
+    <div style="margin-top:3px;">
+      <div class="row"><span>Inv No:</span><span class="b">${escapeHtml(data.invoiceNumber)}</span></div>
+      <div class="row"><span>Date:</span><span>${escapeHtml(dateTimeStr)}</span></div>
+      ${data.branchName ? `<div class="row"><span>Branch:</span><span>${escapeHtml(data.branchName)}</span></div>` : ''}
+      ${stateText ? `<div class="row"><span>Place of Supply:</span><span>${escapeHtml(stateText)}</span></div>` : ''}
+      ${data.salespersonName ? `<div class="row"><span>Salesperson:</span><span>${escapeHtml(data.salespersonName)}</span></div>` : ''}
+    </div>
+
+    ${
+      th.showCustomerDetails && (data.partyName || data.partyPhone || data.partyAddress || data.partyGstin)
+        ? `<div class="dash"></div>
+           <div class="b">CUSTOMER</div>
+           ${data.partyName ? `<div>${escapeHtml(data.partyName)}</div>` : ''}
+           ${data.partyPhone ? `<div>Ph: ${escapeHtml(data.partyPhone)}</div>` : ''}
+           ${data.partyAddress ? `<div>${escapeHtml(data.partyAddress)}</div>` : ''}
+           ${data.partyGstin ? `<div>GSTIN: ${escapeHtml(data.partyGstin)}</div>` : ''}`
+        : ''
+    }
+
+    <div class="solid"></div>
+    ${itemsHtml}
+    <div class="solid"></div>
+
+    <div>
+      <div class="row"><span>Subtotal</span><span>${escapeHtml(formatCurrency(data.subtotal))}</span></div>
+      ${data.discount > 0 ? `<div class="row"><span>Discount</span><span>-${escapeHtml(formatCurrency(data.discount))}</span></div>` : ''}
+      ${(data.additionalCharges || 0) > 0 ? `<div class="row"><span>Other Charges</span><span>${escapeHtml(formatCurrency(data.additionalCharges || 0))}</span></div>` : ''}
+      <div class="dash"></div>
+      <div class="row grand"><span>GRAND TOTAL</span><span>${escapeHtml(formatCurrency(data.grandTotal))}</span></div>
+      <div class="dash"></div>
+      <div class="row"><span>Received</span><span>${escapeHtml(formatCurrency(data.paidAmount))}</span></div>
+      <div class="row b"><span>Balance</span><span>${escapeHtml(formatCurrency(data.dueAmount))}</span></div>
+    </div>
+
+    ${
+      th.showAmountInWords
+        ? `<div class="dash"></div><div style="font-size:${Math.max(7.5, basePx - 1)}px;"><strong>In Words:</strong> ${escapeHtml(numberToIndianWords(data.grandTotal))}</div>`
+        : ''
+    }
+
+    ${
+      th.showPaymentDetails
+        ? `<div class="dash"></div>
+           <div class="b">PAYMENT DETAILS</div>
+           <div class="row"><span>Mode</span><span>${escapeHtml(data.paymentMode || 'Cash')}</span></div>
+           ${hasSplitDetail && cashAmt > 0 ? `<div class="row"><span>Cash</span><span>${escapeHtml(formatCurrency(cashAmt))}</span></div>` : ''}
+           ${hasSplitDetail && upiAmt > 0 ? `<div class="row"><span>Wallet / UPI</span><span>${escapeHtml(formatCurrency(upiAmt))}</span></div>` : ''}
+           ${hasSplitDetail && cardAmt > 0 ? `<div class="row"><span>Card</span><span>${escapeHtml(formatCurrency(cardAmt))}</span></div>` : ''}
+           <div class="row b"><span>Status</span><span>${statusLabel}</span></div>`
+        : ''
+    }
+
+    ${
+      th.showGstBreakdown && totalTax > 0
+        ? `<div class="dash"></div>
+           <div class="b">GST SUMMARY</div>
+           <div class="row"><span>Taxable Amt</span><span>${escapeHtml(formatCurrency(taxableAmt))}</span></div>
+           ${
+             igstAmt > 0
+               ? `<div class="row"><span>IGST (${fullRate}%)</span><span>${escapeHtml(formatCurrency(igstAmt))}</span></div>`
+               : `<div class="row"><span>CGST (${halfRate}%)</span><span>${escapeHtml(formatCurrency(cgstAmt))}</span></div>
+                  <div class="row"><span>SGST (${halfRate}%)</span><span>${escapeHtml(formatCurrency(sgstAmt))}</span></div>`
+           }
+           <div class="row b"><span>Total Tax</span><span>${escapeHtml(formatCurrency(totalTax))}</span></div>`
+        : ''
+    }
+
+    ${
+      th.showTerms && cfg.termsText
+        ? `<div class="dash"></div>
+           <div style="font-size:${Math.max(7, basePx - 1.5)}px;">
+             <div class="b">TERMS &amp; CONDITIONS</div>
+             <div>${escapeHtml(cfg.termsText)}</div>
+           </div>`
+        : ''
+    }
+
+    ${
+      th.showSignature
+        ? `<div class="dash"></div>
+           <div class="c">
+             <div style="font-size:${Math.max(7.5, basePx - 1)}px;">For ${escapeHtml(cfg.businessName)}</div>
+             ${cfg.signatureUrl ? `<img src="${escapeHtml(cfg.signatureUrl)}" style="max-height:28px;max-width:60%;margin:4px auto 0;display:block;filter:grayscale(100%) contrast(150%);" />` : ''}
+             <div class="sig">Authorised Signatory</div>
+           </div>`
+        : ''
+    }
+
+    <div class="dash"></div>
+    <div class="c" style="font-size:${Math.max(7.5, basePx - 0.5)}px;">
+      <div class="b">${escapeHtml(cfg.thankYouMessage || 'THANK YOU FOR YOUR BUSINESS!')}</div>
+      ${cfg.customFooter ? `<div class="b">${escapeHtml(cfg.customFooter)}</div>` : ''}
+      ${th.showFooterContact && cfg.phone ? `<div style="margin-top:2px;">${escapeHtml(cfg.phone)}</div>` : ''}
+    </div>
+  </div>
+  </body></html>`;
+}
+
 export function printInvoiceFromTemplate(cfg: InvoiceTemplateConfig, data: PrintableInvoiceData) {
-  const isThermal = cfg.paperSize === 'Thermal 80mm' || cfg.paperSize === 'Thermal 58mm';
-  const thermalMm = cfg.paperSize === 'Thermal 58mm' ? 58 : 80;
+  const isThermal = cfg.layoutStyle === 'thermal' || cfg.paperSize === 'Thermal 80mm' || cfg.paperSize === 'Thermal 58mm';
+  const thermalMm = cfg.layoutStyle === 'thermal' ? getThermalSettings(cfg).paperWidthMm : cfg.paperSize === 'Thermal 58mm' ? 58 : 80;
   const customHtml =
-    cfg.layoutStyle === 'vyapar_grid'
-      ? buildVyaparGridHtml(cfg, data)
-      : cfg.layoutStyle === 'retail_landscape'
-        ? buildRetailLandscapeHtml(cfg, data)
-        : null;
+    cfg.layoutStyle === 'thermal'
+      ? buildThermalReceiptHtml(cfg, data)
+      : cfg.layoutStyle === 'vyapar_grid'
+        ? buildVyaparGridHtml(cfg, data)
+        : cfg.layoutStyle === 'retail_landscape'
+          ? buildRetailLandscapeHtml(cfg, data)
+          : null;
   if (customHtml) {
     const iframe = document.createElement('iframe');
     iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
@@ -1097,6 +1415,198 @@ export function printInvoiceFromTemplate(cfg: InvoiceTemplateConfig, data: Print
 }
 
 export function downloadInvoiceSamplePdf(cfg: InvoiceTemplateConfig, data: PrintableInvoiceData) {
+  if (cfg.layoutStyle === 'thermal') {
+    const th = getThermalSettings(cfg);
+    const wMm = th.paperWidthMm;
+    const pad = wMm === 58 ? 2.5 : 3.5;
+    const contentW = wMm - pad * 2;
+    const fs = th.fontSize === 'compact' ? 6.5 : th.fontSize === 'large' ? 8.2 : 7.3;
+    const lh = fs * 0.48 + 1.2;
+
+    // Pre-calculate dynamic receipt height so PDF fits cleanly on a single roll page
+    const estHeight = Math.max(
+      110,
+      78 +
+        data.items.length * 22 +
+        (th.showBusinessDetails ? 26 : 0) +
+        (th.showCustomerDetails ? 18 : 0) +
+        (th.showAmountInWords ? 14 : 0) +
+        (th.showPaymentDetails ? 20 : 0) +
+        (th.showGstBreakdown && data.gstAmount > 0 ? 20 : 0) +
+        (th.showTerms && cfg.termsText ? 18 : 0) +
+        (th.showSignature ? 18 : 0)
+    );
+
+    const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: [wMm, estHeight] });
+    doc.setFont('courier', 'normal');
+    doc.setTextColor(0, 0, 0);
+    let y = pad + 3;
+
+    const dash = () => {
+      doc.setLineDashPattern([1, 1], 0);
+      doc.setDrawColor(0, 0, 0);
+      doc.setLineWidth(0.2);
+      doc.line(pad, y, wMm - pad, y);
+      doc.setLineDashPattern([], 0);
+      y += 3;
+    };
+    const row = (l: string, r: string, bold = false, size = fs) => {
+      doc.setFont('courier', bold ? 'bold' : 'normal');
+      doc.setFontSize(size);
+      doc.text(l, pad, y);
+      doc.text(r, wMm - pad, y, { align: 'right' });
+      y += lh;
+    };
+    const wrapCenter = (txt: string, bold = false, size = fs) => {
+      if (!txt) return;
+      doc.setFont('courier', bold ? 'bold' : 'normal');
+      doc.setFontSize(size);
+      const lines = doc.splitTextToSize(txt, contentW) as string[];
+      lines.forEach((ln) => {
+        doc.text(ln, wMm / 2, y, { align: 'center' });
+        y += lh;
+      });
+    };
+
+    if (th.showBusinessDetails) {
+      wrapCenter((cfg.businessName || '').toUpperCase(), true, fs + 1.4);
+      if (cfg.address) wrapCenter(cfg.address, false, fs - 0.5);
+      if (cfg.phone) wrapCenter(`Ph: ${cfg.phone}`, false, fs - 0.5);
+      if (cfg.email) wrapCenter(cfg.email, false, fs - 0.5);
+      if (cfg.gstin) wrapCenter(`GSTIN: ${cfg.gstin}`, true, fs - 0.4);
+      if (cfg.stateCode) wrapCenter(`State Code: ${cfg.stateCode}`, false, fs - 0.5);
+      dash();
+    }
+
+    if (th.copyTitle) wrapCenter(th.copyTitle, true, fs - 0.6);
+    wrapCenter('TAX INVOICE', true, fs + 1.6);
+    y += 0.5;
+    row('Inv No:', data.invoiceNumber, true, fs - 0.3);
+    row('Date:', new Date(data.dateMs).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }), false, fs - 0.6);
+    if (data.branchName) row('Branch:', data.branchName.slice(0, 22), false, fs - 0.5);
+    if (data.salespersonName) row('Salesperson:', data.salespersonName, false, fs - 0.5);
+
+    if (th.showCustomerDetails && (data.partyName || data.partyPhone)) {
+      dash();
+      doc.setFont('courier', 'bold');
+      doc.setFontSize(fs);
+      doc.text('CUSTOMER', pad, y);
+      y += lh;
+      doc.setFont('courier', 'normal');
+      if (data.partyName) {
+        doc.text(doc.splitTextToSize(data.partyName, contentW) as string[], pad, y);
+        y += lh;
+      }
+      if (data.partyPhone) {
+        doc.text(`Ph: ${data.partyPhone}`, pad, y);
+        y += lh;
+      }
+    }
+
+    dash();
+    data.items.forEach((it, idx) => {
+      const title = it.brand && it.model ? `${it.brand} ${it.model}` : it.name;
+      doc.setFont('courier', 'bold');
+      doc.setFontSize(fs);
+      const tLines = doc.splitTextToSize(`${idx + 1}. ${title}`, contentW) as string[];
+      tLines.forEach((ln) => {
+        doc.text(ln, pad, y);
+        y += lh;
+      });
+      doc.setFont('courier', 'normal');
+      doc.setFontSize(fs - 0.5);
+      const specs = [it.ram && it.storage ? `${it.ram}/${it.storage}` : it.storage || it.ram || '', it.color || ''].filter(Boolean).join(' | ');
+      if (specs) {
+        doc.text(`  ${specs}`, pad, y);
+        y += lh * 0.9;
+      }
+      if (th.showImei && it.imei) {
+        const imeiLines = doc.splitTextToSize(`  IMEI: ${it.imei}`, contentW) as string[];
+        imeiLines.forEach((ln) => {
+          doc.text(ln, pad, y);
+          y += lh * 0.9;
+        });
+      }
+      doc.text(`  HSN: ${it.hsn || '8517'}${it.gstRate ? ` · GST ${it.gstRate}%` : ''}`, pad, y);
+      y += lh * 0.9;
+      row(`  ${it.qty} x ${formatCurrency(it.rate)}`, formatCurrency(it.amount), true, fs);
+      if (idx < data.items.length - 1) dash();
+    });
+
+    dash();
+    row('Subtotal', formatCurrency(data.subtotal));
+    if (data.discount > 0) row('Discount', `-${formatCurrency(data.discount)}`);
+    if ((data.additionalCharges || 0) > 0) row('Other Charges', formatCurrency(data.additionalCharges || 0));
+    dash();
+    row('GRAND TOTAL', formatCurrency(data.grandTotal), true, fs + 1.4);
+    dash();
+    row('Received', formatCurrency(data.paidAmount));
+    row('Balance', formatCurrency(data.dueAmount), true);
+
+    if (th.showAmountInWords) {
+      dash();
+      doc.setFont('courier', 'normal');
+      doc.setFontSize(fs - 0.6);
+      const wLines = doc.splitTextToSize(`In Words: ${numberToIndianWords(data.grandTotal)}`, contentW) as string[];
+      wLines.forEach((ln) => {
+        doc.text(ln, pad, y);
+        y += lh * 0.9;
+      });
+    }
+
+    if (th.showPaymentDetails) {
+      dash();
+      row('Mode', data.paymentMode || 'Cash');
+      if ((data.cashAmount || 0) > 0) row('Cash', formatCurrency(data.cashAmount || 0));
+      if ((data.upiAmount || 0) > 0) row('Wallet/UPI', formatCurrency(data.upiAmount || 0));
+      if ((data.cardAmount || 0) > 0) row('Card', formatCurrency(data.cardAmount || 0));
+      row('Status', resolvePaymentStatusLabel(data), true);
+    }
+
+    if (th.showGstBreakdown && data.gstAmount > 0) {
+      const taxableAmt = Math.max(0, data.grandTotal - data.gstAmount);
+      const fullRate = taxableAmt > 0 ? Math.round((data.gstAmount / taxableAmt) * 1000) / 10 : 0;
+      const halfRate = Math.round((fullRate / 2) * 100) / 100;
+      const igstAmt = Math.max(0, data.igstAmount || 0);
+      dash();
+      row('Taxable Amt', formatCurrency(taxableAmt));
+      if (igstAmt > 0) {
+        row(`IGST (${fullRate}%)`, formatCurrency(igstAmt));
+      } else {
+        row(`CGST (${halfRate}%)`, formatCurrency(data.cgstAmount ?? data.gstAmount / 2));
+        row(`SGST (${halfRate}%)`, formatCurrency(data.sgstAmount ?? data.gstAmount / 2));
+      }
+      row('Total Tax', formatCurrency(data.gstAmount), true);
+    }
+
+    if (th.showTerms && cfg.termsText) {
+      dash();
+      doc.setFont('courier', 'normal');
+      doc.setFontSize(fs - 0.8);
+      const termLines = doc.splitTextToSize(`Terms: ${cfg.termsText}`, contentW) as string[];
+      termLines.forEach((ln) => {
+        doc.text(ln, pad, y);
+        y += lh * 0.85;
+      });
+    }
+
+    if (th.showSignature) {
+      dash();
+      wrapCenter(`For ${cfg.businessName}`, false, fs - 0.6);
+      y += 7;
+      wrapCenter('---------------------', false, fs - 0.6);
+      wrapCenter('Authorised Signatory', false, fs - 0.6);
+    }
+
+    dash();
+    wrapCenter(cfg.thankYouMessage || 'THANK YOU FOR YOUR BUSINESS!', true, fs - 0.3);
+    if (cfg.customFooter) wrapCenter(cfg.customFooter, true, fs - 0.4);
+    if (th.showFooterContact && cfg.phone) wrapCenter(cfg.phone, false, fs - 0.6);
+
+    doc.save(`${data.invoiceNumber}_Thermal_${wMm}mm.pdf`);
+    return;
+  }
+
   const isThermal = cfg.paperSize === 'Thermal 80mm' || cfg.paperSize === 'Thermal 58mm';
   const thermalMm = cfg.paperSize === 'Thermal 58mm' ? 58 : 80;
   const format = isThermal

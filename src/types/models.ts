@@ -725,6 +725,23 @@ export type InvoiceSectionKey =
   | 'terms'
   | 'signatures';
 
+export interface ThermalTemplateSettings {
+  paperWidthMm: 58 | 80;
+  showLogo: boolean;
+  logoSize: 'small' | 'medium' | 'large';
+  fontSize: 'compact' | 'standard' | 'large';
+  showBusinessDetails: boolean;
+  showCustomerDetails: boolean;
+  showImei: boolean;
+  showGstBreakdown: boolean;
+  showAmountInWords: boolean;
+  showPaymentDetails: boolean;
+  showTerms: boolean;
+  showSignature: boolean;
+  showFooterContact: boolean;
+  copyTitle: 'ORIGINAL' | 'DUPLICATE' | 'OFFICE COPY' | '';
+}
+
 export interface InvoiceTemplateConfig {
   // Business details
   businessName: string;
@@ -740,7 +757,8 @@ export interface InvoiceTemplateConfig {
   signatureUrl: string;
   sealUrl: string;
   // Appearance
-  layoutStyle?: 'standard' | 'vyapar_grid' | 'retail_landscape';
+  layoutStyle?: 'standard' | 'vyapar_grid' | 'retail_landscape' | 'thermal';
+  thermal?: ThermalTemplateSettings;
   titleLabel: string;
   primaryColor: string;
   secondaryColor: string;

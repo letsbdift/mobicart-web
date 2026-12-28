@@ -36,9 +36,11 @@ import {
   getPaperDimensionsLabel,
   getPredefinedTemplates,
   getSampleInvoiceData,
+  getThermalSettings,
   numberToIndianWords,
   printInvoiceFromTemplate,
-  resolveInvoiceTemplate
+  resolveInvoiceTemplate,
+  resolvePaymentStatusLabel
 } from '../services/invoiceTemplates';
 import { formatCurrency, formatDate } from '../services/gstAndMath';
 
@@ -334,29 +336,36 @@ export const InvoiceDesignerStudio: React.FC = () => {
   };
 
   const sampleData = useMemo(() => getSampleInvoiceData(docType, cfg, selectedBranch), [docType, cfg, selectedBranch]);
-  const isThermal = cfg.paperSize === 'Thermal 80mm' || cfg.paperSize === 'Thermal 58mm';
+  const thermalCfg = useMemo(() => getThermalSettings(cfg), [cfg]);
+  const isThermalLayout = cfg.layoutStyle === 'thermal';
+  const isThermal = isThermalLayout || cfg.paperSize === 'Thermal 80mm' || cfg.paperSize === 'Thermal 58mm';
   const orientation = getEffectiveOrientation(cfg);
-  const paperDimLabel = getPaperDimensionsLabel(cfg);
+  const paperDimLabel = isThermalLayout ? `${thermalCfg.paperWidthMm} mm roll (auto height)` : getPaperDimensionsLabel(cfg);
   const isLandscape = orientation === 'landscape';
   const paperAspectStyle: React.CSSProperties | undefined = isThermal
     ? undefined
     : (() => {
         const [w, h] =
           cfg.paperSize === 'A5' ? [148, 210] : cfg.paperSize === 'Letter' ? [8.5, 11] : [210, 297];
-        return { aspectRatio: isLandscape ? `${h} / ${w}` : `${w} / ${h}` };
+        return { minHeight: isLandscape ? '300px' : '460px', aspectRatio: isLandscape ? `${h} / ${w}` : `${w} / ${h}` };
       })();
   const paperSizeWidthClass =
-    cfg.paperSize === 'Thermal 58mm'
-      ? 'max-w-[235px]'
-      : cfg.paperSize === 'Thermal 80mm'
-        ? 'max-w-[295px]'
+    cfg.paperSize === 'Thermal 58mm' || (isThermalLayout && thermalCfg.paperWidthMm === 58)
+      ? 'w-full max-w-[235px]'
+      : cfg.paperSize === 'Thermal 80mm' || isThermalLayout
+        ? 'w-full max-w-[310px]'
         : cfg.paperSize === 'A5'
           ? isLandscape
-            ? 'w-full max-w-[500px]'
-            : 'w-full max-w-[385px]'
-          : isLandscape
-            ? 'w-full max-w-[740px]'
-            : 'w-full max-w-[540px]';
+            ? 'w-full max-w-[490px]'
+            : 'w-full max-w-[380px]'
+          : 'w-full max-w-full';
+  const updateThermal = <K extends keyof typeof thermalCfg>(key: K, value: (typeof thermalCfg)[K]) => {
+    setCfg((prev) => ({
+      ...prev,
+      thermal: { ...getThermalSettings(prev), [key]: value },
+      ...(key === 'paperWidthMm' ? { paperSize: value === 58 ? 'Thermal 58mm' : 'Thermal 80mm' } : {})
+    }));
+  };
   const fontClass = cfg.fontFamily === 'serif' ? 'font-serif' : cfg.fontFamily === 'mono' ? 'font-mono' : 'font-sans';
   const previewPaddingClass = cfg.marginSize === 'compact' ? 'p-3' : cfg.marginSize === 'spacious' ? 'p-7' : 'p-5';
   const sectionGapClass = cfg.sectionSpacing === 'compact' ? 'space-y-2' : cfg.sectionSpacing === 'relaxed' ? 'space-y-5' : 'space-y-3';
@@ -853,12 +862,15 @@ export const InvoiceDesignerStudio: React.FC = () => {
                           ? { paperSize: 'A4', orientation: 'portrait', borderStyle: 'strong', tableStyle: 'grid', titleLabel: cfg.titleLabel || 'Tax Invoice' }
                           : e.target.value === 'retail_landscape'
                             ? { paperSize: 'A4', orientation: 'landscape', borderStyle: 'strong', tableStyle: 'grid', titleLabel: 'TAX INVOICE' }
-                            : {})
+                            : e.target.value === 'thermal'
+                              ? { paperSize: 'Thermal 80mm', orientation: 'portrait', primaryColor: '#000000', secondaryColor: '#000000', fontFamily: 'mono', thermal: getThermalSettings(cfg) }
+                              : {})
                       })
                     }
                     className="h-10 w-full rounded-xl border bg-white px-2.5"
                   >
                     <option value="standard">Standard Customizable</option>
+                    <option value="thermal">Thermal Receipt (58mm / 80mm)</option>
                     <option value="vyapar_grid">Vyapar GST Grid (A4 / A5)</option>
                     <option value="retail_landscape">Retail Wide (Landscape)</option>
                   </select>
@@ -877,7 +889,20 @@ export const InvoiceDesignerStudio: React.FC = () => {
                 </div>
                 <div>
                   <label className="mb-1 block font-semibold">Paper Size</label>
-                  <select value={cfg.paperSize} onChange={(e) => setCfg({ ...cfg, paperSize: e.target.value as InvoiceTemplateConfig['paperSize'] })} className="h-10 w-full rounded-xl border bg-white px-2.5">
+                  <select
+                    value={cfg.paperSize}
+                    onChange={(e) => {
+                      const nextSize = e.target.value as InvoiceTemplateConfig['paperSize'];
+                      setCfg((prev) => ({
+                        ...prev,
+                        paperSize: nextSize,
+                        ...(nextSize === 'Thermal 58mm' || nextSize === 'Thermal 80mm'
+                          ? { thermal: { ...getThermalSettings(prev), paperWidthMm: nextSize === 'Thermal 58mm' ? 58 : 80 } }
+                          : {})
+                      }));
+                    }}
+                    className="h-10 w-full rounded-xl border bg-white px-2.5"
+                  >
                     <option value="A4">A4 (210 × 297 mm)</option>
                     <option value="A5">A5 (148 × 210 mm)</option>
                     <option value="Letter">Letter (8.5 × 11 in)</option>
@@ -1147,6 +1172,99 @@ export const InvoiceDesignerStudio: React.FC = () => {
             </div>
           )}
 
+          {/* Dedicated Thermal Receipt Settings (Shown when Thermal template is active) */}
+          {isThermalLayout && (
+            <div className="space-y-3 rounded-2xl border border-[#171717]/20 bg-[#F7F7F7] p-4 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="font-bold text-[#171717]">Thermal Receipt Settings</p>
+                  <p className="text-[11px] text-[#646464]">Optimized for 58mm &amp; 80mm thermal printers (pure B&amp;W, dynamic height).</p>
+                </div>
+                <div className="inline-flex rounded-full border border-[#CFCFCF] bg-white p-0.5 text-[11px] font-bold">
+                  {([80, 58] as const).map((mm) => (
+                    <button
+                      key={mm}
+                      type="button"
+                      onClick={() => updateThermal('paperWidthMm', mm)}
+                      className={`min-h-0 rounded-full px-3 py-1 transition ${
+                        thermalCfg.paperWidthMm === mm ? 'bg-[#171717] text-white' : 'text-[#525252]'
+                      }`}
+                    >
+                      {mm}mm
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div>
+                  <label className="mb-1 block font-semibold">Invoice Copy Title</label>
+                  <select
+                    value={thermalCfg.copyTitle}
+                    onChange={(e) => updateThermal('copyTitle', e.target.value as typeof thermalCfg.copyTitle)}
+                    className="h-9 w-full rounded-xl border bg-white px-2.5"
+                  >
+                    <option value="ORIGINAL">ORIGINAL</option>
+                    <option value="DUPLICATE">DUPLICATE</option>
+                    <option value="OFFICE COPY">OFFICE COPY</option>
+                    <option value="">None (Hidden)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block font-semibold">Logo Size</label>
+                  <select
+                    value={thermalCfg.logoSize}
+                    onChange={(e) => updateThermal('logoSize', e.target.value as typeof thermalCfg.logoSize)}
+                    className="h-9 w-full rounded-xl border bg-white px-2.5"
+                  >
+                    <option value="small">Small</option>
+                    <option value="medium">Medium</option>
+                    <option value="large">Large</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block font-semibold">Font Size</label>
+                  <select
+                    value={thermalCfg.fontSize}
+                    onChange={(e) => updateThermal('fontSize', e.target.value as typeof thermalCfg.fontSize)}
+                    className="h-9 w-full rounded-xl border bg-white px-2.5"
+                  >
+                    <option value="compact">Compact</option>
+                    <option value="standard">Standard</option>
+                    <option value="large">Large</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                {(
+                  [
+                    ['showLogo', 'Business Logo'],
+                    ['showBusinessDetails', 'Business Details'],
+                    ['showCustomerDetails', 'Customer Details'],
+                    ['showImei', 'IMEI / Serial'],
+                    ['showGstBreakdown', 'GST Breakdown'],
+                    ['showAmountInWords', 'Amount in Words'],
+                    ['showPaymentDetails', 'Payment Details'],
+                    ['showTerms', 'Terms & Conditions'],
+                    ['showSignature', 'Signature Section'],
+                    ['showFooterContact', 'Footer Contact']
+                  ] as const
+                ).map(([key, label]) => (
+                  <label key={key} className="inline-flex items-center gap-2 rounded-lg border border-[#E2E2E2] bg-white px-2.5 py-2 font-medium text-[#171717]">
+                    <input
+                      type="checkbox"
+                      className="h-3.5 w-3.5 accent-[#171717]"
+                      checked={Boolean(thermalCfg[key])}
+                      onChange={(e) => updateThermal(key, e.target.checked)}
+                    />
+                    {label}
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Save / Reset Footer */}
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E5E5E5] pt-4">
             <button type="button" onClick={handleResetToDefault} className="inline-flex min-h-0 items-center gap-1.5 rounded-full border border-[#CFCFCF] bg-white px-4 py-2 text-xs font-semibold text-[#525252] hover:bg-[#F5F5F5]">
@@ -1163,7 +1281,10 @@ export const InvoiceDesignerStudio: React.FC = () => {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <p className="text-xs font-bold text-[#171717]">
-                Live Preview — {cfg.paperSize} {!isThermal ? (isLandscape ? 'Landscape' : 'Portrait') : ''}
+                Live Preview —{' '}
+                {isThermalLayout
+                  ? `Thermal ${thermalCfg.paperWidthMm}mm`
+                  : `${cfg.paperSize} ${!isThermal ? (isLandscape ? 'Landscape' : 'Portrait') : ''}`}
                 {cfg.layoutStyle === 'vyapar_grid' ? ' (Vyapar Grid)' : cfg.layoutStyle === 'retail_landscape' ? ' (Retail Wide)' : ''}
               </p>
               <p className="text-[10.5px] text-[#646464]">
@@ -1171,39 +1292,56 @@ export const InvoiceDesignerStudio: React.FC = () => {
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
-              {/* Quick Paper Size & Orientation Switcher */}
-              <div className="inline-flex items-center rounded-full border border-[#CFCFCF] bg-white p-0.5 text-[10.5px] font-semibold">
-                {(['A4', 'A5'] as const).map((sz) => (
-                  <button
-                    key={sz}
-                    type="button"
-                    onClick={() => setCfg((prev) => ({ ...prev, paperSize: sz }))}
-                    className={`min-h-0 rounded-full px-2.5 py-1 transition ${
-                      cfg.paperSize === sz ? 'bg-[#171717] text-white' : 'text-[#525252] hover:bg-[#EFEFEF]'
-                    }`}
-                  >
-                    {sz}
-                  </button>
-                ))}
-                {!isThermal && (
-                  <>
-                    <span className="mx-0.5 h-3.5 w-px bg-[#DCDCDC]" />
+              {/* Quick Paper Size Switcher */}
+              {isThermalLayout ? (
+                <div className="inline-flex items-center rounded-full border border-[#CFCFCF] bg-white p-0.5 text-[10.5px] font-semibold">
+                  {([80, 58] as const).map((mm) => (
                     <button
+                      key={mm}
                       type="button"
-                      title="Toggle Portrait / Landscape"
-                      onClick={() =>
-                        setCfg((prev) => ({
-                          ...prev,
-                          orientation: getEffectiveOrientation(prev) === 'landscape' ? 'portrait' : 'landscape'
-                        }))
-                      }
-                      className="min-h-0 rounded-full px-2 py-1 text-[#404040] hover:bg-[#EFEFEF]"
+                      onClick={() => updateThermal('paperWidthMm', mm)}
+                      className={`min-h-0 rounded-full px-2.5 py-1 transition ${
+                        thermalCfg.paperWidthMm === mm ? 'bg-[#171717] text-white' : 'text-[#525252] hover:bg-[#EFEFEF]'
+                      }`}
                     >
-                      {isLandscape ? '↔ Land' : '↕ Port'}
+                      {mm}mm
                     </button>
-                  </>
-                )}
-              </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="inline-flex items-center rounded-full border border-[#CFCFCF] bg-white p-0.5 text-[10.5px] font-semibold">
+                  {(['A4', 'A5'] as const).map((sz) => (
+                    <button
+                      key={sz}
+                      type="button"
+                      onClick={() => setCfg((prev) => ({ ...prev, paperSize: sz }))}
+                      className={`min-h-0 rounded-full px-2.5 py-1 transition ${
+                        cfg.paperSize === sz ? 'bg-[#171717] text-white' : 'text-[#525252] hover:bg-[#EFEFEF]'
+                      }`}
+                    >
+                      {sz}
+                    </button>
+                  ))}
+                  {!isThermal && (
+                    <>
+                      <span className="mx-0.5 h-3.5 w-px bg-[#DCDCDC]" />
+                      <button
+                        type="button"
+                        title="Toggle Portrait / Landscape"
+                        onClick={() =>
+                          setCfg((prev) => ({
+                            ...prev,
+                            orientation: getEffectiveOrientation(prev) === 'landscape' ? 'portrait' : 'landscape'
+                          }))
+                        }
+                        className="min-h-0 rounded-full px-2 py-1 text-[#404040] hover:bg-[#EFEFEF]"
+                      >
+                        {isLandscape ? '↔ Land' : '↕ Port'}
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
 
               <button
                 type="button"
@@ -1223,7 +1361,192 @@ export const InvoiceDesignerStudio: React.FC = () => {
           </div>
 
           {/* Paper Canvas */}
-          {cfg.layoutStyle === 'vyapar_grid' ? (() => {
+          {isThermalLayout ? (() => {
+            const is58 = thermalCfg.paperWidthMm === 58;
+            const fsClass =
+              thermalCfg.fontSize === 'compact'
+                ? is58 ? 'text-[8.5px]' : 'text-[9.5px]'
+                : thermalCfg.fontSize === 'large'
+                  ? is58 ? 'text-[10.5px]' : 'text-[12px]'
+                  : is58 ? 'text-[9.5px]' : 'text-[10.5px]';
+            const logoSizeClass =
+              thermalCfg.logoSize === 'small' ? 'max-h-7' : thermalCfg.logoSize === 'large' ? 'max-h-14' : 'max-h-10';
+            const dateTimeStr = new Date(sampleData.dateMs).toLocaleString('en-IN', {
+              day: '2-digit',
+              month: 'short',
+              year: 'numeric',
+              hour: '2-digit',
+              minute: '2-digit'
+            });
+            const statusLabel = resolvePaymentStatusLabel(sampleData);
+            const totalTax = Math.max(0, sampleData.gstAmount || 0);
+            const igstAmt = Math.max(0, sampleData.igstAmount || 0);
+            const cgstAmt = sampleData.cgstAmount ?? (igstAmt > 0 ? 0 : totalTax / 2);
+            const sgstAmt = sampleData.sgstAmount ?? (igstAmt > 0 ? 0 : totalTax / 2);
+            const taxableAmt = Math.max(0, sampleData.grandTotal - totalTax);
+            const fullRate = taxableAmt > 0 && totalTax > 0 ? Math.round((totalTax / taxableAmt) * 1000) / 10 : 0;
+            const halfRate = Math.round((fullRate / 2) * 100) / 100;
+            const cashAmt = Math.max(0, sampleData.cashAmount || 0);
+            const upiAmt = Math.max(0, sampleData.upiAmount || 0);
+            const cardAmt = Math.max(0, sampleData.cardAmount || 0);
+            const hasSplit = cashAmt > 0 || upiAmt > 0 || cardAmt > 0;
+            const stateText = sampleData.placeOfSupply || (cfg.stateCode ? `${cfg.stateCode}` : '');
+
+            return (
+              <div className="flex justify-center py-1">
+                <div
+                  className={`box-border border border-black bg-white font-mono leading-snug text-black break-words ${paperSizeWidthClass} ${fsClass} ${
+                    is58 ? 'px-2.5 py-3' : 'px-3.5 py-4'
+                  }`}
+                >
+                  {thermalCfg.showBusinessDetails && (
+                    <>
+                      <div className="text-center">
+                        {thermalCfg.showLogo && cfg.logoUrl && (
+                          <img
+                            src={cfg.logoUrl}
+                            alt="Logo"
+                            className={`mx-auto mb-1 ${logoSizeClass} max-w-full object-contain grayscale contrast-150`}
+                          />
+                        )}
+                        <p className="text-[1.15em] font-extrabold uppercase">{cfg.businessName}</p>
+                        {cfg.address && <p>{cfg.address}</p>}
+                        {cfg.phone && <p>Ph: {cfg.phone}</p>}
+                        {cfg.email && <p>{cfg.email}</p>}
+                        {cfg.gstin && <p className="font-bold">GSTIN: {cfg.gstin}</p>}
+                        {cfg.stateCode && <p>State Code: {cfg.stateCode}</p>}
+                      </div>
+                      <div className="my-1.5 border-t border-dashed border-black" />
+                    </>
+                  )}
+
+                  <div className="text-center">
+                    {thermalCfg.copyTitle && (
+                      <span className="mb-1 inline-block border border-black px-1.5 text-[0.8em] font-bold tracking-wider">
+                        {thermalCfg.copyTitle}
+                      </span>
+                    )}
+                    <p className="text-[1.2em] font-extrabold tracking-wide">TAX INVOICE</p>
+                  </div>
+                  <div className="mt-1 space-y-0.5">
+                    <div className="flex justify-between gap-2"><span>Inv No:</span><span className="font-bold text-right">{sampleData.invoiceNumber}</span></div>
+                    <div className="flex justify-between gap-2"><span>Date:</span><span className="text-right">{dateTimeStr}</span></div>
+                    {sampleData.branchName && <div className="flex justify-between gap-2"><span>Branch:</span><span className="text-right">{sampleData.branchName}</span></div>}
+                    {stateText && <div className="flex justify-between gap-2"><span>Place of Supply:</span><span className="text-right">{stateText}</span></div>}
+                    {sampleData.salespersonName && <div className="flex justify-between gap-2"><span>Salesperson:</span><span className="text-right">{sampleData.salespersonName}</span></div>}
+                  </div>
+
+                  {thermalCfg.showCustomerDetails && (sampleData.partyName || sampleData.partyPhone || sampleData.partyAddress || sampleData.partyGstin) && (
+                    <>
+                      <div className="my-1.5 border-t border-dashed border-black" />
+                      <p className="font-bold">CUSTOMER</p>
+                      {sampleData.partyName && <p>{sampleData.partyName}</p>}
+                      {sampleData.partyPhone && <p>Ph: {sampleData.partyPhone}</p>}
+                      {sampleData.partyAddress && <p>{sampleData.partyAddress}</p>}
+                      {sampleData.partyGstin && <p>GSTIN: {sampleData.partyGstin}</p>}
+                    </>
+                  )}
+
+                  <div className="my-1.5 border-t-[1.5px] border-black" />
+                  {sampleData.items.map((it, idx) => {
+                    const specs = [it.ram && it.storage ? `${it.ram}/${it.storage}` : it.storage || it.ram || '', it.color || '']
+                      .filter(Boolean)
+                      .join(' | ');
+                    const titleLine = it.brand && it.model ? `${it.brand} ${it.model}` : it.name;
+                    return (
+                      <div key={idx} className={idx > 0 ? 'mt-1.5 border-t border-dashed border-black pt-1.5' : ''}>
+                        <p className="font-bold">{idx + 1}. {titleLine}</p>
+                        {specs && <p className="pl-2.5 text-[0.9em]">{specs}</p>}
+                        {thermalCfg.showImei && it.imei && <p className="pl-2.5 text-[0.9em] break-all">IMEI: {it.imei}</p>}
+                        <p className="pl-2.5 text-[0.9em]">HSN: {it.hsn || '8517'}{it.gstRate ? ` · GST ${it.gstRate}%` : ''}</p>
+                        <div className="flex justify-between gap-2 pl-2.5 font-bold">
+                          <span>{it.qty} × {formatCurrency(it.rate)}</span>
+                          <span className="whitespace-nowrap">{formatCurrency(it.amount)}</span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                  <div className="my-1.5 border-t-[1.5px] border-black" />
+
+                  <div className="space-y-0.5">
+                    <div className="flex justify-between"><span>Subtotal</span><span className="tabular-nums">{formatCurrency(sampleData.subtotal)}</span></div>
+                    {sampleData.discount > 0 && <div className="flex justify-between"><span>Discount</span><span className="tabular-nums">-{formatCurrency(sampleData.discount)}</span></div>}
+                    {(sampleData.additionalCharges || 0) > 0 && <div className="flex justify-between"><span>Other Charges</span><span className="tabular-nums">{formatCurrency(sampleData.additionalCharges || 0)}</span></div>}
+                    <div className="my-1 border-t border-dashed border-black" />
+                    <div className="flex justify-between text-[1.25em] font-black"><span>GRAND TOTAL</span><span className="tabular-nums">{formatCurrency(sampleData.grandTotal)}</span></div>
+                    <div className="my-1 border-t border-dashed border-black" />
+                    <div className="flex justify-between"><span>Received</span><span className="tabular-nums">{formatCurrency(sampleData.paidAmount)}</span></div>
+                    <div className="flex justify-between font-bold"><span>Balance</span><span className="tabular-nums">{formatCurrency(sampleData.dueAmount)}</span></div>
+                  </div>
+
+                  {thermalCfg.showAmountInWords && (
+                    <>
+                      <div className="my-1.5 border-t border-dashed border-black" />
+                      <p className="text-[0.88em]"><strong>In Words:</strong> {numberToIndianWords(sampleData.grandTotal)}</p>
+                    </>
+                  )}
+
+                  {thermalCfg.showPaymentDetails && (
+                    <>
+                      <div className="my-1.5 border-t border-dashed border-black" />
+                      <p className="font-bold">PAYMENT DETAILS</p>
+                      <div className="flex justify-between"><span>Mode</span><span>{sampleData.paymentMode || 'Cash'}</span></div>
+                      {hasSplit && cashAmt > 0 && <div className="flex justify-between"><span>Cash</span><span className="tabular-nums">{formatCurrency(cashAmt)}</span></div>}
+                      {hasSplit && upiAmt > 0 && <div className="flex justify-between"><span>Wallet / UPI</span><span className="tabular-nums">{formatCurrency(upiAmt)}</span></div>}
+                      {hasSplit && cardAmt > 0 && <div className="flex justify-between"><span>Card</span><span className="tabular-nums">{formatCurrency(cardAmt)}</span></div>}
+                      <div className="flex justify-between font-bold"><span>Status</span><span>{statusLabel}</span></div>
+                    </>
+                  )}
+
+                  {thermalCfg.showGstBreakdown && totalTax > 0 && (
+                    <>
+                      <div className="my-1.5 border-t border-dashed border-black" />
+                      <p className="font-bold">GST SUMMARY</p>
+                      <div className="flex justify-between"><span>Taxable Amt</span><span className="tabular-nums">{formatCurrency(taxableAmt)}</span></div>
+                      {igstAmt > 0 ? (
+                        <div className="flex justify-between"><span>IGST ({fullRate}%)</span><span className="tabular-nums">{formatCurrency(igstAmt)}</span></div>
+                      ) : (
+                        <>
+                          <div className="flex justify-between"><span>CGST ({halfRate}%)</span><span className="tabular-nums">{formatCurrency(cgstAmt)}</span></div>
+                          <div className="flex justify-between"><span>SGST ({halfRate}%)</span><span className="tabular-nums">{formatCurrency(sgstAmt)}</span></div>
+                        </>
+                      )}
+                      <div className="flex justify-between font-bold"><span>Total Tax</span><span className="tabular-nums">{formatCurrency(totalTax)}</span></div>
+                    </>
+                  )}
+
+                  {thermalCfg.showTerms && cfg.termsText && (
+                    <>
+                      <div className="my-1.5 border-t border-dashed border-black" />
+                      <p className="text-[0.82em]"><strong>TERMS:</strong> {cfg.termsText}</p>
+                    </>
+                  )}
+
+                  {thermalCfg.showSignature && (
+                    <>
+                      <div className="my-1.5 border-t border-dashed border-black" />
+                      <div className="text-center">
+                        <p className="text-[0.88em]">For {cfg.businessName}</p>
+                        {cfg.signatureUrl ? (
+                          <img src={cfg.signatureUrl} alt="Sign" className="mx-auto mt-1 max-h-7 object-contain grayscale contrast-150" />
+                        ) : (
+                          <div className="h-6" />
+                        )}
+                        <p className="mx-auto w-3/4 border-t border-dashed border-black pt-0.5 text-[0.85em]">Authorised Signatory</p>
+                      </div>
+                    </>
+                  )}
+
+                  <div className="my-1.5 border-t border-dashed border-black" />
+                  <div className="text-center text-[0.92em]">
+                    <p className="font-bold">{cfg.thankYouMessage || 'THANK YOU FOR YOUR BUSINESS!'}</p>
+                    {cfg.customFooter && <p className="font-bold">{cfg.customFooter}</p>}
+                    {thermalCfg.showFooterContact && cfg.phone && <p className="mt-0.5 text-[0.88em]">{cfg.phone}</p>}
+                  </div>
+                </div>
+              </div>
+            );
+          })() : cfg.layoutStyle === 'vyapar_grid' ? (() => {
             const isA5 = cfg.paperSize === 'A5';
             const totalQty = sampleData.items.reduce((a, it) => a + (it.qty || 1), 0);
             const taxableAmt = Math.max(0, sampleData.grandTotal - sampleData.gstAmount);
@@ -1232,10 +1555,10 @@ export const InvoiceDesignerStudio: React.FC = () => {
             const halfRate = gstPct / 2;
             const stateText = cfg.stateCode ? `${cfg.stateCode}` : '29 (Karnataka)';
             return (
-              <div className="overflow-x-auto pb-1">
+              <div className="w-full min-w-0 pb-1">
                 <div
                   style={paperAspectStyle}
-                  className={`mx-auto flex flex-col rounded-sm border border-[#B5B5B5] bg-white text-[#111] shadow-md ${isA5 ? 'p-2.5 text-[7px]' : 'p-3.5 text-[8.5px]'} ${paperSizeWidthClass} ${isLandscape ? 'min-w-[460px]' : 'min-w-[340px]'}`}
+                  className={`mx-auto box-border flex w-full max-w-full flex-col overflow-hidden rounded-sm border border-[#B5B5B5] bg-white text-[#111] shadow-md break-words ${isA5 ? 'p-2 text-[6.5px]' : 'p-2.5 text-[7.5px]'} ${paperSizeWidthClass}`}
                 >
                   <h4 className={`mb-1.5 text-center font-extrabold tracking-tight ${isA5 ? 'text-[11px]' : 'text-[13px]'}`}>
                     {cfg.titleLabel || 'Tax Invoice'}
@@ -1435,10 +1758,10 @@ export const InvoiceDesignerStudio: React.FC = () => {
             const roundOff = roundedTotal - sampleData.grandTotal;
             const stateText = cfg.stateCode ? `${cfg.stateCode}` : 'Karnataka 29';
             return (
-              <div className="overflow-x-auto pb-1">
+              <div className="w-full min-w-0 pb-1">
                 <div
                   style={paperAspectStyle}
-                  className={`mx-auto flex flex-col rounded-sm border border-[#B5B5B5] bg-white text-[#111] shadow-md ${isA5 ? 'p-2 text-[6.5px]' : 'p-3 text-[7.5px]'} ${paperSizeWidthClass} ${isLandscape ? 'min-w-[460px]' : 'min-w-[360px]'}`}
+                  className={`mx-auto box-border flex w-full max-w-full flex-col overflow-hidden rounded-sm border border-[#B5B5B5] bg-white text-[#111] shadow-md break-words ${isA5 ? 'p-1.5 text-[6px]' : 'p-2 text-[6.8px]'} ${paperSizeWidthClass}`}
                 >
                   <div className="flex flex-1 flex-col border-[1.5px] border-[#222]">
                     {/* 3-Column Header */}
