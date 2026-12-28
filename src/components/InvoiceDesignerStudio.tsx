@@ -639,7 +639,6 @@ export const InvoiceDesignerStudio: React.FC = () => {
             <span className="mr-1 text-[11px] font-bold uppercase tracking-wide text-[#646464]">Templates:</span>
             {allTemplates.map((tpl) => {
               const isSelected = activeTemplateId === tpl.id;
-              const isDefault = studio.defaultTemplateByDoc?.[docType] === tpl.id;
               const isAssignedHere =
                 selectedBranchId !== 'ALL' && studio.branchAssignments?.[selectedBranchId]?.[docType] === tpl.id;
               return (
@@ -654,7 +653,6 @@ export const InvoiceDesignerStudio: React.FC = () => {
                     }`}
                   >
                     {tpl.name}
-                    {isDefault && <span className="ml-1 text-[9.5px] opacity-80">★</span>}
                     {isAssignedHere && <span className="ml-1 text-[9.5px] opacity-80">• Branch</span>}
                   </button>
                   {!tpl.builtIn && isSelected && (
@@ -871,8 +869,8 @@ export const InvoiceDesignerStudio: React.FC = () => {
                   >
                     <option value="standard">Standard Customizable</option>
                     <option value="thermal">Thermal Receipt (58mm / 80mm)</option>
-                    <option value="vyapar_grid">Vyapar GST Grid (A4 / A5)</option>
-                    <option value="retail_landscape">Retail Wide (Landscape)</option>
+                    <option value="vyapar_grid">Portrait (A4 / A5)</option>
+                    <option value="retail_landscape">Landscape</option>
                   </select>
                 </div>
                 <div>
@@ -1285,7 +1283,7 @@ export const InvoiceDesignerStudio: React.FC = () => {
                 {isThermalLayout
                   ? `Thermal ${thermalCfg.paperWidthMm}mm`
                   : `${cfg.paperSize} ${!isThermal ? (isLandscape ? 'Landscape' : 'Portrait') : ''}`}
-                {cfg.layoutStyle === 'vyapar_grid' ? ' (Vyapar Grid)' : cfg.layoutStyle === 'retail_landscape' ? ' (Retail Wide)' : ''}
+                {cfg.layoutStyle === 'vyapar_grid' ? ' (Portrait)' : cfg.layoutStyle === 'retail_landscape' ? ' (Landscape)' : ''}
               </p>
               <p className="text-[10.5px] text-[#646464]">
                 {paperDimLabel} · {INVOICE_DOC_TYPES.find((d) => d.key === docType)?.label} · {selectedBranch ? selectedBranch.name : 'All Branches'}

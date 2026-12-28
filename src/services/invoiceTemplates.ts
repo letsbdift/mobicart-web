@@ -251,7 +251,7 @@ export function getPredefinedTemplates(shop: ShopConfig, docType: InvoiceDocType
     common.push(
       {
         id: 'builtin-vyapar-sales_invoice',
-        name: 'Vyapar GST Grid',
+        name: 'Portrait',
         docType: 'sales_invoice',
         builtIn: true,
         updatedAt: 0,
@@ -273,7 +273,7 @@ export function getPredefinedTemplates(shop: ShopConfig, docType: InvoiceDocType
       },
       {
         id: 'builtin-retail-landscape-sales_invoice',
-        name: 'Retail Wide (Landscape)',
+        name: 'Landscape',
         docType: 'sales_invoice',
         builtIn: true,
         updatedAt: 0,
