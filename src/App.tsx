@@ -21,10 +21,12 @@ const MobiCartAppShell: React.FC = () => {
   const [route, setRoute] = useState<WebRoute>('dashboard');
   const [sellChannel, setSellChannel] = useState<'Customer' | 'Dealer'>('Customer');
   const [stockTab, setStockTab] = useState<StockTabKey>('ready');
+  const [settingsResetTick, setSettingsResetTick] = useState(0);
 
   const navigate = (next: WebRoute, opts?: { saleChannel?: 'Customer' | 'Dealer'; stockTab?: StockTabKey }) => {
     if (opts?.saleChannel) setSellChannel(opts.saleChannel);
     if (next === 'stock') setStockTab(opts?.stockTab || 'ready');
+    if (next === 'governance') setSettingsResetTick((t) => t + 1);
     setRoute(next);
   };
 
@@ -47,7 +49,7 @@ const MobiCartAppShell: React.FC = () => {
         <FinanceAndGstPage section={route} />
       )}
       {route === 'audit' && <AdminGovernancePage section="audit" />}
-      {route === 'governance' && <SettingsPage onNavigate={navigate} />}
+      {route === 'governance' && <SettingsPage key={settingsResetTick} onNavigate={navigate} />}
     </Layout>
   );
 };

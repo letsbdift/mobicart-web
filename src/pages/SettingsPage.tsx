@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import {
-  ArrowLeft,
   ArrowRight,
   Barcode,
   Bell,
@@ -567,15 +566,6 @@ export const SettingsPage: React.FC<{
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          {panel !== 'hub' && (
-            <button
-              type="button"
-              onClick={() => setPanel('hub')}
-              className="mb-2 inline-flex min-h-0 items-center gap-1.5 rounded-full border border-[#DCDCDC] bg-white px-3 py-1 text-xs font-semibold text-[#525252] hover:bg-[#EFEFEF] hover:text-[#171717]"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" /> Back to Settings
-            </button>
-          )}
           <h1 className="page-title flex items-center gap-2 text-[#171717]">
             <Settings className="h-5 w-5 text-[#171717]" /> {PANEL_TITLES[panel].title}
           </h1>
