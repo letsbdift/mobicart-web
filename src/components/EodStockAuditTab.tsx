@@ -466,7 +466,7 @@ export const EodStockAuditTab: React.FC = () => {
       : auditBranchId;
     const expected = previewBaselineDevices.map((d) => toExpectedSnapshot(d, resolveBranchLabel));
     const newSession: EodAuditSession = {
-      sessionId: `EOD-${Date.now().toString().slice(-6)}`,
+      sessionId: `AUD-${Date.now().toString().slice(-6)}`,
       branchId: targetBranch,
       branchLabel: resolveBranchLabel(targetBranch),
       status: 'active',
@@ -864,10 +864,10 @@ export const EodStockAuditTab: React.FC = () => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `EOD_Stock_Audit_${opts.sessionId}_${new Date(opts.completedAt || Date.now()).toISOString().slice(0, 10)}.csv`;
+    a.download = `Stock_Audit_${opts.sessionId}_${new Date(opts.completedAt || Date.now()).toISOString().slice(0, 10)}.csv`;
     a.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 4000);
-    showToast('EOD audit CSV exported');
+    showToast('Stock audit CSV exported');
   };
 
   // Printable Reconciliation Report
@@ -882,7 +882,7 @@ export const EodStockAuditTab: React.FC = () => {
     missing: AuditExpectedDevice[];
     unexpected: UnexpectedEntry[];
   }) => {
-    const html = `<!doctype html><html><head><meta charset="utf-8" /><title>EOD Stock Audit - ${escapeHtml(opts.sessionId)}</title>
+    const html = `<!doctype html><html><head><meta charset="utf-8" /><title>Stock Audit - ${escapeHtml(opts.sessionId)}</title>
     <style>
       @page { size: A4 portrait; margin: 12mm; }
       body { font-family: Arial, Helvetica, sans-serif; color: #111; font-size: 11px; margin: 0; }
@@ -900,7 +900,7 @@ export const EodStockAuditTab: React.FC = () => {
       .signs { display: flex; justify-content: space-between; margin-top: 34px; font-size: 10px; }
       .sign-line { border-top: 1px solid #222; width: 180px; text-align: center; padding-top: 4px; }
     </style></head><body>
-    <h1>EOD IMEI Stock Reconciliation Report</h1>
+    <h1>IMEI Stock Reconciliation Report</h1>
     <div class="meta">
       <strong>Audit ID:</strong> ${escapeHtml(opts.sessionId)} &nbsp;|&nbsp;
       <strong>Branch:</strong> ${escapeHtml(opts.branchLabel)} &nbsp;|&nbsp;
@@ -985,7 +985,7 @@ export const EodStockAuditTab: React.FC = () => {
         module: 'inventory_management',
         severity: missingCount > 0 || unexpectedCount > 0 ? 'warning' : 'info',
         branchId: session.branchId,
-        summary: `EOD Audit ${session.sessionId} (${session.branchLabel}): ${matchedCount}/${totalExpected} matched, ${missingCount} missing, ${unexpectedCount} unexpected.`
+        summary: `Stock Audit ${session.sessionId} (${session.branchLabel}): ${matchedCount}/${totalExpected} matched, ${missingCount} missing, ${unexpectedCount} unexpected.`
       });
     } catch {
       // non-fatal
@@ -1050,7 +1050,7 @@ export const EodStockAuditTab: React.FC = () => {
                 <Lock className="h-5 w-5" />
               </div>
               <div>
-                <h3 className="text-base font-bold text-[#171717]">Complete &amp; Lock EOD Audit?</h3>
+                <h3 className="text-base font-bold text-[#171717]">Complete &amp; Lock Stock Audit?</h3>
                 <p className="mt-1 text-xs text-[#525252]">
                   Once locked, you cannot scan more IMEIs into <strong>{session.sessionId}</strong>. The reconciliation summary will be saved to audit logs.
                 </p>
@@ -1103,14 +1103,14 @@ export const EodStockAuditTab: React.FC = () => {
                 <ClipboardCheck className="h-6 w-6" />
               </div>
               <div>
-                <h2 className="text-lg font-bold text-[#171717]">End-of-Day (EOD) Stock Audit</h2>
+                <h2 className="text-lg font-bold text-[#171717]">Stock Audit</h2>
                 <p className="mt-0.5 text-xs text-[#525252]">
                   Rapidly scan physical IMEI barcodes with a USB/Bluetooth handheld scanner (or camera) to verify every In-Stock device and catch missing or unexpected units.
                 </p>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex shrink-0 flex-wrap items-center gap-2.5 sm:flex-nowrap">
               <select
                 aria-label="Select branch for audit"
                 value={!canSwitchBranch && currentUser?.branchId && currentUser.branchId !== 'ALL' ? currentUser.branchId : auditBranchId}
@@ -1151,7 +1151,7 @@ export const EodStockAuditTab: React.FC = () => {
         <div className="space-y-4">
           {/* Session Header Bar */}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-[20px] border border-[#DCDCDC] bg-white px-4 py-3">
-            <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex shrink-0 flex-wrap items-center gap-2.5 sm:flex-nowrap">
               <span
                 className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold ${
                   session.status === 'active'
@@ -1770,7 +1770,7 @@ export const EodStockAuditTab: React.FC = () => {
               {history.length === 0 && stockAudits.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="px-4 py-8 text-center text-xs text-[#646464]">
-                    No completed EOD stock audits recorded yet.
+                    No completed stock audits recorded yet.
                   </td>
                 </tr>
               ) : (

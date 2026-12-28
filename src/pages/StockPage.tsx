@@ -973,7 +973,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
               mainTab === 'audit' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'
             }`}
           >
-            EOD Stock Audit
+            Stock Audit
           </button>
         </div>
       </div>
