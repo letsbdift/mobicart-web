@@ -164,6 +164,7 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
     shopConfig,
     isSeller,
     isAdmin,
+    hasPermission,
     branchName,
     updateDeviceRecord,
     initiateStockShift,
@@ -1332,24 +1333,26 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                   </button>
                 )}
 
-                <div className="inline-flex items-center overflow-hidden rounded-lg border border-slate-600">
-                  <button
-                    type="button"
-                    onClick={() => exportStockStandardCsv(selectedDevices, undefined, branchName)}
-                    className="inline-flex min-h-0 items-center gap-1 bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-slate-700"
-                    title="Export selected as CSV"
-                  >
-                    <Download className="h-3.5 w-3.5" /> CSV
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => exportReadyStockXlsx(selectedDevices)}
-                    className="inline-flex min-h-0 items-center gap-1 border-l border-slate-600 bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-slate-700"
-                    title="Export selected as Excel"
-                  >
-                    <FileSpreadsheet className="h-3.5 w-3.5" /> Excel
-                  </button>
-                </div>
+                {hasPermission('inventory_management', 'export') && (
+                  <div className="inline-flex items-center overflow-hidden rounded-lg border border-slate-600">
+                    <button
+                      type="button"
+                      onClick={() => exportStockStandardCsv(selectedDevices, undefined, branchName)}
+                      className="inline-flex min-h-0 items-center gap-1 bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-slate-700"
+                      title="Export selected as CSV"
+                    >
+                      <Download className="h-3.5 w-3.5" /> CSV
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => exportReadyStockXlsx(selectedDevices)}
+                      className="inline-flex min-h-0 items-center gap-1 border-l border-slate-600 bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-slate-700"
+                      title="Export selected as Excel"
+                    >
+                      <FileSpreadsheet className="h-3.5 w-3.5" /> Excel
+                    </button>
+                  </div>
+                )}
 
                 <button
                   type="button"

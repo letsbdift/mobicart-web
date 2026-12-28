@@ -76,56 +76,108 @@ rules_version = '2';
 //
 // ===============================================================
 
+// ===============================================================
+// Standardized System Roles (with Legacy Role Compatibility)
+// ===============================================================
+// - Super Admin / Owner: ['Super Admin', 'super_admin', 'Owner']
+// - Branch Manager (Admin alias): ['Branch Manager', 'branch_manager', 'Admin', 'admin']
+// - Sales Person (Legacy staff): ['Sales Person', 'sales_person', 'Seller', 'Staff', 'Cashier', 'Repair Desk Manager', 'user']
+// ===============================================================
+
 service cloud.firestore {
   match /databases/{database}/documents {
     function isSignedIn() {
       return request.auth != null;
     }
 
+    function userDocPath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+
+    function userDocExists() {
+      return isSignedIn() && exists(userDocPath());
+    }
+
     function userDoc() {
-      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+      return get(userDocPath()).data;
+    }
+
+    function roleDocExists() {
+      return userDocExists() &&
+        userDoc().get('roleId', '') is string &&
+        userDoc().get('roleId', '').size() > 0 &&
+        exists(/databases/$(database)/documents/roles/$(userDoc().get('roleId', '')));
     }
 
     function roleDoc() {
-      return get(/databases/$(database)/documents/roles/$(userDoc().roleId)).data;
+      return get(/databases/$(database)/documents/roles/$(userDoc().get('roleId', ''))).data;
     }
 
     function isApproved() {
-      return isSignedIn() && userDoc().status == 'approved';
+      return userDocExists() &&
+        userDoc().get('status', '') == 'approved' &&
+        userDoc().get('isApproved', true) != false;
     }
 
     function isSuperOrOwner() {
       return isApproved() && (
-        userDoc().role == 'Super Admin' ||
-        userDoc().role == 'super_admin' ||
-        userDoc().role == 'Owner'
+        userDoc().get('role', '') in ['Super Admin', 'super_admin', 'Owner']
       );
     }
 
-    function isAdminOrAbove() {
+    function isBranchManagerOrAbove() {
       return isApproved() && (
-        userDoc().role == 'Super Admin' ||
-        userDoc().role == 'super_admin' ||
-        userDoc().role == 'Owner' ||
-        userDoc().role == 'Admin' ||
-        userDoc().role == 'admin'
+        userDoc().get('role', '') in [
+          'Super Admin',
+          'super_admin',
+          'Owner',
+          'Branch Manager',
+          'branch_manager',
+          'Admin',
+          'admin'
+        ]
+      );
+    }
+
+    // Backwards-compatible alias used by strict accounting & operational rules
+    function isAdminOrAbove() {
+      return isBranchManagerOrAbove();
+    }
+
+    function isSalesPerson() {
+      return isApproved() && (
+        userDoc().get('role', '') in [
+          'Sales Person',
+          'sales_person',
+          'Seller',
+          'Staff',
+          'Cashier',
+          'Repair Desk Manager',
+          'user'
+        ]
       );
     }
 
     function allowedBranch(branchId) {
       return isApproved() && (
         isSuperOrOwner() ||
-        roleDoc().branchRestriction == 'ALL_BRANCHES' ||
-        userDoc().branchId == 'ALL' ||
-        userDoc().branchId == branchId
+        (roleDocExists() && roleDoc().get('branchRestriction', '') == 'ALL_BRANCHES') ||
+        userDoc().get('branchId', '') == 'ALL' ||
+        (branchId is string && branchId.size() > 0 && userDoc().get('branchId', '') == branchId)
       );
     }
 
     function hasModulePerm(moduleKey, action) {
-      return isApproved() && (isSuperOrOwner() || (
-        roleDoc().modulePermissions[moduleKey] != null &&
-        roleDoc().modulePermissions[moduleKey][action] == true
-      ));
+      return isApproved() && (
+        isSuperOrOwner() ||
+        (
+          action in ['view', 'create', 'edit', 'delete', 'approve', 'export'] &&
+          roleDocExists() &&
+          roleDoc().get('modulePermissions', {}) is map &&
+          roleDoc().get('modulePermissions', {}).get(moduleKey, {}) is map &&
+          roleDoc().get('modulePermissions', {}).get(moduleKey, {}).get(action, false) == true
+        )
+      );
     }
 
     function isCashHandlerOrAdmin() {
@@ -384,24 +436,28 @@ service cloud.firestore {
 
     match /roles/{roleId} {
       allow read: if isApproved();
-      allow write: if isAdminOrAbove();
+      allow write: if isSuperOrOwner();
     }
 
     match /users/{uid} {
       allow read: if isSignedIn();
-      allow create: if isSignedIn() && (
-        isAdminOrAbove() ||
-        (request.auth.uid == uid && (
-          request.resource.data.status == 'pending' ||
-          (!exists(/databases/$(database)/documents/shop_config/default) && request.resource.data.role == 'Super Admin')
-        ))
-      );
-      allow update: if isAdminOrAbove() || (
+      allow create: if isSuperOrOwner() || (
         isSignedIn() &&
         request.auth.uid == uid &&
-        request.resource.data.status == resource.data.status &&
-        request.resource.data.role == resource.data.role &&
-        request.resource.data.roleId == resource.data.roleId
+        !exists(/databases/$(database)/documents/shop_config/default) &&
+        request.resource.data.role == 'Super Admin'
+      );
+      allow update: if isSuperOrOwner() || (
+        isSignedIn() &&
+        request.auth.uid == uid &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'status',
+          'isApproved',
+          'role',
+          'roleId',
+          'branchId',
+          'isCashHandler'
+        ])
       );
       allow delete: if isSuperOrOwner();
     }
@@ -418,19 +474,51 @@ service cloud.firestore {
 
     match /devices/{deviceId} {
       allow read: if isApproved() && allowedBranch(resource.data.branchId);
-      allow create: if isApproved() && allowedBranch(request.resource.data.branchId) &&
-        (hasModulePerm('buy_phone', 'create') || hasModulePerm('dealer_buy', 'create'));
-      allow update: if isApproved() && allowedBranch(resource.data.branchId) &&
-        (hasModulePerm('inventory_management', 'edit') || hasModulePerm('sell_phone', 'create') || hasModulePerm('phone_check', 'edit'));
-      allow delete: if isApproved() && allowedBranch(resource.data.branchId) &&
-        hasModulePerm('inventory_management', 'delete');
+      allow create: if isApproved() && allowedBranch(request.resource.data.branchId) && (
+        isBranchManagerOrAbove() ||
+        hasModulePerm('buy_phone', 'create') ||
+        hasModulePerm('dealer_buy', 'create') ||
+        hasModulePerm('inventory_management', 'create')
+      );
+      allow update: if isApproved() && allowedBranch(resource.data.branchId) && (
+        isBranchManagerOrAbove() ||
+        (
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['branchId']) &&
+          (
+            hasModulePerm('inventory_management', 'edit') ||
+            hasModulePerm('sell_phone', 'create') ||
+            hasModulePerm('phone_check', 'edit')
+          )
+        )
+      );
+      allow delete: if isApproved() && allowedBranch(resource.data.branchId) && (
+        isSuperOrOwner() ||
+        isBranchManagerOrAbove() ||
+        hasModulePerm('inventory_management', 'delete')
+      );
     }
 
     match /transactions/{txnId} {
-      allow read: if isApproved() && allowedBranch(resource.data.branchId);
+      allow read: if isApproved() &&
+        allowedBranch(resource.data.branchId) && (
+          isBranchManagerOrAbove() ||
+          resource.data.get('staffUserId', '') == request.auth.uid ||
+          hasModulePerm('transaction_history', 'view')
+        );
       allow create: if isApproved() && allowedBranch(request.resource.data.branchId);
-      allow update: if isApproved() && allowedBranch(resource.data.branchId) && hasModulePerm('transaction_history', 'edit');
-      allow delete: if isApproved() && allowedBranch(resource.data.branchId) && hasModulePerm('transaction_history', 'delete');
+      allow update: if isApproved() &&
+        allowedBranch(resource.data.branchId) && (
+          isSuperOrOwner() ||
+          (
+            hasModulePerm('transaction_history', 'edit') &&
+            !request.resource.data.diff(resource.data).affectedKeys().hasAny(['branchId'])
+          )
+        );
+      allow delete: if isApproved() &&
+        allowedBranch(resource.data.branchId) && (
+          isSuperOrOwner() ||
+          hasModulePerm('transaction_history', 'delete')
+        );
     }
 
     match /ledger_entries/{entryId} {
@@ -465,7 +553,8 @@ service cloud.firestore {
     match /cash_deposits/{depId} {
       allow read: if isApproved() && allowedBranch(resource.data.branchId);
       allow create: if isApproved() && allowedBranch(request.resource.data.branchId);
-      allow update: if isApproved() && (isAdminOrAbove() || userDoc().isCashHandler == true);
+      allow update: if isApproved() && allowedBranch(resource.data.branchId) &&
+        (isBranchManagerOrAbove() || userDoc().get('isCashHandler', false) == true);
     }
 
     match /reward_ledger/{rwId} {
@@ -475,7 +564,7 @@ service cloud.firestore {
     }
 
     match /audit_logs/{logId} {
-      allow read: if isAdminOrAbove();
+      allow read: if isSuperOrOwner();
       allow create: if isApproved();
       allow update, delete: if false;
     }
@@ -557,10 +646,41 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // Legacy catch-all excludes strict accounting collections so OR-evaluation cannot bypass them.
+    // Legacy catch-all excludes strict accounting and explicitly governed collections
+    // so Firestore OR-evaluation cannot bypass role, branch, or immutability rules.
     match /{collectionName}/{document=**} {
-      allow read: if !(collectionName in ['branch_accounts', 'branch_fund_transfers', 'branch_fund_ledger']) && isApproved();
-      allow write: if !(collectionName in ['branch_accounts', 'branch_fund_transfers', 'branch_fund_ledger']) && isAdminOrAbove();
+      allow read: if !(collectionName in [
+        'branch_accounts',
+        'branch_fund_transfers',
+        'branch_fund_ledger',
+        'roles',
+        'branches',
+        'shop_config',
+        'users',
+        'devices',
+        'transactions',
+        'audit_logs',
+        'ledger_entries',
+        'override_requests',
+        'repair_tickets',
+        'return_requests',
+        'restock_requests',
+        'cash_deposits',
+        'follow_ups'
+      ]) && isApproved();
+      allow write: if !(collectionName in [
+        'branch_accounts',
+        'branch_fund_transfers',
+        'branch_fund_ledger',
+        'roles',
+        'branches',
+        'shop_config',
+        'users',
+        'devices',
+        'transactions',
+        'audit_logs',
+        'reward_ledger'
+      ]) && isAdminOrAbove();
     }
   }
 }

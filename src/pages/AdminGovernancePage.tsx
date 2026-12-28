@@ -3,7 +3,7 @@ import { Activity, Download, Shield } from 'lucide-react';
 import { useMobiCart } from '../context/MobiCartContext';
 import { formatDateTime } from '../services/gstAndMath';
 import { exportGenericCsv } from '../services/exporters';
-import { DEFAULT_ROLES } from '../services/rbac';
+import { getSystemRoles } from '../services/rbac';
 
 export const AdminGovernancePage: React.FC<{ section: 'audit' | 'governance' }> = ({ section }) => {
   const {
@@ -93,7 +93,7 @@ export const AdminGovernancePage: React.FC<{ section: 'audit' | 'governance' }> 
   }
 
   if (!isAdmin) return null;
-  const allRoles = roles.length ? roles : DEFAULT_ROLES;
+  const allRoles = getSystemRoles(roles);
 
   return (
     <div className="page-section--settings space-y-6">
@@ -148,8 +148,8 @@ export const AdminGovernancePage: React.FC<{ section: 'audit' | 'governance' }> 
                     <div className="inline-flex flex-wrap justify-end gap-1.5">
                       {(u.status || '').toLowerCase() === 'pending' && (
                         <>
-                          <button onClick={() => approveUserAccount(u, u.role || 'Seller', branches[0]?.id || 'branch-kora', false)} className="min-h-0 rounded-full bg-[#171717] px-3 py-1.5 text-[11px] font-semibold text-white">Approve</button>
-                          <button onClick={() => approveUserAccount(u, 'Cashier', branches[0]?.id || 'branch-kora', true)} className="min-h-0 rounded-full border border-[#CFCFCF] bg-[#F5F5F5] px-3 py-1.5 text-[11px] font-semibold text-[#171717]">Approve as Cash Handler</button>
+                          <button onClick={() => approveUserAccount(u, 'Sales Person', branches[0]?.id || 'ALL', false)} className="min-h-0 rounded-full bg-[#171717] px-3 py-1.5 text-[11px] font-semibold text-white">Approve</button>
+                          <button onClick={() => approveUserAccount(u, 'Sales Person', branches[0]?.id || 'ALL', true)} className="min-h-0 rounded-full border border-[#CFCFCF] bg-[#F5F5F5] px-3 py-1.5 text-[11px] font-semibold text-[#171717]">Approve as Cash Handler</button>
                         </>
                       )}
                       {u.status === 'approved' && (

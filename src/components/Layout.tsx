@@ -53,6 +53,7 @@ interface NavItem {
   icon: React.ReactNode;
   sellerAllowed?: boolean;
   adminOnly?: boolean;
+  superAdminOnly?: boolean;
   moduleKey?: string;
 }
 
@@ -66,6 +67,7 @@ export const Layout: React.FC<{
     activeRole,
     isSeller,
     isAdmin,
+    isSuperAdmin,
     branches,
     selectedBranchId,
     setSelectedBranchId,
@@ -168,28 +170,29 @@ export const Layout: React.FC<{
     activeReminders.length + unreadNotifications.length + (isAdmin ? pendingOverrides.length + pendingUsers.length : 0);
 
   const navItems: NavItem[] = [
-    { id: 'dashboard', label: 'Dashboard', icon: <Home className="h-4 w-4" />, sellerAllowed: true },
+    { id: 'dashboard', label: 'Dashboard', icon: <Home className="h-4 w-4" />, sellerAllowed: true, moduleKey: 'dashboard_analytics' },
     { id: 'buy', label: 'Buy Mobile', icon: <ShoppingCart className="h-4 w-4" />, sellerAllowed: true, moduleKey: 'buy_phone' },
     { id: 'sell', label: 'Sell Mobile', icon: <ShoppingBag className="h-4 w-4" />, sellerAllowed: true, moduleKey: 'sell_phone' },
     { id: 'stock', label: 'Stock & Labels', icon: <Package className="h-4 w-4" />, sellerAllowed: true, moduleKey: 'inventory_management' },
-    { id: 'sold', label: 'Sold Register', icon: <CheckCircle2 className="h-4 w-4" />, sellerAllowed: true },
-    { id: 'transactions', label: 'Transaction History', icon: <History className="h-4 w-4" />, moduleKey: 'transaction_history' },
+    { id: 'sold', label: 'Sold Register', icon: <CheckCircle2 className="h-4 w-4" />, sellerAllowed: true, moduleKey: 'sell_phone' },
+    { id: 'transactions', label: 'Transaction History', icon: <History className="h-4 w-4" />, sellerAllowed: true, moduleKey: 'transaction_history' },
     { id: 'repair', label: 'Service Desk', icon: <Wrench className="h-4 w-4" />, sellerAllowed: true, moduleKey: 'repair_desk' },
-    { id: 'cash_register', label: 'Cash & Wallet', icon: <Wallet className="h-4 w-4" />, sellerAllowed: true },
+    { id: 'cash_register', label: 'Cash & Wallet', icon: <Wallet className="h-4 w-4" />, sellerAllowed: true, moduleKey: 'cash_register' },
     { id: 'dues', label: 'CRM & Dues (AR)', icon: <CreditCard className="h-4 w-4" />, moduleKey: 'dues_management' },
     { id: 'kyc', label: 'KYC Register', icon: <ClipboardList className="h-4 w-4" />, moduleKey: 'kyc_register' },
-    { id: 'vendors_po', label: 'Vendors & POs (AP)', icon: <Truck className="h-4 w-4" />, adminOnly: true },
-    { id: 'gst', label: 'GST Compliance', icon: <FileSpreadsheet className="h-4 w-4" />, adminOnly: true },
-    { id: 'reports', label: 'Reports & P&L', icon: <BarChart3 className="h-4 w-4" />, adminOnly: true },
-    { id: 'audit', label: 'Audit Trail', icon: <Activity className="h-4 w-4" />, adminOnly: true },
-    { id: 'governance', label: 'Settings', icon: <Settings className="h-4 w-4" />, adminOnly: true }
+    { id: 'vendors_po', label: 'Vendors & POs (AP)', icon: <Truck className="h-4 w-4" />, moduleKey: 'dealer_buy' },
+    { id: 'gst', label: 'GST Compliance', icon: <FileSpreadsheet className="h-4 w-4" />, moduleKey: 'gst_compliance' },
+    { id: 'reports', label: 'Reports & P&L', icon: <BarChart3 className="h-4 w-4" />, adminOnly: true, moduleKey: 'dashboard_analytics' },
+    { id: 'audit', label: 'Audit Trail', icon: <Activity className="h-4 w-4" />, superAdminOnly: true, moduleKey: 'audit_trail' },
+    { id: 'governance', label: 'Settings', icon: <Settings className="h-4 w-4" />, superAdminOnly: true }
   ];
 
   const visibleNav = navItems.filter((item) => {
-    if (isAdmin) return true;
-    if (item.adminOnly) return false;
-    if (isSeller) return Boolean(item.sellerAllowed);
-    return item.moduleKey ? hasPermission(item.moduleKey, 'view') : true;
+    if (isSuperAdmin) return true;
+    if (item.superAdminOnly) return false;
+    if (item.adminOnly && !isAdmin) return false;
+    if (item.moduleKey) return hasPermission(item.moduleKey, 'view');
+    return isAdmin || Boolean(item.sellerAllowed);
   });
 
   const branchLocked = activeRole.branchRestriction !== 'ALL_BRANCHES' && currentUser?.branchId && currentUser.branchId !== 'ALL';

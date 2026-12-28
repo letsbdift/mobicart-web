@@ -46,7 +46,7 @@ const IntakeThumbBox: React.FC<{
 };
 
 export const TransactionHistoryPage: React.FC = () => {
-  const { transactions, devices, rawDevicesForAdmin, isSeller, completeDeviceRepair, showToast } = useMobiCart();
+  const { transactions, devices, rawDevicesForAdmin, currentUser, isSeller, isAdmin, hasPermission, completeDeviceRepair, showToast } = useMobiCart();
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('All');
   const [dateFilter, setDateFilter] = useState<DateFilterValue>({ preset: 'all', customStart: '', customEnd: '' });
@@ -83,7 +83,12 @@ export const TransactionHistoryPage: React.FC = () => {
   );
 
   const filtered = useMemo(() => {
+    const canViewAllStaffTxns = isAdmin || hasPermission('transaction_history', 'edit');
     return transactions.filter((t) => {
+      // Sales Person only sees their own transactions unless granted edit/manager access
+      if (isSeller && !canViewAllStaffTxns && currentUser?.id && t.staffUserId && t.staffUserId !== currentUser.id) {
+        return false;
+      }
       if (typeFilter !== 'All' && t.type !== typeFilter) return false;
       if (!matchesDateFilter(t.timestamp, dateFilter)) return false;
       if (search.trim()) {
@@ -97,7 +102,7 @@ export const TransactionHistoryPage: React.FC = () => {
       }
       return true;
     });
-  }, [transactions, typeFilter, dateFilter, search]);
+  }, [transactions, typeFilter, dateFilter, search, isSeller, isAdmin, hasPermission, currentUser?.id]);
 
   return (
     <div className="page-section space-y-5">

@@ -105,6 +105,7 @@ export interface ModulePermissionSet {
   edit: boolean;
   delete: boolean;
   approve: boolean;
+  export?: boolean;
 }
 
 export interface CalendarPermissions {

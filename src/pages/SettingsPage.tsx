@@ -32,7 +32,12 @@ import { useMobiCart } from '../context/MobiCartContext';
 import { InvoiceDesignerStudio } from '../components/InvoiceDesignerStudio';
 import type { WebRoute } from '../components/Layout';
 import type { StockTabKey } from '../App';
-import { DEFAULT_ROLES } from '../services/rbac';
+import {
+  DEFAULT_ROLES,
+  PERMISSION_MODULES,
+  getSystemRoles,
+  normalizeRoleKey
+} from '../services/rbac';
 import { exportStockStandardCsv, printSaleInvoiceDirectly } from '../services/exporters';
 import { formatCurrency } from '../services/gstAndMath';
 import { PaymentMode, PaymentStatus, TransactionType, type ShopConfig, type Transaction } from '../types/models';
@@ -92,6 +97,7 @@ export const SettingsPage: React.FC<{
     isSuperAdmin,
     approveUserAccount,
     createStaffUser,
+    updateStaffUser,
     toggleUserStatus,
     transferSuperAdmin,
     saveRoleDefinition,
@@ -125,22 +131,42 @@ export const SettingsPage: React.FC<{
   const [resetResult, setResetResult] = useState<{ totalDeleted: number; breakdown: Record<string, number>; skipped: Record<string, string> } | null>(null);
   const [notifClearBusy, setNotifClearBusy] = useState(false);
 
-  // --- Create User (Super Admin only) ---
-  const allRoles = roles.length ? roles : DEFAULT_ROLES;
+  // --- Create / Edit User (Super Admin only) — ONLY 3 predefined roles ---
+  const allRoles = getSystemRoles(roles);
+  const [selectedRoleTab, setSelectedRoleTab] = useState<string>('Branch Manager');
+  const [roleDraft, setRoleDraft] = useState<typeof allRoles[number] | null>(null);
+  const [roleSaving, setRoleSaving] = useState(false);
+
+  useEffect(() => {
+    const found = allRoles.find((r) => r.name === selectedRoleTab) || allRoles[1];
+    setRoleDraft(found ? { ...found, modulePermissions: { ...found.modulePermissions } } : null);
+  }, [selectedRoleTab, roles]);
+
   const [uName, setUName] = useState('');
   const [uEmail, setUEmail] = useState('');
   const [uPhone, setUPhone] = useState('');
   const [uPassword, setUPassword] = useState('');
   const [uShowPass, setUShowPass] = useState(false);
-  const [uRole, setURole] = useState('Seller');
+  const [uRole, setURole] = useState('Sales Person');
   const [uBranchId, setUBranchId] = useState(branches[0]?.id || 'ALL');
   const [uCashHandler, setUCashHandler] = useState(false);
   const [uBusy, setUBusy] = useState(false);
   const [uError, setUError] = useState('');
   const [uSuccess, setUSuccess] = useState('');
 
+  // Edit user modal state
+  const [editingUser, setEditingUser] = useState<typeof users[number] | null>(null);
+  const [editUName, setEditUName] = useState('');
+  const [editUPhone, setEditUPhone] = useState('');
+  const [editURole, setEditURole] = useState('Sales Person');
+  const [editUBranchId, setEditUBranchId] = useState('');
+  const [editUCashHandler, setEditUCashHandler] = useState(false);
+  const [editUBusy, setEditUBusy] = useState(false);
+
   useEffect(() => {
-    if (branches.length > 0 && uBranchId === 'ALL' && uRole !== 'Super Admin' && uRole !== 'Admin') {
+    if (uRole === 'Super Admin') {
+      setUBranchId('ALL');
+    } else if (branches.length > 0 && uBranchId === 'ALL') {
       setUBranchId(branches[0].id);
     }
   }, [branches, uBranchId, uRole]);
@@ -627,58 +653,206 @@ export const SettingsPage: React.FC<{
         </div>
       )}
 
-      {/* ================= 1. ADMIN & ROLES ================= */}
+      {/* ================= 1. ADMIN & ROLES (3 System Roles + Permission Matrix) ================= */}
       {panel === 'admin_roles' && (
         <div className="space-y-5">
-          <div className="space-y-3 rounded-[20px] border border-[#E2E2E2] bg-white p-5">
-            <div>
-              <h2 className="text-sm font-bold text-[#171717]">RBAC Role Matrix &amp; Cost Concealment Guardrails</h2>
-              <p className="mt-0.5 text-xs text-[#646464]">
-                Control which roles can view purchase costs, profit margins, and outstanding dues. Changes apply instantly across all devices.
-              </p>
+          <div className="space-y-4 rounded-[20px] border border-[#E2E2E2] bg-white p-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-bold text-[#171717]">Roles &amp; Permissions Matrix</h2>
+                <p className="mt-0.5 text-xs text-[#646464]">
+                  Three default system roles — customize module permissions (View, Create, Edit, Delete, Export) and cost visibility below.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {allRoles.map((role) => (
+                  <button
+                    key={role.id}
+                    type="button"
+                    onClick={() => setSelectedRoleTab(role.name)}
+                    className={`min-h-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                      selectedRoleTab === role.name
+                        ? 'bg-[#171717] text-white'
+                        : 'border border-[#D4D4D4] bg-[#F5F5F5] text-[#404040] hover:bg-[#E5E5E5]'
+                    }`}
+                  >
+                    {role.name}
+                  </button>
+                ))}
+              </div>
             </div>
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-              {allRoles.map((role) => (
-                <div key={role.id} className="space-y-2 rounded-[14px] border border-[#E2E2E2] bg-[#F7F7F7] p-3.5 text-xs">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="font-bold text-[#171717]">{role.name}</p>
-                    <span className="rounded-full bg-[#DFDFDF] px-2 py-0.5 text-[10px] font-semibold text-[#525252]">
-                      {role.branchRestriction === 'ALL_BRANCHES' ? 'All Branches' : 'Single Branch'}
-                    </span>
+
+            {roleDraft && (() => {
+              const isRootRole = roleDraft.name === 'Super Admin';
+              const toggleMod = (modKey: string, field: 'view' | 'create' | 'edit' | 'delete' | 'export', checked: boolean) => {
+                if (isRootRole || !isSuperAdmin) return;
+                setRoleDraft((prev) => {
+                  if (!prev) return prev;
+                  const curr = prev.modulePermissions[modKey] || {
+                    view: false,
+                    create: false,
+                    edit: false,
+                    delete: false,
+                    approve: false,
+                    export: false
+                  };
+                  return {
+                    ...prev,
+                    modulePermissions: {
+                      ...prev.modulePermissions,
+                      [modKey]: { ...curr, [field]: checked }
+                    }
+                  };
+                });
+              };
+              return (
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E2E2E2] bg-[#F7F7F7] px-4 py-3 text-xs">
+                    <div>
+                      <p className="font-bold text-[#171717]">
+                        {roleDraft.name}{' '}
+                        <span className="ml-1.5 rounded-full bg-[#DFDFDF] px-2 py-0.5 text-[10px] font-semibold text-[#404040]">
+                          {roleDraft.branchRestriction === 'ALL_BRANCHES' ? 'All Branches' : 'Assigned Branch Only'}
+                        </span>
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-[#646464]">{roleDraft.description}</p>
+                    </div>
+                    <div className="flex flex-wrap gap-3">
+                      <label className="inline-flex items-center gap-1.5 font-medium text-[#2A2A2A]">
+                        <input
+                          type="checkbox"
+                          disabled={isRootRole || !isSuperAdmin}
+                          className="h-3.5 w-3.5 accent-[#171717]"
+                          checked={roleDraft.canViewPurchaseAmounts}
+                          onChange={(e) => setRoleDraft({ ...roleDraft, canViewPurchaseAmounts: e.target.checked })}
+                        />
+                        View Purchase Cost
+                      </label>
+                      <label className="inline-flex items-center gap-1.5 font-medium text-[#2A2A2A]">
+                        <input
+                          type="checkbox"
+                          disabled={isRootRole || !isSuperAdmin}
+                          className="h-3.5 w-3.5 accent-[#171717]"
+                          checked={roleDraft.canViewSellingPrices}
+                          onChange={(e) => setRoleDraft({ ...roleDraft, canViewSellingPrices: e.target.checked })}
+                        />
+                        View Selling Price
+                      </label>
+                      <label className="inline-flex items-center gap-1.5 font-medium text-[#2A2A2A]">
+                        <input
+                          type="checkbox"
+                          disabled={isRootRole || !isSuperAdmin}
+                          className="h-3.5 w-3.5 accent-[#171717]"
+                          checked={roleDraft.canViewProfitMargins}
+                          onChange={(e) => setRoleDraft({ ...roleDraft, canViewProfitMargins: e.target.checked })}
+                        />
+                        View Profit
+                      </label>
+                      <label className="inline-flex items-center gap-1.5 font-medium text-[#2A2A2A]">
+                        <input
+                          type="checkbox"
+                          disabled={isRootRole || !isSuperAdmin}
+                          className="h-3.5 w-3.5 accent-[#171717]"
+                          checked={roleDraft.canViewOutstandingDues}
+                          onChange={(e) => setRoleDraft({ ...roleDraft, canViewOutstandingDues: e.target.checked })}
+                        />
+                        View Dues
+                      </label>
+                    </div>
                   </div>
-                  {role.description && <p className="text-[11px] text-[#646464]">{role.description}</p>}
-                  <div className="flex flex-wrap gap-3 pt-1">
-                    <label className="inline-flex items-center gap-1.5 font-medium text-[#2A2A2A]">
-                      <input
-                        type="checkbox"
-                        className="h-3.5 w-3.5 accent-[#171717]"
-                        checked={role.canViewPurchaseAmounts}
-                        onChange={(e) => saveRoleDefinition({ ...role, canViewPurchaseAmounts: e.target.checked })}
-                      />
-                      View Cost
-                    </label>
-                    <label className="inline-flex items-center gap-1.5 font-medium text-[#2A2A2A]">
-                      <input
-                        type="checkbox"
-                        className="h-3.5 w-3.5 accent-[#171717]"
-                        checked={role.canViewProfitMargins}
-                        onChange={(e) => saveRoleDefinition({ ...role, canViewProfitMargins: e.target.checked })}
-                      />
-                      View Profit
-                    </label>
-                    <label className="inline-flex items-center gap-1.5 font-medium text-[#2A2A2A]">
-                      <input
-                        type="checkbox"
-                        className="h-3.5 w-3.5 accent-[#171717]"
-                        checked={role.canViewOutstandingDues}
-                        onChange={(e) => saveRoleDefinition({ ...role, canViewOutstandingDues: e.target.checked })}
-                      />
-                      View Dues
-                    </label>
+
+                  <div className="mc-table-shell">
+                    <div className="overflow-x-auto">
+                      <table className="mc-table mc-table--compact min-w-[600px] lg:min-w-0">
+                        <thead>
+                          <tr>
+                            <th>Module</th>
+                            <th className="text-center">View</th>
+                            <th className="text-center">Create</th>
+                            <th className="text-center">Edit</th>
+                            <th className="text-center">Delete</th>
+                            <th className="text-center">Export</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {PERMISSION_MODULES.map((mod) => {
+                            const p = roleDraft.modulePermissions[mod.key] || {
+                              view: false,
+                              create: false,
+                              edit: false,
+                              delete: false,
+                              approve: false,
+                              export: false
+                            };
+                            return (
+                              <tr key={mod.key}>
+                                <td>
+                                  <p className="text-xs font-semibold text-[#171717]">{mod.label}</p>
+                                  <p className="text-[10.5px] text-[#646464]">{mod.description}</p>
+                                </td>
+                                {(['view', 'create', 'edit', 'delete', 'export'] as const).map((act) => (
+                                  <td key={act} className="text-center">
+                                    <input
+                                      type="checkbox"
+                                      aria-label={`${roleDraft.name} ${mod.label} ${act}`}
+                                      disabled={isRootRole || !isSuperAdmin}
+                                      checked={isRootRole ? true : Boolean(p[act])}
+                                      onChange={(e) => toggleMod(mod.key, act, e.target.checked)}
+                                      className="h-4 w-4 accent-[#171717] disabled:opacity-50"
+                                    />
+                                  </td>
+                                ))}
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
                   </div>
+
+                  {!isRootRole && isSuperAdmin && (
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const def = DEFAULT_ROLES.find((d) => d.name === roleDraft.name);
+                          if (def) {
+                            setRoleDraft({ ...def, modulePermissions: { ...def.modulePermissions } });
+                            showToast(`Reset ${roleDraft.name} draft to default — click Save Permissions to apply`);
+                          }
+                        }}
+                        className="min-h-0 rounded-full border border-[#CFCFCF] bg-white px-4 py-2 text-xs font-semibold text-[#525252] hover:bg-[#F3F3F3]"
+                      >
+                        Reset to Default
+                      </button>
+                      <button
+                        type="button"
+                        disabled={roleSaving}
+                        onClick={async () => {
+                          setRoleSaving(true);
+                          try {
+                            await saveRoleDefinition(roleDraft);
+                            showToast(`Saved permissions for ${roleDraft.name}`);
+                          } catch (err) {
+                            showToast(err instanceof Error ? err.message : 'Failed to save permissions');
+                          } finally {
+                            setRoleSaving(false);
+                          }
+                        }}
+                        className="min-h-0 rounded-full bg-[#171717] px-5 py-2 text-xs font-semibold text-white hover:bg-[#303030] disabled:opacity-50"
+                      >
+                        {roleSaving ? 'Saving...' : `Save ${roleDraft.name} Permissions`}
+                      </button>
+                    </div>
+                  )}
+                  {isRootRole && (
+                    <p className="text-[11px] text-[#646464]">
+                      Super Admin has permanent full access across all branches, settings, users, and modules.
+                    </p>
+                  )}
                 </div>
-              ))}
-            </div>
+              );
+            })()}
           </div>
 
           {isSuperAdmin && (
@@ -1073,11 +1247,19 @@ export const SettingsPage: React.FC<{
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-semibold">Assign Branch *</label>
-                  <select value={uBranchId} onChange={(e) => setUBranchId(e.target.value)} className="h-11 w-full rounded-xl border bg-white px-3 text-sm">
-                    <option value="ALL">All Branches</option>
-                    {branches.map((b) => (
-                      <option key={b.id} value={b.id}>{b.name} ({b.code || b.id})</option>
-                    ))}
+                  <select
+                    value={uRole === 'Super Admin' ? 'ALL' : uBranchId}
+                    disabled={uRole === 'Super Admin'}
+                    onChange={(e) => setUBranchId(e.target.value)}
+                    className="h-11 w-full rounded-xl border bg-white px-3 text-sm disabled:bg-[#F3F3F3] disabled:text-[#646464]"
+                  >
+                    {uRole === 'Super Admin' ? (
+                      <option value="ALL">All Branches</option>
+                    ) : (
+                      branches.map((b) => (
+                        <option key={b.id} value={b.id}>{b.name} ({b.code || b.id})</option>
+                      ))
+                    )}
                   </select>
                 </div>
               </div>
@@ -1153,10 +1335,27 @@ export const SettingsPage: React.FC<{
                       </td>
                       <td className="text-right">
                         <div className="inline-flex flex-wrap justify-end gap-1.5">
+                          {isSuperAdmin && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const canonical = normalizeRoleKey(u.role);
+                                setEditingUser(u);
+                                setEditUName(u.name || '');
+                                setEditUPhone(u.phone || '');
+                                setEditURole(canonical);
+                                setEditUBranchId(canonical === 'Super Admin' ? 'ALL' : u.branchId && u.branchId !== 'ALL' ? u.branchId : branches[0]?.id || 'ALL');
+                                setEditUCashHandler(Boolean(u.isCashHandler));
+                              }}
+                              className="min-h-0 rounded-full border border-[#CFCFCF] bg-white px-3 py-1 text-[11px] font-semibold text-[#171717] hover:bg-[#171717] hover:text-white"
+                            >
+                              Edit
+                            </button>
+                          )}
                           {(u.status || '').toLowerCase() === 'pending' && (
                             <>
-                              <button type="button" onClick={() => approveUserAccount(u, u.role || 'Seller', branches[0]?.id || 'ALL', false)} className="min-h-0 rounded-full bg-[#171717] px-3 py-1 text-[11px] font-semibold text-white">Approve</button>
-                              <button type="button" onClick={() => approveUserAccount(u, 'Cashier', branches[0]?.id || 'ALL', true)} className="min-h-0 rounded-full border border-[#CFCFCF] bg-[#F5F5F5] px-3 py-1 text-[11px] font-semibold text-[#171717]">As Cash Handler</button>
+                              <button type="button" onClick={() => approveUserAccount(u, 'Sales Person', branches[0]?.id || 'ALL', false)} className="min-h-0 rounded-full bg-[#171717] px-3 py-1 text-[11px] font-semibold text-white">Approve</button>
+                              <button type="button" onClick={() => approveUserAccount(u, 'Branch Manager', branches[0]?.id || 'ALL', true)} className="min-h-0 rounded-full border border-[#CFCFCF] bg-[#F5F5F5] px-3 py-1 text-[11px] font-semibold text-[#171717]">As Manager</button>
                             </>
                           )}
                           {u.status === 'approved' && u.id !== currentUser?.id && (
@@ -1164,9 +1363,6 @@ export const SettingsPage: React.FC<{
                           )}
                           {(u.status === 'disabled' || u.status === 'rejected') && isSuperAdmin && (
                             <button type="button" onClick={async () => { try { await toggleUserStatus(u, 'approved'); } catch (err) { showToast((err as Error).message); } }} className="min-h-0 rounded-full bg-[#DCF2E4] px-3 py-1 text-[11px] font-semibold text-[#23613D]">Reactivate</button>
-                          )}
-                          {isSuperAdmin && u.id !== currentUser?.id && u.status === 'approved' && (
-                            <button type="button" onClick={async () => { await transferSuperAdmin(u); showToast(`Transferred Super Admin authority to ${u.name}`); }} className="min-h-0 rounded-full bg-[#FFF1D6] px-3 py-1 text-[11px] font-semibold text-[#855500]">Make Super Admin</button>
                           )}
                         </div>
                       </td>
@@ -1176,10 +1372,95 @@ export const SettingsPage: React.FC<{
               </table>
             </div>
           </div>
+          {/* Edit User Modal */}
+          {editingUser && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+              <div className="w-full max-w-md space-y-4 rounded-[20px] border border-[#DCDCDC] bg-white p-5 shadow-xl">
+                <div>
+                  <h3 className="text-base font-bold text-[#171717]">Edit Staff User</h3>
+                  <p className="text-xs text-[#646464]">{editingUser.email}</p>
+                </div>
+                <div className="space-y-3 text-xs">
+                  <div>
+                    <label className="mb-1 block font-semibold">Full Name</label>
+                    <input value={editUName} onChange={(e) => setEditUName(e.target.value)} className="h-10 w-full rounded-xl border bg-white px-3 text-sm" />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-semibold">Mobile Number</label>
+                    <input value={editUPhone} onChange={(e) => setEditUPhone(e.target.value)} className="h-10 w-full rounded-xl border bg-white px-3 text-sm" />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-semibold">Assign Role *</label>
+                    <select
+                      value={editURole}
+                      onChange={(e) => {
+                        const next = e.target.value;
+                        setEditURole(next);
+                        if (next === 'Super Admin') setEditUBranchId('ALL');
+                        else if (editUBranchId === 'ALL' && branches.length > 0) setEditUBranchId(branches[0].id);
+                      }}
+                      className="h-10 w-full rounded-xl border bg-white px-3 text-sm"
+                    >
+                      {allRoles.map((r) => (
+                        <option key={r.id} value={r.name}>{r.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-semibold">Assign Branch *</label>
+                    <select
+                      value={editURole === 'Super Admin' ? 'ALL' : editUBranchId}
+                      disabled={editURole === 'Super Admin'}
+                      onChange={(e) => setEditUBranchId(e.target.value)}
+                      className="h-10 w-full rounded-xl border bg-white px-3 text-sm disabled:bg-[#F3F3F3]"
+                    >
+                      {editURole === 'Super Admin' ? (
+                        <option value="ALL">All Branches</option>
+                      ) : (
+                        branches.map((b) => (
+                          <option key={b.id} value={b.id}>{b.name} ({b.code || b.id})</option>
+                        ))
+                      )}
+                    </select>
+                  </div>
+                  <label className="inline-flex items-center gap-2 font-semibold text-[#2A2A2A]">
+                    <input type="checkbox" className="h-4 w-4 accent-[#171717]" checked={editUCashHandler} onChange={(e) => setEditUCashHandler(e.target.checked)} />
+                    Designated Cash Handler
+                  </label>
+                </div>
+                <div className="flex justify-end gap-2 border-t border-[#E5E5E5] pt-3">
+                  <button type="button" onClick={() => setEditingUser(null)} className="min-h-0 rounded-full border border-[#CFCFCF] bg-white px-4 py-2 text-xs font-semibold text-[#525252]">Cancel</button>
+                  <button
+                    type="button"
+                    disabled={editUBusy}
+                    onClick={async () => {
+                      setEditUBusy(true);
+                      try {
+                        await updateStaffUser(editingUser, {
+                          name: editUName,
+                          phone: editUPhone,
+                          role: editURole,
+                          branchId: editUBranchId,
+                          isCashHandler: editUCashHandler
+                        });
+                        showToast(`Updated "${editUName || editingUser.name}"`);
+                        setEditingUser(null);
+                      } catch (err) {
+                        showToast(err instanceof Error ? err.message : 'Failed to update user');
+                      } finally {
+                        setEditUBusy(false);
+                      }
+                    }}
+                    className="min-h-0 rounded-full bg-[#171717] px-5 py-2 text-xs font-semibold text-white disabled:opacity-50"
+                  >
+                    {editUBusy ? 'Saving...' : 'Save Changes'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
-
-      {/* ================= 4. BUSINESS DETAILS ================= */}
       {panel === 'business' && (
         <div className="page-section--form space-y-5 rounded-[20px] border border-[#E2E2E2] bg-white p-5 sm:p-6">
           <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">

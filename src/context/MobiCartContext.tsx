@@ -66,11 +66,13 @@ import { toStandardStockRecord } from '../data/standardStockSchema';
 import {
   DEFAULT_ROLES,
   canDeactivateUser,
+  getSystemRoles,
   hasModulePerm,
   isAdminOrAbove,
   isSellerRestricted,
   isSuperAdminUser,
   isUserApproved,
+  normalizeRoleKey,
   resolveRoleForUser,
   sanitizeDeviceForRole,
   sanitizeTxnForRole
@@ -145,7 +147,7 @@ interface MobiCartContextValue {
   shopConfig: ShopConfig;
   toast: string | null;
   showToast: (msg: string) => void;
-  hasPermission: (moduleKey: string, action?: 'view' | 'create' | 'edit' | 'delete' | 'approve') => boolean;
+  hasPermission: (moduleKey: string, action?: 'view' | 'create' | 'edit' | 'delete' | 'approve' | 'export') => boolean;
   branchName: (branchId: string) => string;
   loginEmail: (email: string, pass: string) => Promise<void>;
   registerAccount: (name: string, email: string, phone: string, pass: string, role: string) => Promise<{ pending: boolean }>;
@@ -376,6 +378,10 @@ interface MobiCartContextValue {
     branchId: string;
     isCashHandler?: boolean;
   }) => Promise<StaffUser>;
+  updateStaffUser: (
+    user: StaffUser,
+    patch: { name: string; phone: string; role: string; branchId: string; isCashHandler: boolean }
+  ) => Promise<void>;
   toggleUserStatus: (user: StaffUser, status: 'approved' | 'disabled' | 'rejected') => Promise<void>;
   transferSuperAdmin: (targetUser: StaffUser) => Promise<void>;
   saveRoleDefinition: (role: RoleDefinition) => Promise<void>;
@@ -675,8 +681,10 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [rawTransactions, selectedBranchId, activeRole, currentUser]
   );
 
-  const hasPermission = (moduleKey: string, action: 'view' | 'create' | 'edit' | 'delete' | 'approve' = 'view') =>
-    hasModulePerm(currentUser, activeRole, moduleKey, action);
+  const hasPermission = (
+    moduleKey: string,
+    action: 'view' | 'create' | 'edit' | 'delete' | 'approve' | 'export' = 'view'
+  ) => hasModulePerm(currentUser, activeRole, moduleKey, action);
 
   const branchName = (branchId: string) => {
     if (branchId === 'ALL') return 'All Branches';
@@ -3687,23 +3695,25 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const approveUserAccount = async (user: StaffUser, role: string, branchId: string, isCashHandler = false) => {
-    const matchedRole = [...roles, ...DEFAULT_ROLES].find((r) => r.name.toLowerCase() === role.toLowerCase());
+    const canonicalRole = normalizeRoleKey(role);
+    const matchedRole = getSystemRoles(roles).find((r) => r.name === canonicalRole) || DEFAULT_ROLES[2];
+    const effectiveBranch = canonicalRole === 'Super Admin' ? 'ALL' : branchId;
     await updateDoc(doc(db, Collections.USERS, user.id), {
       status: 'approved',
       isApproved: true,
-      role,
-      roleId: matchedRole?.id || user.roleId,
-      branchId,
+      role: canonicalRole,
+      roleId: matchedRole.id,
+      branchId: effectiveBranch,
       isCashHandler,
-      approvedBy: currentUser?.name || 'Admin',
+      approvedBy: currentUser?.name || 'Super Admin',
       approvedAt: Date.now()
     });
     await logAudit({
       action: 'USER_APPROVED',
       module: 'User Management',
       severity: 'warning',
-      branchId,
-      summary: `Approved ${user.name} as ${role} on ${branchId}`
+      branchId: effectiveBranch,
+      summary: `Approved ${user.name} as ${canonicalRole} on ${effectiveBranch}`
     });
   };
 
@@ -3746,18 +3756,21 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }
     }
 
-    const matchedRole = [...roles, ...DEFAULT_ROLES].find(
-      (r) => r.name.toLowerCase() === params.role.toLowerCase()
-    );
+    const canonicalRole = normalizeRoleKey(params.role);
+    const matchedRole = getSystemRoles(roles).find((r) => r.name === canonicalRole) || DEFAULT_ROLES[2];
+    const effectiveBranch = canonicalRole === 'Super Admin' ? 'ALL' : params.branchId || 'ALL';
+    if (canonicalRole !== 'Super Admin' && (!effectiveBranch || effectiveBranch === 'ALL')) {
+      throw new Error(`Please assign a specific branch for ${canonicalRole}.`);
+    }
     const now = Date.now();
     const profile: StaffUser = {
       id: newUid,
       name: cleanName,
       email: cleanEmail,
       phone: cleanPhone,
-      role: matchedRole?.name || params.role,
-      roleId: matchedRole?.id || 'role-seller',
-      branchId: params.branchId || 'ALL',
+      role: canonicalRole,
+      roleId: matchedRole.id,
+      branchId: effectiveBranch,
       storeId: 'default',
       status: 'approved',
       isApproved: true,
@@ -3776,6 +3789,45 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       summary: `Super Admin created user ${cleanName} (${cleanEmail}) with role ${profile.role}`
     });
     return profile;
+  };
+
+  const updateStaffUser = async (
+    user: StaffUser,
+    patch: { name: string; phone: string; role: string; branchId: string; isCashHandler: boolean }
+  ) => {
+    if (!isSuperAdmin) {
+      throw new Error('Only Super Admin can edit user accounts.');
+    }
+    const canonicalRole = normalizeRoleKey(patch.role);
+    const matchedRole = getSystemRoles(roles).find((r) => r.name === canonicalRole) || DEFAULT_ROLES[2];
+    const effectiveBranch = canonicalRole === 'Super Admin' ? 'ALL' : patch.branchId;
+    if (canonicalRole !== 'Super Admin' && (!effectiveBranch || effectiveBranch === 'ALL')) {
+      throw new Error(`Please assign a specific branch for ${canonicalRole}.`);
+    }
+    // Prevent demoting the sole active Super Admin
+    if (normalizeRoleKey(user.role) === 'Super Admin' && canonicalRole !== 'Super Admin') {
+      const otherSuper = users.some(
+        (u) => u.id !== user.id && normalizeRoleKey(u.role) === 'Super Admin' && isUserApproved(u)
+      );
+      if (!otherSuper) {
+        throw new Error('Cannot change role of the sole active Super Admin. Assign another Super Admin first.');
+      }
+    }
+    await updateDoc(doc(db, Collections.USERS, user.id), {
+      name: patch.name.trim() || user.name,
+      phone: patch.phone.trim(),
+      role: canonicalRole,
+      roleId: matchedRole.id,
+      branchId: effectiveBranch,
+      isCashHandler: Boolean(patch.isCashHandler)
+    });
+    await logAudit({
+      action: 'STAFF_USER_UPDATED',
+      module: 'Settings / User Management',
+      severity: 'warning',
+      branchId: effectiveBranch,
+      summary: `Updated ${user.email}: role ${canonicalRole}, branch ${effectiveBranch}`
+    });
   };
 
   const toggleUserStatus = async (user: StaffUser, status: 'approved' | 'disabled' | 'rejected') => {
@@ -3801,7 +3853,7 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     if (!isUserApproved(targetUser)) throw new Error('Target user must be an approved verified user.');
     const batch = writeBatch(db);
     batch.update(doc(db, Collections.USERS, targetUser.id), { role: 'Super Admin', roleId: 'role-super-admin', branchId: 'ALL' });
-    batch.update(doc(db, Collections.USERS, currentUser.id), { role: 'Admin', roleId: 'role-admin' });
+    batch.update(doc(db, Collections.USERS, currentUser.id), { role: 'Branch Manager', roleId: 'role-branch-manager' });
     await batch.commit();
     await logAudit({
       action: 'SUPER_ADMIN_TRANSFERRED',
@@ -4312,6 +4364,7 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         redeemStaffPoints,
         approveUserAccount,
         createStaffUser,
+        updateStaffUser,
         toggleUserStatus,
         transferSuperAdmin,
         saveRoleDefinition,
