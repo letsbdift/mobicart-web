@@ -1414,7 +1414,7 @@ export function printInvoiceFromTemplate(cfg: InvoiceTemplateConfig, data: Print
   }
 }
 
-export function downloadInvoiceSamplePdf(cfg: InvoiceTemplateConfig, data: PrintableInvoiceData) {
+function buildInvoiceSampleJsPdf(cfg: InvoiceTemplateConfig, data: PrintableInvoiceData): { doc: jsPDF; filename: string } {
   if (cfg.layoutStyle === 'thermal') {
     const th = getThermalSettings(cfg);
     const wMm = th.paperWidthMm;
@@ -1603,8 +1603,7 @@ export function downloadInvoiceSamplePdf(cfg: InvoiceTemplateConfig, data: Print
     if (cfg.customFooter) wrapCenter(cfg.customFooter, true, fs - 0.4);
     if (th.showFooterContact && cfg.phone) wrapCenter(cfg.phone, false, fs - 0.6);
 
-    doc.save(`${data.invoiceNumber}_Thermal_${wMm}mm.pdf`);
-    return;
+    return { doc, filename: `${data.invoiceNumber}_Thermal_${wMm}mm.pdf` };
   }
 
   const isThermal = cfg.paperSize === 'Thermal 80mm' || cfg.paperSize === 'Thermal 58mm';
@@ -1692,5 +1691,15 @@ export function downloadInvoiceSamplePdf(cfg: InvoiceTemplateConfig, data: Print
     fy += isThermal ? 6 : 18;
   }
   doc.text(cfg.thankYouMessage || 'Thank you!', isThermal ? pageW / 2 : margin, fy, isThermal ? { align: 'center' } : undefined);
-  doc.save(`${data.invoiceNumber}_${cfg.paperSize.replace(/\s+/g, '')}.pdf`);
+  return { doc, filename: `${data.invoiceNumber}_${cfg.paperSize.replace(/\s+/g, '')}.pdf` };
+}
+
+export function buildInvoiceSamplePdfBlob(cfg: InvoiceTemplateConfig, data: PrintableInvoiceData): Blob {
+  const { doc } = buildInvoiceSampleJsPdf(cfg, data);
+  return doc.output('blob');
+}
+
+export function downloadInvoiceSamplePdf(cfg: InvoiceTemplateConfig, data: PrintableInvoiceData) {
+  const { doc, filename } = buildInvoiceSampleJsPdf(cfg, data);
+  doc.save(filename);
 }

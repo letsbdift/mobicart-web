@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Receipt, Search, Smartphone, Wrench, X } from 'lucide-react';
+import { FileText, Receipt, Search, Smartphone, Wrench, X } from 'lucide-react';
 import { useMobiCart } from '../context/MobiCartContext';
 import { DeviceStatus, PhoneDevice, Transaction, TransactionType } from '../types/models';
 import { DateFilterValue, DateRangeFilterBar, matchesDateFilter } from '../components/CalendarWidgets';
@@ -290,10 +290,43 @@ export const TransactionHistoryPage: React.FC = () => {
             </div>
             <PhotoGallerySection
               label="Mobile Photographs"
-              urls={detailEntry.dev?.devicePhotoUrls || []}
+              urls={Array.from(new Set([...(detailEntry.dev?.devicePhotoUrls || []), ...(detailEntry.txn.photoUrls || [])]))}
               emptyMessage="No mobile photographs saved for this transaction."
               onOpenLightbox={setLightbox}
             />
+            {(detailEntry.txn.invoicePdfUrl ||
+              detailEntry.dev?.shapathPdfUrl ||
+              detailEntry.txn.sourceFileUrl ||
+              (detailEntry.txn.documentUrls?.length || 0) > 0 ||
+              (detailEntry.dev?.purchaseDocumentUrls?.length || 0) > 0) && (
+              <div className="space-y-1.5 border-t pt-3">
+                <p className="text-xs font-extrabold text-slate-800">Saved Cloud Documents &amp; PDFs</p>
+                <div className="flex flex-wrap gap-2">
+                  {detailEntry.txn.invoicePdfUrl && (
+                    <a href={detailEntry.txn.invoicePdfUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-lg border bg-white px-2.5 py-1 text-xs font-semibold text-[#134E35] underline">
+                      <FileText className="h-3.5 w-3.5" /> Invoice PDF
+                    </a>
+                  )}
+                  {detailEntry.dev?.shapathPdfUrl && (
+                    <a href={detailEntry.dev.shapathPdfUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-lg border bg-white px-2.5 py-1 text-xs font-semibold text-[#134E35] underline">
+                      <FileText className="h-3.5 w-3.5" /> Shapath Patra PDF
+                    </a>
+                  )}
+                  {detailEntry.txn.sourceFileUrl && (
+                    <a href={detailEntry.txn.sourceFileUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-lg border bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 underline">
+                      <FileText className="h-3.5 w-3.5" /> Bulk Import File
+                    </a>
+                  )}
+                  {Array.from(
+                    new Set([...(detailEntry.txn.documentUrls || []), ...(detailEntry.dev?.purchaseDocumentUrls || [])])
+                  ).map((url, idx) => (
+                    <a key={idx} href={url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-lg border bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 underline">
+                      <FileText className="h-3.5 w-3.5" /> Document #{idx + 1}
+                    </a>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

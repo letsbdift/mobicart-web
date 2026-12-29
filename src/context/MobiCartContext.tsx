@@ -154,10 +154,31 @@ interface MobiCartContextValue {
   resetPassword: (email: string) => Promise<void>;
   logout: () => Promise<void>;
   uploadCompressedImage: (blobOrFile: Blob, folder: string, prefix: string) => Promise<string>;
+  uploadFileToStorage: (blobOrFile: Blob, folder: string, fileName: string, contentType?: string) => Promise<string>;
+  attachFilesToRecords: (params: {
+    txnId?: string;
+    deviceIds?: string[];
+    repairTicketId?: string;
+    patch: {
+      photoUrls?: string[];
+      documentUrls?: string[];
+      invoicePdfUrl?: string;
+      shapathPdfUrl?: string;
+      repairPdfUrl?: string;
+      sourceFileUrl?: string;
+      purchaseDocumentUrls?: string[];
+      salePhotoUrls?: string[];
+      saleDocumentUrls?: string[];
+    };
+  }) => Promise<void>;
   logAudit: (entry: Omit<AuditLogEntry, 'id' | 'timestamp' | 'userId' | 'userName' | 'role'>) => Promise<void>;
   generateSeqNumber: (key: string, prefix: string) => Promise<string>;
   submitCustomerPurchase: (device: Omit<PhoneDevice, 'id'>, reminders?: Partial<FollowUpReminder>[]) => Promise<string>;
-  bulkImportDevices: (devices: Omit<PhoneDevice, 'id'>[], lotCode?: string) => Promise<{ imported: number; skippedDuplicates: number; lotId: string }>;
+  bulkImportDevices: (
+    devices: Omit<PhoneDevice, 'id'>[],
+    lotCode?: string,
+    sourceFileUrl?: string
+  ) => Promise<{ imported: number; skippedDuplicates: number; lotId: string }>;
   updateDeviceRecord: (device: PhoneDevice) => Promise<void>;
   sellPhonePos: (params: {
     device: PhoneDevice;
@@ -178,6 +199,8 @@ interface MobiCartContextValue {
     overrideCodeUsed?: string;
     overrideRequestId?: string;
     sellingDate: number;
+    salePhotoUrls?: string[];
+    saleDocumentUrls?: string[];
   }) => Promise<Transaction>;
   sellDealerLotPos: (params: {
     items: { device: PhoneDevice; sellingPrice: number }[];
@@ -195,6 +218,8 @@ interface MobiCartContextValue {
     gstTreatment: 'normal' | 'margin_scheme';
     interstate?: boolean;
     sellingDate: number;
+    salePhotoUrls?: string[];
+    saleDocumentUrls?: string[];
   }) => Promise<Transaction>;
   requestPriceOverride: (device: PhoneDevice, requestedPrice: number, reason: string) => Promise<string>;
   reviewOverrideRequest: (req: OverrideRequest, decision: 'approved' | 'counter_offer' | 'declined', counterPrice?: number, note?: string) => Promise<void>;
@@ -394,6 +419,7 @@ interface MobiCartContextValue {
     totalRecords: number;
     counts: Record<string, number>;
     skipped: Record<string, string>;
+    storageUrl?: string;
   }>;
   saveShopConfig: (cfg: ShopConfig) => Promise<void>;
   saveDealer: (dealer: Omit<Dealer, 'id'> & { id?: string }) => Promise<void>;
@@ -815,10 +841,87 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const storageRef = ref(storage, `mobicart/${folder}/${cleanPrefix}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.jpg`);
       await uploadBytes(storageRef, compressedBlob, { contentType: 'image/jpeg' });
       return await getDownloadURL(storageRef);
-    } catch {
+    } catch (err) {
+      console.warn('[Storage] uploadCompressedImage failed, using compact inline fallback:', err);
       // Compact inline fallback keeps multi-photo payloads safely under Firestore's 1MB doc limit
       return await compressToDataUrl(720, 0.5);
     }
+  };
+
+  const uploadFileToStorage = async (
+    blobOrFile: Blob,
+    folder: string,
+    fileName: string,
+    contentType?: string
+  ): Promise<string> => {
+    const safeFolder = (folder || 'documents').replace(/[^a-zA-Z0-9_/-]/g, '_').replace(/^\/+|\/+$/g, '');
+    const rawName = (fileName || `file_${Date.now()}`).trim();
+    const dotIdx = rawName.lastIndexOf('.');
+    const base = (dotIdx > 0 ? rawName.slice(0, dotIdx) : rawName).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48) || 'file';
+    const ext = dotIdx > 0 ? rawName.slice(dotIdx).replace(/[^a-zA-Z0-9.]/g, '').slice(0, 12) : '';
+    const resolvedType =
+      contentType ||
+      blobOrFile.type ||
+      (ext.toLowerCase() === '.pdf'
+        ? 'application/pdf'
+        : ext.toLowerCase() === '.png'
+          ? 'image/png'
+          : ext.toLowerCase() === '.csv'
+            ? 'text/csv'
+            : ext.toLowerCase() === '.xlsx'
+              ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+              : ext.toLowerCase() === '.json'
+                ? 'application/json'
+                : 'application/octet-stream');
+    const finalPath = `mobicart/${safeFolder}/${base}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}${ext}`;
+    const storageRef = ref(storage, finalPath);
+    await uploadBytes(storageRef, blobOrFile, { contentType: resolvedType });
+    return await getDownloadURL(storageRef);
+  };
+
+  const attachFilesToRecords: MobiCartContextValue['attachFilesToRecords'] = async ({
+    txnId,
+    deviceIds,
+    repairTicketId,
+    patch
+  }) => {
+    const ops: Promise<unknown>[] = [];
+    if (txnId) {
+      const txnPatch = stripUndefined({
+        photoUrls: patch.photoUrls,
+        documentUrls: patch.documentUrls,
+        invoicePdfUrl: patch.invoicePdfUrl,
+        sourceFileUrl: patch.sourceFileUrl
+      });
+      if (Object.keys(txnPatch).length) {
+        ops.push(setDoc(doc(db, Collections.TRANSACTIONS, txnId), txnPatch, { merge: true }));
+      }
+    }
+    if (deviceIds && deviceIds.length > 0) {
+      const devPatch = stripUndefined({
+        invoicePdfUrl: patch.invoicePdfUrl,
+        shapathPdfUrl: patch.shapathPdfUrl,
+        sourceFileUrl: patch.sourceFileUrl,
+        purchaseDocumentUrls: patch.purchaseDocumentUrls,
+        salePhotoUrls: patch.salePhotoUrls,
+        saleDocumentUrls: patch.saleDocumentUrls
+      });
+      if (Object.keys(devPatch).length) {
+        deviceIds.forEach((dId) => {
+          ops.push(setDoc(doc(db, Collections.DEVICES, dId), devPatch, { merge: true }));
+        });
+      }
+    }
+    if (repairTicketId) {
+      const repPatch = stripUndefined({
+        documentUrls: patch.documentUrls,
+        repairPdfUrl: patch.repairPdfUrl
+      });
+      if (Object.keys(repPatch).length) {
+        ops.push(setDoc(doc(db, Collections.REPAIR_TICKETS, repairTicketId), repPatch, { merge: true }));
+      }
+    }
+    await Promise.all(ops);
   };
 
   const submitCustomerPurchase = async (
@@ -835,6 +938,7 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       branchId,
       devicePhotoUrls: Array.from(new Set((deviceInput.devicePhotoUrls || []).filter((u) => Boolean(u && u.trim())))),
       kycImageUrls: Array.from(new Set((deviceInput.kycImageUrls || []).filter((u) => Boolean(u && u.trim())))),
+      purchaseDocumentUrls: Array.from(new Set((deviceInput.purchaseDocumentUrls || []).filter((u) => Boolean(u && u.trim())))),
       sellerSignatureUrl: (deviceInput.sellerSignatureUrl || '').trim(),
       ...toStandardStockRecord(deviceInput, branchName(branchId))
     });
@@ -867,6 +971,8 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       paymentMode: fullDevice.paymentMode,
       paymentStatus: fullDevice.paymentStatus,
       itemCount: 1,
+      photoUrls: [...(fullDevice.devicePhotoUrls || []), ...(fullDevice.kycImageUrls || [])],
+      documentUrls: fullDevice.purchaseDocumentUrls || [],
       staffUserId: currentUser?.id || '',
       staffName: currentUser?.name || '',
       timestamp: fullDevice.purchasedAt,
@@ -978,7 +1084,8 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const bulkImportDevices = async (
     items: Omit<PhoneDevice, 'id'>[],
-    lotCode?: string
+    lotCode?: string,
+    sourceFileUrl?: string
   ): Promise<{ imported: number; skippedDuplicates: number; lotId: string }> => {
     const activeExistingImeis = new Set(
       rawDevices.filter((d) => d.status !== DeviceStatus.SOLD).map((d) => (d.imei || '').trim())
@@ -1013,6 +1120,7 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         id: dRef.id,
         branchId: bId,
         lotId,
+        sourceFileUrl: sourceFileUrl || item.sourceFileUrl,
         ...toStandardStockRecord(item, branchName(bId))
       });
       totalBuy += cleanDevice.buyPrice || 0;
@@ -1058,7 +1166,7 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
 
     const txnRef = doc(collection(db, Collections.TRANSACTIONS));
-    batch.set(txnRef, {
+    batch.set(txnRef, stripUndefined({
       id: txnRef.id,
       branchId: primaryBranch,
       type: TransactionType.DEALER_BUY,
@@ -1083,11 +1191,13 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       paymentMode: PaymentMode.BANK,
       paymentStatus: PaymentStatus.PAID,
       itemCount: unique.length,
+      sourceFileUrl: sourceFileUrl || undefined,
+      documentUrls: sourceFileUrl ? [sourceFileUrl] : undefined,
       staffUserId: currentUser?.id || '',
       staffName: currentUser?.name || '',
       timestamp: Date.now(),
       notes: `CSV Bulk Import (${lotId})`
-    });
+    }));
 
     await batch.commit();
     void logAudit({
@@ -1138,6 +1248,8 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     overrideCodeUsed?: string;
     overrideRequestId?: string;
     sellingDate: number;
+    salePhotoUrls?: string[];
+    saleDocumentUrls?: string[];
   }): Promise<Transaction> => {
     const { device, sellingPrice, discount, paidAmount, paymentMode } = params;
     const realDevice = rawDevices.find((d) => d.id === device.id) || device;
@@ -1226,6 +1338,8 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       staffUserId: currentUser?.id || '',
       staffName: currentUser?.name || '',
       overrideCodeUsed: params.overrideCodeUsed || '',
+      photoUrls: Array.from(new Set([...(realDevice.devicePhotoUrls || []), ...(params.salePhotoUrls || [])])),
+      documentUrls: Array.from(new Set(params.saleDocumentUrls || [])),
       timestamp: params.sellingDate,
       notes: ''
     });
@@ -1257,6 +1371,8 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           paidAmount,
           cashPaid: params.cashAmount,
           upiPaid: params.upiAmount,
+          salePhotoUrls: Array.from(new Set([...(realDevice.salePhotoUrls || []), ...(params.salePhotoUrls || [])])),
+          saleDocumentUrls: Array.from(new Set([...(realDevice.saleDocumentUrls || []), ...(params.saleDocumentUrls || [])])),
           soldAt: params.sellingDate
         });
         tx.set(txnRef, stripUndefined(finalizedTxn));
@@ -1435,6 +1551,8 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       staffUserId: currentUser?.id || '',
       staffName: currentUser?.name || '',
       overrideCodeUsed: '',
+      photoUrls: Array.from(new Set(params.salePhotoUrls || [])),
+      documentUrls: Array.from(new Set(params.saleDocumentUrls || [])),
       timestamp: params.sellingDate,
       notes: resolved
         .map(({ device, sellingPrice }) => `${device.brand} ${device.model} (${device.imei}): ₹${Math.round(sellingPrice)}`)
@@ -1489,6 +1607,8 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             paidAmount: unitPaid,
             cashPaid: unitCash,
             upiPaid: unitUpi,
+            salePhotoUrls: Array.from(new Set([...(item.device.salePhotoUrls || []), ...(params.salePhotoUrls || [])])),
+            saleDocumentUrls: Array.from(new Set([...(item.device.saleDocumentUrls || []), ...(params.saleDocumentUrls || [])])),
             soldAt: params.sellingDate
           });
         });
@@ -4055,6 +4175,7 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     totalRecords: number;
     counts: Record<string, number>;
     skipped: Record<string, string>;
+    storageUrl?: string;
   }> => {
     if (!isAdmin && !isSuperAdmin) {
       throw new Error('Only Admin or Super Admin can export a full database backup.');
@@ -4101,6 +4222,13 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     );
 
     const blob = new Blob([payload], { type: 'application/json;charset=utf-8' });
+    let storageUrl: string | undefined;
+    try {
+      storageUrl = await uploadFileToStorage(blob, 'backups', filename, 'application/json');
+    } catch (err) {
+      console.warn('[Storage] Cloud backup upload failed:', err);
+    }
+
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -4115,10 +4243,10 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       module: 'Settings / Backup',
       severity: 'info',
       branchId: 'ALL',
-      summary: `Exported full JSON backup (${totalRecords} record(s) across ${Object.keys(counts).length} collection(s))`
+      summary: `Exported full JSON backup (${totalRecords} record(s) across ${Object.keys(counts).length} collection(s))${storageUrl ? ' + saved to Firebase Storage' : ''}`
     });
 
-    return { filename, totalRecords, counts, skipped };
+    return { filename, totalRecords, counts, skipped, storageUrl };
   };
 
   const saveShopConfig = async (cfg: ShopConfig) => {
@@ -4308,6 +4436,8 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         resetPassword,
         logout,
         uploadCompressedImage,
+        uploadFileToStorage,
+        attachFilesToRecords,
         logAudit,
         generateSeqNumber,
         submitCustomerPurchase,

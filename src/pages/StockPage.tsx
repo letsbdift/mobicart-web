@@ -2245,6 +2245,50 @@ export const StockPage: React.FC<{ initialTab?: StockTabKey }> = ({ initialTab =
                       onOpenLightbox={setLightbox}
                     />
                   )}
+                  {liveDev.salePhotoUrls && liveDev.salePhotoUrls.length > 0 && (
+                    <PhotoGallerySection
+                      label="Sale Handover Photos"
+                      urls={liveDev.salePhotoUrls}
+                      emptyMessage=""
+                      onOpenLightbox={setLightbox}
+                    />
+                  )}
+                  {(liveDev.shapathPdfUrl ||
+                    liveDev.invoicePdfUrl ||
+                    liveDev.sourceFileUrl ||
+                    (liveDev.purchaseDocumentUrls?.length || 0) > 0 ||
+                    (liveDev.saleDocumentUrls?.length || 0) > 0) && (
+                    <div className="space-y-1.5">
+                      <h4 className="text-xs font-bold text-slate-700">Cloud Documents &amp; PDFs</h4>
+                      <div className="flex flex-wrap gap-2">
+                        {liveDev.shapathPdfUrl && (
+                          <a href={liveDev.shapathPdfUrl} target="_blank" rel="noreferrer" className="rounded-lg border bg-white px-2.5 py-1 text-xs font-semibold text-[#134E35] underline">
+                            Shapath Patra PDF
+                          </a>
+                        )}
+                        {liveDev.invoicePdfUrl && (
+                          <a href={liveDev.invoicePdfUrl} target="_blank" rel="noreferrer" className="rounded-lg border bg-white px-2.5 py-1 text-xs font-semibold text-[#134E35] underline">
+                            Sale Invoice PDF
+                          </a>
+                        )}
+                        {liveDev.purchaseDocumentUrls?.map((u, i) => (
+                          <a key={`pd-${i}`} href={u} target="_blank" rel="noreferrer" className="rounded-lg border bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 underline">
+                            Purchase Doc #{i + 1}
+                          </a>
+                        ))}
+                        {liveDev.saleDocumentUrls?.map((u, i) => (
+                          <a key={`sd-${i}`} href={u} target="_blank" rel="noreferrer" className="rounded-lg border bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 underline">
+                            Sale Doc #{i + 1}
+                          </a>
+                        ))}
+                        {liveDev.sourceFileUrl && (
+                          <a href={liveDev.sourceFileUrl} target="_blank" rel="noreferrer" className="rounded-lg border bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 underline">
+                            Bulk Import CSV/XLSX
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </section>
               </div>
             </div>

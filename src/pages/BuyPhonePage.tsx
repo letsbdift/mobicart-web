@@ -5,8 +5,10 @@ import {
   CheckCircle2,
   Download,
   FileSpreadsheet,
+  FileText,
   Loader2,
   MapPin,
+  Paperclip,
   QrCode,
   ShieldAlert,
   Upload,
@@ -17,7 +19,7 @@ import { BRANDS, RAM_OPTIONS, STORAGE_OPTIONS, isValidLuhnImei } from '../data/t
 import { BarcodeScannerModal, CameraCaptureModal, DigitalSignatureCanvas } from '../components/BarcodeWidgets';
 import { LightboxState, PhotoLightboxModal } from '../components/PhotoGalleryLightbox';
 import { DeviceGrade, DeviceStatus, PaymentMode, PaymentStatus, PhoneDevice } from '../types/models';
-import { printShapathPatra, shareWhatsAppText } from '../services/exporters';
+import { buildShapathPatraPdfBlob, exportShapathPatraPdf, printShapathPatra, shareWhatsAppText } from '../services/exporters';
 import { formatCurrency } from '../services/gstAndMath';
 import {
   STANDARD_STOCK_HEADERS,
@@ -112,6 +114,8 @@ export const BuyPhonePage: React.FC = () => {
     submitCustomerPurchase,
     bulkImportDevices,
     uploadCompressedImage,
+    uploadFileToStorage,
+    attachFilesToRecords,
     showToast
   } = useMobiCart();
 
@@ -183,6 +187,8 @@ export const BuyPhonePage: React.FC = () => {
   // Slotted Photos (device + KYC)
   const [slotPhotos, setSlotPhotos] = useState<Record<PhotoSlotKey, string[]>>(EMPTY_SLOT_PHOTOS);
   const [activePhotoSlot, setActivePhotoSlot] = useState<PhotoSlotKey | null>(null);
+  const [purchaseDocumentUrls, setPurchaseDocumentUrls] = useState<string[]>([]);
+  const [uploadingDoc, setUploadingDoc] = useState(false);
   const [signature, setSignature] = useState('');
   const [remindAccessory, setRemindAccessory] = useState(false);
   const [accessoryDue, setAccessoryDue] = useState('');
@@ -196,6 +202,7 @@ export const BuyPhonePage: React.FC = () => {
   // Bulk import state
   const [bulkRows, setBulkRows] = useState<ParsedBulkRow[]>([]);
   const [bulkFileName, setBulkFileName] = useState('');
+  const [bulkFileObj, setBulkFileObj] = useState<File | null>(null);
   const [bulkLot, setBulkLot] = useState('');
   const [bulkBranchId, setBulkBranchId] = useState<string>(defaultBranch);
   const [isBulkSaving, setIsBulkSaving] = useState(false);
@@ -498,75 +505,115 @@ export const BuyPhonePage: React.FC = () => {
     ];
     const kycPhotos = [...slotPhotos.id_front, ...slotPhotos.id_back, ...slotPhotos.customer_photo];
 
-    const devPayload: Omit<PhoneDevice, 'id'> = {
-      branchId: targetBranch,
-      imei: imei.trim(),
-      imei2: imei2.trim(),
-      brand: brand.trim() || BRANDS[0],
-      model: model.trim(),
-      ram,
-      storage,
-      color,
-      grade,
-      status: readyNow ? DeviceStatus.IN_STOCK : DeviceStatus.IN_REPAIR,
-      readyToSell: readyNow,
-      sourceType: 'Customer',
-      customerName: customerName.trim(),
-      customerPhone: customerPhone.trim(),
-      customerAddress: customerAddress.trim(),
-      kycDocType,
-      kycDocNumber: kycDocNumber.trim(),
-      kycComplete: slotPhotos.id_front.length > 0 || slotPhotos.id_back.length > 0 || Boolean(kycDocNumber.trim()),
-      kycSubmittedAt: purchasedMs,
-      kycImageUrls: kycPhotos,
-      devicePhotoUrls: devicePhotos,
-      sellerSignatureUrl: signature,
-      shapathGenerated: true,
-      hasBox: false,
-      hasCharger: false,
-      hasBill: slotPhotos.phone_bill.length > 0,
-      gstTreatment: 'margin_scheme',
-      buyPrice: bp,
-      repairCost: 0,
-      mrp: 0,
-      wholesalePrice: Number(wholesalePrice) || 0,
-      minSellingPrice: 0,
-      targetSellPrice: Number(targetSellPrice) || Math.round(bp * 1.22),
-      soldPrice: 0,
-      discount: 0,
-      warrantyDays: shopConfig.defaultWarrantyDays,
-      companyWarranty: companyWarranty.trim(),
-      batteryHealthPercent: parsedBattery,
-      conditionChecklist,
-      paymentMode,
-      paymentStatus: resolvedPayStatus,
-      paidAmount: paid,
-      cashPaid: cashOutflow,
-      upiPaid: upiOutflow,
-      soldToCustomerName: '',
-      soldToCustomerPhone: '',
-      soldAt: 0,
-      purchasedAt: purchasedMs,
-      diagnosticPassed: readyNow,
-      inventoryTags: [],
-      notes: notes.trim()
-    };
-
-    const rems = remindAccessory
-      ? [
-          {
-            category: 'Accessory Collect',
-            title: `Collect missing accessories (${brand} ${model})`,
-            scheduledAt: accessoryDue ? new Date(accessoryDue).getTime() : Date.now() + 86400000,
-            notes: 'Collect missing box/charger/bill'
-          }
-        ]
-      : [];
-
     setIsSaving(true);
     try {
+      let persistedSignatureUrl = signature;
+      if (signature && signature.startsWith('data:image')) {
+        try {
+          const sigBlob = await (await fetch(signature)).blob();
+          persistedSignatureUrl = await uploadFileToStorage(
+            sigBlob,
+            'signatures',
+            `sig_${imei.trim()}.png`,
+            'image/png'
+          );
+        } catch (err) {
+          console.warn('[Storage] Signature upload failed, using inline fallback:', err);
+        }
+      }
+
+      const devPayload: Omit<PhoneDevice, 'id'> = {
+        branchId: targetBranch,
+        imei: imei.trim(),
+        imei2: imei2.trim(),
+        brand: brand.trim() || BRANDS[0],
+        model: model.trim(),
+        ram,
+        storage,
+        color,
+        grade,
+        status: readyNow ? DeviceStatus.IN_STOCK : DeviceStatus.IN_REPAIR,
+        readyToSell: readyNow,
+        sourceType: 'Customer',
+        customerName: customerName.trim(),
+        customerPhone: customerPhone.trim(),
+        customerAddress: customerAddress.trim(),
+        kycDocType,
+        kycDocNumber: kycDocNumber.trim(),
+        kycComplete: slotPhotos.id_front.length > 0 || slotPhotos.id_back.length > 0 || Boolean(kycDocNumber.trim()),
+        kycSubmittedAt: purchasedMs,
+        kycImageUrls: kycPhotos,
+        devicePhotoUrls: devicePhotos,
+        purchaseDocumentUrls,
+        sellerSignatureUrl: persistedSignatureUrl,
+        shapathGenerated: true,
+        hasBox: false,
+        hasCharger: false,
+        hasBill: slotPhotos.phone_bill.length > 0 || purchaseDocumentUrls.length > 0,
+        gstTreatment: 'margin_scheme',
+        buyPrice: bp,
+        repairCost: 0,
+        mrp: 0,
+        wholesalePrice: Number(wholesalePrice) || 0,
+        minSellingPrice: 0,
+        targetSellPrice: Number(targetSellPrice) || Math.round(bp * 1.22),
+        soldPrice: 0,
+        discount: 0,
+        warrantyDays: shopConfig.defaultWarrantyDays,
+        companyWarranty: companyWarranty.trim(),
+        batteryHealthPercent: parsedBattery,
+        conditionChecklist,
+        paymentMode,
+        paymentStatus: resolvedPayStatus,
+        paidAmount: paid,
+        cashPaid: cashOutflow,
+        upiPaid: upiOutflow,
+        soldToCustomerName: '',
+        soldToCustomerPhone: '',
+        soldAt: 0,
+        purchasedAt: purchasedMs,
+        diagnosticPassed: readyNow,
+        inventoryTags: [],
+        notes: notes.trim()
+      };
+
+      const rems = remindAccessory
+        ? [
+            {
+              category: 'Accessory Collect',
+              title: `Collect missing accessories (${brand} ${model})`,
+              scheduledAt: accessoryDue ? new Date(accessoryDue).getTime() : Date.now() + 86400000,
+              notes: 'Collect missing box/charger/bill'
+            }
+          ]
+        : [];
+
       const id = await submitCustomerPurchase(devPayload, rems);
-      setSavedForShapath({ ...devPayload, id });
+      let savedDeviceRecord: PhoneDevice = { ...devPayload, id };
+
+      // Auto-generate Shapath Patra PDF and persist to Firebase Storage
+      try {
+        const shapathBlob = await buildShapathPatraPdfBlob(
+          { ...savedDeviceRecord, sellerSignatureUrl: signature || persistedSignatureUrl },
+          shopConfig,
+          'Bilingual'
+        );
+        const shapathPdfUrl = await uploadFileToStorage(
+          shapathBlob,
+          'shapath_patra',
+          `Shapath_Patra_${savedDeviceRecord.imei}.pdf`,
+          'application/pdf'
+        );
+        await attachFilesToRecords({
+          deviceIds: [id],
+          patch: { shapathPdfUrl }
+        });
+        savedDeviceRecord = { ...savedDeviceRecord, shapathPdfUrl };
+      } catch (pdfErr) {
+        console.warn('[Storage] Shapath Patra PDF upload failed:', pdfErr);
+      }
+
+      setSavedForShapath(savedDeviceRecord);
       // Clear form ready for next intake while keeping Purchase Location
       setImei('');
       setImei2('');
@@ -582,10 +629,11 @@ export const BuyPhonePage: React.FC = () => {
       setBatteryHealthPct('');
       setCompanyWarranty('');
       setSlotPhotos(EMPTY_SLOT_PHOTOS);
+      setPurchaseDocumentUrls([]);
       setSignature('');
       setNotes('');
       setSelectedVariantKey('');
-      showToast('Purchase saved successfully to selected branch inventory!');
+      showToast('Purchase saved with photos, documents & Shapath PDF in Firebase Storage!');
     } catch (err) {
       const msg = (err as Error)?.message || 'Failed to save purchase. Please check your connection and inputs.';
       setSaveError(msg);
@@ -618,6 +666,7 @@ export const BuyPhonePage: React.FC = () => {
   const parseBulkFile = (file: File) => {
     setBulkError(null);
     setBulkFileName(file.name);
+    setBulkFileObj(file);
     const reader = new FileReader();
     reader.onload = (ev) => {
       try {
@@ -865,7 +914,20 @@ export const BuyPhonePage: React.FC = () => {
         notes: r.notes
       }));
 
-      const res = await bulkImportDevices(mappedDevices, bulkLot || undefined);
+      let uploadedSourceFileUrl: string | undefined;
+      if (bulkFileObj) {
+        try {
+          uploadedSourceFileUrl = await uploadFileToStorage(
+            bulkFileObj,
+            'bulk_imports',
+            bulkFileObj.name || bulkFileName || 'bulk_import.csv'
+          );
+        } catch (uploadErr) {
+          console.warn('[Storage] Bulk import file upload failed:', uploadErr);
+        }
+      }
+
+      const res = await bulkImportDevices(mappedDevices, bulkLot || undefined, uploadedSourceFileUrl);
       if (res.imported === 0) {
         setBulkError(`No new devices saved (${res.skippedDuplicates} duplicate or missing IMEI row(s) skipped).`);
         showToast(`0 imported (${res.skippedDuplicates} duplicates/blank skipped)`);
@@ -876,6 +938,7 @@ export const BuyPhonePage: React.FC = () => {
         );
         setBulkRows([]);
         setBulkFileName('');
+        setBulkFileObj(null);
         setBulkLot('');
       }
     } catch (err) {
@@ -1467,11 +1530,70 @@ export const BuyPhonePage: React.FC = () => {
             </div>
           </div>
 
-          {/* 2. Photos */}
+          {/* 2. Photos & Documents */}
           <div className="space-y-3 rounded-[20px] border border-[#E2E2E2] bg-white p-5 sm:p-6">
-            <h2 className="text-sm font-extrabold text-[#171717]">2. Photos</h2>
+            <h2 className="text-sm font-extrabold text-[#171717]">2. Photos &amp; Purchase Documents</h2>
             <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
               {DEVICE_PHOTO_SLOTS.map(renderPhotoSlotCard)}
+            </div>
+            <div className="rounded-xl border border-dashed border-[#CFCFCF] bg-slate-50/70 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-extrabold text-slate-800">Purchase Bills / PDF / Supporting Files</p>
+                  <p className="text-[11px] text-slate-500">Uploads PDFs, bills, agreements &amp; files directly to Firebase Storage</p>
+                </div>
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#171717] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#2A2A2A]">
+                  <Paperclip className="h-3.5 w-3.5" />
+                  <span>{uploadingDoc ? 'Uploading...' : 'Attach Files / PDF'}</span>
+                  <input
+                    type="file"
+                    multiple
+                    accept="image/*,.pdf,application/pdf,.doc,.docx,.txt,.csv,.xlsx"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const files = e.target.files;
+                      if (!files || !files.length) return;
+                      setUploadingDoc(true);
+                      try {
+                        const uploaded: string[] = [];
+                        for (const file of Array.from(files)) {
+                          const url = file.type.startsWith('image/')
+                            ? await uploadCompressedImage(file, 'purchase_documents', `${imei || 'doc'}`)
+                            : await uploadFileToStorage(file, 'purchase_documents', file.name, file.type);
+                          uploaded.push(url);
+                        }
+                        setPurchaseDocumentUrls((prev) => [...prev, ...uploaded]);
+                        showToast(`Uploaded ${uploaded.length} file(s) to Firebase Storage`);
+                      } catch (err) {
+                        showToast((err as Error)?.message || 'Document upload failed');
+                      } finally {
+                        setUploadingDoc(false);
+                        e.target.value = '';
+                      }
+                    }}
+                  />
+                </label>
+              </div>
+              {purchaseDocumentUrls.length > 0 && (
+                <div className="mt-2.5 flex flex-wrap gap-2">
+                  {purchaseDocumentUrls.map((url, idx) => (
+                    <div key={idx} className="inline-flex items-center gap-1.5 rounded-lg border bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700">
+                      <FileText className="h-3.5 w-3.5 text-[#134E35]" />
+                      <a href={url} target="_blank" rel="noreferrer" className="underline hover:text-[#171717]">
+                        Document #{idx + 1}
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => setPurchaseDocumentUrls((prev) => prev.filter((u) => u !== url))}
+                        className="ml-1 text-rose-500 hover:text-rose-700"
+                        aria-label={`Remove document ${idx + 1}`}
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
 
@@ -1563,7 +1685,7 @@ export const BuyPhonePage: React.FC = () => {
                   <p className="flex items-center gap-2 text-sm font-extrabold text-[#171717]">
                     <CheckCircle2 className="h-5 w-5" /> Saved to Inventory! Print / Share Shapath Patra
                   </p>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       onClick={() =>
@@ -1579,9 +1701,26 @@ export const BuyPhonePage: React.FC = () => {
                     </button>
                     <button
                       type="button"
+                      onClick={() => void exportShapathPatraPdf(savedForShapath, shopConfig, 'Bilingual')}
+                      className="inline-flex items-center gap-1 rounded-xl border border-[#171717] bg-white px-3 py-1.5 text-xs font-bold text-[#171717] hover:bg-[#CDE8CF]"
+                    >
+                      <Download className="h-3.5 w-3.5" /> PDF
+                    </button>
+                    {savedForShapath.shapathPdfUrl && (
+                      <a
+                        href={savedForShapath.shapathPdfUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 rounded-xl border border-[#134E35] bg-white px-3 py-1.5 text-xs font-bold text-[#134E35] hover:bg-[#CDE8CF]"
+                      >
+                        <FileText className="h-3.5 w-3.5" /> Cloud PDF
+                      </a>
+                    )}
+                    <button
+                      type="button"
                       onClick={() =>
                         shareWhatsAppText(
-                          `Shapath Patra Confirmed: ${savedForShapath.brand} ${savedForShapath.model} | IMEI ${savedForShapath.imei} | Seller: ${savedForShapath.customerName}`
+                          `Shapath Patra Confirmed: ${savedForShapath.brand} ${savedForShapath.model} | IMEI ${savedForShapath.imei} | Seller: ${savedForShapath.customerName}${savedForShapath.shapathPdfUrl ? `\nDeclaration PDF: ${savedForShapath.shapathPdfUrl}` : ''}`
                         )
                       }
                       className="rounded-xl border border-[#171717] px-3 py-1.5 text-xs font-bold text-[#171717] hover:bg-[#CDE8CF]"

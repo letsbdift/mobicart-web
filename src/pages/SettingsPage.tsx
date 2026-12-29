@@ -265,6 +265,7 @@ export const SettingsPage: React.FC<{
     totalRecords: number;
     counts: Record<string, number>;
     skipped: Record<string, string>;
+    storageUrl?: string;
   } | null>(null);
   const [backupError, setBackupError] = useState('');
 
@@ -1981,6 +1982,14 @@ export const SettingsPage: React.FC<{
               <div className="space-y-2 rounded-[14px] border border-[#BBDDC8] bg-[#DCF2E4]/60 p-4 text-xs">
                 <p className="font-bold text-[#23613D]">
                   Backup downloaded: <span className="font-mono">{backupResult.filename}</span> ({backupResult.totalRecords} total records)
+                  {backupResult.storageUrl && (
+                    <>
+                      {' '}•{' '}
+                      <a href={backupResult.storageUrl} target="_blank" rel="noreferrer" className="underline">
+                        Open Cloud Backup in Firebase Storage
+                      </a>
+                    </>
+                  )}
                 </p>
                 <div className="flex flex-wrap gap-1.5">
                   {Object.entries(backupResult.counts)

@@ -247,7 +247,7 @@ export function printCustomerServiceInvoice(ticket: RepairTicket, shop: ShopConf
   openPrintHtml(html);
 }
 
-export function exportCustomerServiceInvoicePdf(ticket: RepairTicket, shop: ShopConfig) {
+function buildCustomerServiceInvoiceJsPdf(ticket: RepairTicket, shop: ShopConfig): { doc: jsPDF; filename: string } {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
   const totals = getServiceInvoiceTotals(ticket);
   const title = getServiceTicketTitle(ticket);
@@ -301,7 +301,16 @@ export function exportCustomerServiceInvoicePdf(ticket: RepairTicket, shop: Shop
     ]
   });
 
-  doc.save(`${invNo}.pdf`);
+  return { doc, filename: `${invNo}.pdf` };
+}
+
+export function buildCustomerServiceInvoicePdfBlob(ticket: RepairTicket, shop: ShopConfig): Blob {
+  return buildCustomerServiceInvoiceJsPdf(ticket, shop).doc.output('blob');
+}
+
+export function exportCustomerServiceInvoicePdf(ticket: RepairTicket, shop: ShopConfig) {
+  const { doc, filename } = buildCustomerServiceInvoiceJsPdf(ticket, shop);
+  doc.save(filename);
 }
 
 export function buildCustomerServiceNotificationMessage(ticket: RepairTicket, shop: ShopConfig): string {

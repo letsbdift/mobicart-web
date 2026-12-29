@@ -827,6 +827,26 @@ export const SoldPage: React.FC = () => {
                 >
                   <Download className="h-3.5 w-3.5" /> PDF
                 </button>
+                {(saleTxn.invoicePdfUrl || dev.invoicePdfUrl) && (
+                  <a
+                    href={saleTxn.invoicePdfUrl || dev.invoicePdfUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#134E35] bg-white px-3 py-1.5 text-xs font-semibold text-[#134E35] hover:bg-[#EFEFEF]"
+                  >
+                    <FileText className="h-3.5 w-3.5" /> Cloud Invoice
+                  </a>
+                )}
+                {dev.shapathPdfUrl && (
+                  <a
+                    href={dev.shapathPdfUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                  >
+                    <FileText className="h-3.5 w-3.5" /> Shapath PDF
+                  </a>
+                )}
                 <button
                   type="button"
                   onClick={() =>
@@ -1046,6 +1066,39 @@ export const SoldPage: React.FC = () => {
                       emptyMessage=""
                       onOpenLightbox={setLightbox}
                     />
+                  )}
+                  {dev.salePhotoUrls && dev.salePhotoUrls.length > 0 && (
+                    <PhotoGallerySection
+                      label="Sale Handover Photos"
+                      urls={dev.salePhotoUrls}
+                      emptyMessage=""
+                      onOpenLightbox={setLightbox}
+                    />
+                  )}
+                  {((dev.purchaseDocumentUrls?.length || 0) > 0 ||
+                    (dev.saleDocumentUrls?.length || 0) > 0 ||
+                    (saleTxn.documentUrls?.length || 0) > 0 ||
+                    Boolean(dev.sourceFileUrl)) && (
+                    <div className="space-y-1.5">
+                      <h4 className="text-xs font-bold text-slate-700">Archived Cloud Documents</h4>
+                      <div className="flex flex-wrap gap-2">
+                        {dev.purchaseDocumentUrls?.map((u, i) => (
+                          <a key={`pd-${i}`} href={u} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-lg border bg-white px-2.5 py-1 text-xs font-semibold text-[#134E35] underline">
+                            <FileText className="h-3.5 w-3.5" /> Purchase Doc #{i + 1}
+                          </a>
+                        ))}
+                        {Array.from(new Set([...(dev.saleDocumentUrls || []), ...(saleTxn.documentUrls || [])])).map((u, i) => (
+                          <a key={`sd-${i}`} href={u} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-lg border bg-white px-2.5 py-1 text-xs font-semibold text-[#134E35] underline">
+                            <FileText className="h-3.5 w-3.5" /> Sale Doc #{i + 1}
+                          </a>
+                        ))}
+                        {dev.sourceFileUrl && (
+                          <a href={dev.sourceFileUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-lg border bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 underline">
+                            <FileText className="h-3.5 w-3.5" /> Bulk Import CSV/XLSX
+                          </a>
+                        )}
+                      </div>
+                    </div>
                   )}
                 </section>
               </div>

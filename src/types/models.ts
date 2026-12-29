@@ -212,8 +212,14 @@ export interface PhoneDevice {
   kycSubmittedAt: number;
   kycImageUrls: string[];
   devicePhotoUrls: string[];
+  purchaseDocumentUrls?: string[];
   sellerSignatureUrl: string;
   shapathGenerated: boolean;
+  shapathPdfUrl?: string;
+  salePhotoUrls?: string[];
+  saleDocumentUrls?: string[];
+  invoicePdfUrl?: string;
+  sourceFileUrl?: string;
   hasBox: boolean;
   hasCharger: boolean;
   hasBill: boolean;
@@ -323,6 +329,10 @@ export interface Transaction {
   staffUserId?: string;
   staffName?: string;
   overrideCodeUsed?: string;
+  photoUrls?: string[];
+  documentUrls?: string[];
+  invoicePdfUrl?: string;
+  sourceFileUrl?: string;
   timestamp: number;
   notes: string;
 }
@@ -514,6 +524,8 @@ export interface RepairTicket {
   customerNotifiedAt?: number;
   deliveredAt?: number;
   technicianName: string;
+  documentUrls?: string[];
+  repairPdfUrl?: string;
   notes: string;
   createdAt: number;
   updatedAt: number;

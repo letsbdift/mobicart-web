@@ -2,8 +2,10 @@ import React, { useMemo, useRef, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   AlertTriangle,
+  Camera,
   CheckCircle2,
   FileText,
+  Paperclip,
   Printer,
   QrCode,
   Share2,
@@ -17,8 +19,8 @@ import {
 import { useMobiCart } from '../context/MobiCartContext';
 import { DeviceStatus, PaymentMode, PhoneDevice, Transaction } from '../types/models';
 import { computeGstBreakdown, formatCurrency, formatDate } from '../services/gstAndMath';
-import { exportSaleInvoicePdf, printSaleInvoiceDirectly, shareWhatsAppText } from '../services/exporters';
-import { BarcodeScannerModal } from '../components/BarcodeWidgets';
+import { buildSaleInvoicePdfBlob, exportSaleInvoicePdf, printSaleInvoiceDirectly, shareWhatsAppText } from '../services/exporters';
+import { BarcodeScannerModal, CameraCaptureModal } from '../components/BarcodeWidgets';
 
 const PAYMENT_TABS: { mode: string; label: string; emoji: string }[] = [
   { mode: PaymentMode.CASH, label: 'Cash', emoji: '💵' },
@@ -53,6 +55,9 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
     sellPhonePos,
     sellDealerLotPos,
     saveDealer,
+    uploadCompressedImage,
+    uploadFileToStorage,
+    attachFilesToRecords,
     requestPriceOverride,
     reviewOverrideRequest,
     showToast
@@ -124,6 +129,10 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
   const [overrideReason, setOverrideReason] = useState('');
   const [overrideCodeInput, setOverrideCodeInput] = useState('');
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [salePhotoUrls, setSalePhotoUrls] = useState<string[]>([]);
+  const [saleDocumentUrls, setSaleDocumentUrls] = useState<string[]>([]);
+  const [saleCameraOpen, setSaleCameraOpen] = useState(false);
+  const [uploadingSaleFile, setUploadingSaleFile] = useState(false);
   const [isCompleting, setIsCompleting] = useState(false);
   const [completedTxn, setCompletedTxn] = useState<Transaction | null>(null);
   const [completedDevice, setCompletedDevice] = useState<PhoneDevice | undefined>(undefined);
@@ -385,7 +394,8 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
       `\nNet Payable: ${formatCurrency(txn.amount)}\n` +
       `Paid: ${formatCurrency(txn.paidAmount)} (${txn.paymentMode})` +
       `${txn.dueAmount > 0 ? `\nDue: ${formatCurrency(txn.dueAmount)}` : ''}\n` +
-      `Warranty: ${txn.warrantyDays} days`
+      `Warranty: ${txn.warrantyDays} days` +
+      `${txn.invoicePdfUrl ? `\nInvoice PDF: ${txn.invoicePdfUrl}` : ''}`
     );
   };
 
@@ -494,8 +504,9 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
 
       const todayLocal = new Date().toLocaleDateString('en-CA');
       const saleTimestamp = sellingDate === todayLocal ? Date.now() : new Date(sellingDate).getTime();
+      const soldDeviceIds = cartDevices.map((d) => d.id);
 
-      const txn = useLotSale
+      let txn = useLotSale
         ? await sellDealerLotPos({
             items: cartDevices.map((d) => ({ device: d, sellingPrice: priceOf(d) })),
             customerName: partyName.trim(),
@@ -510,7 +521,9 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
             paymentMode,
             warrantyDays: Number(warrantyDays) || 7,
             gstTreatment: effectiveGstTreatment,
-            sellingDate: saleTimestamp
+            sellingDate: saleTimestamp,
+            salePhotoUrls,
+            saleDocumentUrls
           })
         : await sellPhonePos({
             device: cartDevices[0],
@@ -529,8 +542,29 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
             gstTreatment: effectiveGstTreatment,
             overrideCodeUsed: overrideCodeInput || activeOverride?.overrideCode || '',
             overrideRequestId: activeOverride?.id,
-            sellingDate: saleTimestamp
+            sellingDate: saleTimestamp,
+            salePhotoUrls,
+            saleDocumentUrls
           });
+
+      // Auto-upload generated Invoice PDF to Firebase Storage and attach to Transaction & Device(s)
+      try {
+        const pdfBlob = buildSaleInvoicePdfBlob(txn, targetDeviceForInvoice, shopConfig, false);
+        const invoicePdfUrl = await uploadFileToStorage(
+          pdfBlob,
+          'invoices',
+          `${txn.invoiceNumber}.pdf`,
+          'application/pdf'
+        );
+        await attachFilesToRecords({
+          txnId: txn.id,
+          deviceIds: soldDeviceIds,
+          patch: { invoicePdfUrl }
+        });
+        txn = { ...txn, invoicePdfUrl };
+      } catch (pdfErr) {
+        console.warn('[Storage] Sale Invoice PDF upload failed:', pdfErr);
+      }
 
       setCompletedTxn(txn);
       setCompletedDevice(targetDeviceForInvoice);
@@ -559,7 +593,9 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
       setRecalledDealerName('');
       setIncludeGst(false);
       setOverrideCodeInput('');
-      showToast(`Sold! Invoice ${txn.invoiceNumber} generated`);
+      setSalePhotoUrls([]);
+      setSaleDocumentUrls([]);
+      showToast(`Sold! Invoice ${txn.invoiceNumber} & PDF saved to Firebase Storage`);
       focusImeiInput();
     } catch (err) {
       showToast((err as Error).message);
@@ -578,6 +614,38 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
             setScannerOpen(false);
             focusImeiInput();
           }}
+        />
+      )}
+
+      {saleCameraOpen && (
+        <CameraCaptureModal
+          title="Capture Handover / Buyer Photo"
+          allowMultipleGallery
+          onCapture={async (blob) => {
+            setUploadingSaleFile(true);
+            try {
+              const url = await uploadCompressedImage(blob, 'sales', `${cartDevices[0]?.imei || 'sale'}-photo`);
+              setSalePhotoUrls((prev) => [...prev, url]);
+              showToast('Sale photo saved to Firebase Storage');
+            } finally {
+              setUploadingSaleFile(false);
+            }
+          }}
+          onSelectFiles={async (files) => {
+            setUploadingSaleFile(true);
+            try {
+              const uploaded: string[] = [];
+              for (const file of Array.from(files)) {
+                const url = await uploadCompressedImage(file, 'sales', `${cartDevices[0]?.imei || 'sale'}-photo`);
+                uploaded.push(url);
+              }
+              setSalePhotoUrls((prev) => [...prev, ...uploaded]);
+              showToast(`Saved ${uploaded.length} sale photo(s)`);
+            } finally {
+              setUploadingSaleFile(false);
+            }
+          }}
+          onClose={() => setSaleCameraOpen(false)}
         />
       )}
 
@@ -671,6 +739,16 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
               >
                 <FileText className="h-3.5 w-3.5" /> Download PDF
               </button>
+              {completedTxn.invoicePdfUrl && (
+                <a
+                  href={completedTxn.invoicePdfUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="flex items-center gap-1 rounded-xl border border-[#134E35] bg-white px-3 py-2 text-xs font-bold text-[#134E35]"
+                >
+                  <FileText className="h-3.5 w-3.5" /> Cloud PDF
+                </a>
+              )}
               <button
                 type="button"
                 onClick={() => shareWhatsAppText(buildWhatsAppMessage(completedTxn), completedTxn.partyPhone)}
@@ -1003,6 +1081,89 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
                 </>
               )}
             </div>
+
+            {/* Sale Photos & Supporting Documents (Firebase Storage) */}
+            <div className="space-y-2 rounded-xl border border-dashed border-[#CFCFCF] bg-slate-50/70 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-extrabold text-slate-700">
+                  Handover Photos &amp; Docs (Optional)
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    disabled={uploadingSaleFile}
+                    onClick={() => setSaleCameraOpen(true)}
+                    className="inline-flex min-h-0 items-center gap-1 rounded-lg bg-[#171717] px-2.5 py-1 text-[11px] font-bold text-white"
+                  >
+                    <Camera className="h-3 w-3" /> Photo
+                  </button>
+                  <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[#CFCFCF] bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-[#EFEFEF]">
+                    <Paperclip className="h-3 w-3" /> {uploadingSaleFile ? 'Uploading...' : 'PDF / File'}
+                    <input
+                      type="file"
+                      multiple
+                      accept="image/*,.pdf,application/pdf,.doc,.docx,.txt"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const files = e.target.files;
+                        if (!files || !files.length) return;
+                        setUploadingSaleFile(true);
+                        try {
+                          const photos: string[] = [];
+                          const docs: string[] = [];
+                          for (const file of Array.from(files)) {
+                            if (file.type.startsWith('image/')) {
+                              photos.push(await uploadCompressedImage(file, 'sales', `${cartDevices[0]?.imei || 'sale'}-photo`));
+                            } else {
+                              docs.push(await uploadFileToStorage(file, 'sale_documents', file.name, file.type));
+                            }
+                          }
+                          if (photos.length) setSalePhotoUrls((prev) => [...prev, ...photos]);
+                          if (docs.length) setSaleDocumentUrls((prev) => [...prev, ...docs]);
+                          showToast(`Saved ${photos.length + docs.length} file(s) to Firebase Storage`);
+                        } catch (err) {
+                          showToast((err as Error)?.message || 'File upload failed');
+                        } finally {
+                          setUploadingSaleFile(false);
+                          e.target.value = '';
+                        }
+                      }}
+                    />
+                  </label>
+                </div>
+              </div>
+              {(salePhotoUrls.length > 0 || saleDocumentUrls.length > 0) && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {salePhotoUrls.map((url, idx) => (
+                    <div key={`sp-${idx}`} className="relative h-12 w-12 overflow-hidden rounded-lg border bg-white">
+                      <img src={url} alt={`Sale photo ${idx + 1}`} className="h-full w-full object-cover" />
+                      <button
+                        type="button"
+                        onClick={() => setSalePhotoUrls((prev) => prev.filter((u) => u !== url))}
+                        className="absolute right-0.5 top-0.5 rounded-full bg-black/75 p-0.5 text-white"
+                      >
+                        <X className="h-2.5 w-2.5" />
+                      </button>
+                    </div>
+                  ))}
+                  {saleDocumentUrls.map((url, idx) => (
+                    <div key={`sd-${idx}`} className="inline-flex items-center gap-1 rounded-lg border bg-white px-2 py-1 text-[10px] font-semibold text-slate-700">
+                      <FileText className="h-3 w-3 text-[#134E35]" />
+                      <a href={url} target="_blank" rel="noreferrer" className="underline">
+                        Doc #{idx + 1}
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => setSaleDocumentUrls((prev) => prev.filter((u) => u !== url))}
+                        className="text-rose-500"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
 
           {/* STEP 3: Cart Summary & Checkout */}
@@ -1299,6 +1460,16 @@ export const PosSellPage: React.FC<{ initialSaleChannel?: 'Customer' | 'Dealer' 
               >
                 <Printer className="h-3.5 w-3.5" /> Print Invoice
               </button>
+              {completedTxn.invoicePdfUrl && (
+                <a
+                  href={completedTxn.invoicePdfUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="flex items-center gap-1 rounded-xl border border-[#134E35] bg-white px-3 py-1.5 text-xs font-bold text-[#134E35]"
+                >
+                  <FileText className="h-3.5 w-3.5" /> Cloud PDF
+                </a>
+              )}
               <button
                 type="button"
                 onClick={() => shareWhatsAppText(buildWhatsAppMessage(completedTxn), completedTxn.partyPhone)}

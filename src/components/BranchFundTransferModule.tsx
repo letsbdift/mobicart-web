@@ -102,6 +102,7 @@ export const BranchFundTransferModule: React.FC<{
     selectedBranchId,
     branchName,
     uploadCompressedImage,
+    uploadFileToStorage,
     setBranchAccountOpeningBalance,
     initiateBranchFundTransfer,
     approveBranchFundTransfer,
@@ -789,14 +790,16 @@ export const BranchFundTransferModule: React.FC<{
                   <span>{uploadingProof ? 'Uploading...' : proofUrls.length ? `${proofUrls.length} file(s) attached` : 'Attach Proof (Optional)'}</span>
                   <input
                     type="file"
-                    accept="image/*"
+                    accept="image/*,.pdf,application/pdf,.doc,.docx"
                     className="hidden"
                     onChange={async (e) => {
                       const file = e.target.files?.[0];
                       if (!file) return;
                       setUploadingProof(true);
                       try {
-                        const url = await uploadCompressedImage(file, 'fund_transfers', 'btr_proof');
+                        const url = file.type.startsWith('image/')
+                          ? await uploadCompressedImage(file, 'fund_transfers', 'btr_proof')
+                          : await uploadFileToStorage(file, 'fund_transfers', file.name, file.type);
                         setProofUrls((prev) => [...prev, url]);
                       } catch {
                         showToast('Proof upload failed');

@@ -27,6 +27,7 @@ import { DeviceGrade, DeviceStatus, PaymentMode, PhoneDevice, RepairTicket } fro
 import { formatCurrency, formatDate, formatDateTime } from '../services/gstAndMath';
 import { shareWhatsAppText } from '../services/exporters';
 import {
+  buildCustomerServiceInvoicePdfBlob,
   buildCustomerServiceNotificationMessage,
   exportCustomerServiceInvoicePdf,
   getServiceInvoiceTotals,
@@ -113,6 +114,8 @@ export const RepairDeskModule: React.FC = () => {
     isAdmin,
     branchName,
     uploadCompressedImage,
+    uploadFileToStorage,
+    attachFilesToRecords,
     createInventoryTicketFromDevice,
     createCustomerServiceTicket,
     saveRepairDiagnosis,
@@ -1308,6 +1311,21 @@ export const RepairDeskModule: React.FC = () => {
                               repairWarranty: srWarranty,
                               completedAt: Date.now()
                             });
+                            try {
+                              const pdfBlob = buildCustomerServiceInvoicePdfBlob(updated, shopConfig);
+                              const repairPdfUrl = await uploadFileToStorage(
+                                pdfBlob,
+                                'repair_invoices',
+                                `${updated.serviceInvoiceNumber || updated.ticketNumber}.pdf`,
+                                'application/pdf'
+                              );
+                              await attachFilesToRecords({
+                                repairTicketId: updated.id,
+                                patch: { repairPdfUrl }
+                              });
+                            } catch (pdfErr) {
+                              console.warn('[Storage] Repair PDF upload failed:', pdfErr);
+                            }
                             setSpPaid(String(getServiceInvoiceTotals(updated).total));
                             showToast(`Completed & generated invoice ${updated.serviceInvoiceNumber}`);
                           } catch (err) {
@@ -1361,6 +1379,16 @@ export const RepairDeskModule: React.FC = () => {
                         >
                           <Mail className="h-3.5 w-3.5" /> Email
                         </a>
+                        {activeSrv.repairPdfUrl && (
+                          <a
+                            href={activeSrv.repairPdfUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-[#134E35] bg-white px-3 py-1.5 text-[11px] font-semibold text-[#134E35]"
+                          >
+                            <FileText className="h-3.5 w-3.5" /> Cloud PDF
+                          </a>
+                        )}
                       </div>
                       {activeSrv.customerNotifiedAt && (
                         <p className="text-[11px] text-[#234E29]">

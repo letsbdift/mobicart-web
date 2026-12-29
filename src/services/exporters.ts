@@ -6,6 +6,7 @@ import { STANDARD_STOCK_HEADERS, toStandardStockRecord } from '../data/standardS
 import { formatCurrency, formatDate } from './gstAndMath';
 import {
   buildInvoiceFromTransaction,
+  buildInvoiceSamplePdfBlob,
   downloadInvoiceSamplePdf,
   printInvoiceFromTemplate,
   resolveInvoiceTemplate
@@ -84,17 +85,14 @@ export function exportReadyStockPdf(devices: PhoneDevice[], shop: ShopConfig) {
   doc.save(`Ready_Stock_${Date.now()}.pdf`);
 }
 
-export function exportSaleInvoicePdf(
+function buildSaleInvoiceJsPdf(
   txn: Transaction,
   dev: PhoneDevice | undefined,
   shop: ShopConfig,
   isThermal80mm = false
-) {
+): { doc: jsPDF; filename: string } | null {
   if (shop.invoiceStudio) {
-    const tpl = resolveInvoiceTemplate(shop, 'sales_invoice', txn.branchId || dev?.branchId);
-    const effective = isThermal80mm ? { ...tpl, paperSize: 'Thermal 80mm' as const } : tpl;
-    downloadInvoiceSamplePdf(effective, buildInvoiceFromTransaction(txn, dev));
-    return;
+    return null;
   }
   const d = shop.invoiceDesign || {};
   const thermalMm = d.thermalWidthMm === 58 ? 58 : 80;
@@ -162,8 +160,7 @@ export function exportSaleInvoicePdf(
       y += 6;
     }
     doc.text(shop.invoiceFooter || 'Thank you!', centerX, y, { align: 'center' });
-    doc.save(`${txn.invoiceNumber}_${thermalMm}mm.pdf`);
-    return;
+    return { doc, filename: `${txn.invoiceNumber}_${thermalMm}mm.pdf` };
   }
 
   doc.setFontSize(18);
@@ -251,7 +248,42 @@ export function exportSaleInvoicePdf(
   }
   doc.setFontSize(9);
   doc.text(shop.invoiceFooter || 'Thank you for your business!', 40, finalY + 26);
-  doc.save(`${txn.invoiceNumber}_A4.pdf`);
+  return { doc, filename: `${txn.invoiceNumber}_A4.pdf` };
+}
+
+export function buildSaleInvoicePdfBlob(
+  txn: Transaction,
+  dev: PhoneDevice | undefined,
+  shop: ShopConfig,
+  isThermal80mm = false
+): Blob {
+  if (shop.invoiceStudio) {
+    const tpl = resolveInvoiceTemplate(shop, 'sales_invoice', txn.branchId || dev?.branchId);
+    const effective = isThermal80mm ? { ...tpl, paperSize: 'Thermal 80mm' as const } : tpl;
+    return buildInvoiceSamplePdfBlob(effective, buildInvoiceFromTransaction(txn, dev));
+  }
+  const built = buildSaleInvoiceJsPdf(txn, dev, shop, isThermal80mm);
+  if (!built) {
+    const fallback = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
+    return fallback.output('blob');
+  }
+  return built.doc.output('blob');
+}
+
+export function exportSaleInvoicePdf(
+  txn: Transaction,
+  dev: PhoneDevice | undefined,
+  shop: ShopConfig,
+  isThermal80mm = false
+) {
+  if (shop.invoiceStudio) {
+    const tpl = resolveInvoiceTemplate(shop, 'sales_invoice', txn.branchId || dev?.branchId);
+    const effective = isThermal80mm ? { ...tpl, paperSize: 'Thermal 80mm' as const } : tpl;
+    downloadInvoiceSamplePdf(effective, buildInvoiceFromTransaction(txn, dev));
+    return;
+  }
+  const built = buildSaleInvoiceJsPdf(txn, dev, shop, isThermal80mm);
+  if (built) built.doc.save(built.filename);
 }
 
 function escapeHtml(val: unknown): string {
@@ -456,11 +488,33 @@ export function printSaleInvoiceDirectly(
   }
 }
 
-export function exportShapathPatraPdf(
+async function resolveSignatureDataUrl(url?: string): Promise<string | null> {
+  if (!url) return null;
+  if (url.startsWith('data:image')) return url;
+  if (url.startsWith('http://') || url.startsWith('https://')) {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) return null;
+      const blob = await res.blob();
+      return await new Promise<string | null>((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+        reader.onerror = () => resolve(null);
+        reader.readAsDataURL(blob);
+      });
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function buildShapathPatraJsPdf(
   dev: PhoneDevice,
   shop: ShopConfig,
-  lang: 'English' | 'Hindi' | 'Bilingual' = 'Bilingual'
-) {
+  lang: 'English' | 'Hindi' | 'Bilingual' = 'Bilingual',
+  sigDataUrl?: string | null
+): jsPDF {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
   doc.setFontSize(15);
   doc.text(`${shop.shopName || 'M K COMMUNICATION'} — SHAPATH PATRA / SELLER DECLARATION`, 40, 44);
@@ -499,13 +553,34 @@ export function exportShapathPatraPdf(
     y += 38;
   }
   doc.text('Seller Signature:', 40, y + 18);
-  if (dev.sellerSignatureUrl && dev.sellerSignatureUrl.startsWith('data:image')) {
+  const resolvedSig =
+    sigDataUrl || (dev.sellerSignatureUrl && dev.sellerSignatureUrl.startsWith('data:image') ? dev.sellerSignatureUrl : null);
+  if (resolvedSig) {
     try {
-      doc.addImage(dev.sellerSignatureUrl, 'PNG', 140, y - 5, 130, 50);
+      doc.addImage(resolvedSig, 'PNG', 140, y - 5, 130, 50);
     } catch {
       // ignore invalid image
     }
   }
+  return doc;
+}
+
+export async function buildShapathPatraPdfBlob(
+  dev: PhoneDevice,
+  shop: ShopConfig,
+  lang: 'English' | 'Hindi' | 'Bilingual' = 'Bilingual'
+): Promise<Blob> {
+  const sigDataUrl = await resolveSignatureDataUrl(dev.sellerSignatureUrl);
+  return buildShapathPatraJsPdf(dev, shop, lang, sigDataUrl).output('blob');
+}
+
+export async function exportShapathPatraPdf(
+  dev: PhoneDevice,
+  shop: ShopConfig,
+  lang: 'English' | 'Hindi' | 'Bilingual' = 'Bilingual'
+) {
+  const sigDataUrl = await resolveSignatureDataUrl(dev.sellerSignatureUrl);
+  const doc = buildShapathPatraJsPdf(dev, shop, lang, sigDataUrl);
   doc.save(`Shapath_Patra_${dev.imei}.pdf`);
 }
 
@@ -517,10 +592,14 @@ export function printShapathPatra(dev: PhoneDevice, shop: ShopConfig, branchLabe
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;');
 
-  const sigHtml =
-    dev.sellerSignatureUrl && dev.sellerSignatureUrl.startsWith('data:image')
-      ? `<img src="${dev.sellerSignatureUrl}" alt="Seller Signature" style="max-height:70px;max-width:220px;display:block;margin:8px auto 0;object-fit:contain;" />`
-      : '<div style="height:56px;"></div>';
+  const isRenderableSig =
+    Boolean(dev.sellerSignatureUrl) &&
+    (dev.sellerSignatureUrl.startsWith('data:image') ||
+      dev.sellerSignatureUrl.startsWith('https://') ||
+      dev.sellerSignatureUrl.startsWith('http://'));
+  const sigHtml = isRenderableSig
+    ? `<img src="${esc(dev.sellerSignatureUrl)}" alt="Seller Signature" style="max-height:70px;max-width:220px;display:block;margin:8px auto 0;object-fit:contain;" />`
+    : '<div style="height:56px;"></div>';
 
   const html = `<!doctype html>
 <html>
@@ -603,7 +682,7 @@ export function printShapathPatra(dev: PhoneDevice, shop: ShopConfig, branchLabe
   }
 }
 
-export function exportRepairServicePdf(ticket: RepairTicket, shop: ShopConfig) {
+function buildRepairServiceJsPdf(ticket: RepairTicket, shop: ShopConfig): jsPDF {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
   doc.setFontSize(15);
   doc.text(`${shop.shopName} — REPAIR SERVICE INVOICE (${ticket.ticketNumber})`, 40, 44);
@@ -623,7 +702,15 @@ export function exportRepairServicePdf(ticket: RepairTicket, shop: ShopConfig) {
       ]
     ]
   });
-  doc.save(`${ticket.ticketNumber}.pdf`);
+  return doc;
+}
+
+export function buildRepairServicePdfBlob(ticket: RepairTicket, shop: ShopConfig): Blob {
+  return buildRepairServiceJsPdf(ticket, shop).output('blob');
+}
+
+export function exportRepairServicePdf(ticket: RepairTicket, shop: ShopConfig) {
+  buildRepairServiceJsPdf(ticket, shop).save(`${ticket.ticketNumber}.pdf`);
 }
 
 export function exportKycRegisterPdf(devices: PhoneDevice[], shop: ShopConfig) {
