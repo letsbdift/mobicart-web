@@ -1085,11 +1085,32 @@ export interface BranchObligationPayment {
   id: string;
   amount: number;
   accountType: BranchAccountType;
+  namedAccountId?: string;
+  namedAccountName?: string;
   method: string;
   note?: string;
   recordedBy: string;
   recordedByUserId: string;
   timestamp: number;
+}
+
+export type NamedAccountType = 'cash_drawer' | 'bank' | 'overdraft' | 'upi' | 'other';
+
+export interface BranchNamedAccount {
+  id: string;
+  branchId: string;
+  name: string;
+  accountType: NamedAccountType;
+  openingBalancePaise: number;
+  currentBalancePaise: number;
+  accountNumberLast4?: string;
+  ifsc?: string;
+  upiId?: string;
+  isActive: boolean;
+  notes?: string;
+  createdAt: number;
+  updatedAt: number;
+  updatedBy?: string;
 }
 
 export interface BranchObligationRecord {

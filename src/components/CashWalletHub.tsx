@@ -1143,8 +1143,8 @@ export const CashWalletHub: React.FC = () => {
         <h1 className="page-title flex items-center gap-2 text-[#171717]">
           <Wallet className="h-5 w-5 text-[#171717]" /> Cash &amp; Wallet Management
         </h1>
-        <p className="mt-0.5 text-xs text-[#646464]">
-          Branch Cash Drawers, Business Wallets, Internal &amp; Branch Transfers, Funds in Transit, Expenses &amp; Daily Closing.
+        <p className="mt-0.5 text-xs text-[#6B6B6B]">
+          Manage your cash, wallet, stock and outstanding amounts across all branches.
         </p>
       </div>
 
