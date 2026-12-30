@@ -1078,3 +1078,36 @@ export interface BranchFundLedgerEntry {
   recordedByUserId: string;
   timestamp: number;
 }
+
+export type BranchObligationKind = 'vendor_payable' | 'money_borrowed' | 'money_receivable';
+
+export interface BranchObligationPayment {
+  id: string;
+  amount: number;
+  accountType: BranchAccountType;
+  method: string;
+  note?: string;
+  recordedBy: string;
+  recordedByUserId: string;
+  timestamp: number;
+}
+
+export interface BranchObligationRecord {
+  id: string;
+  branchId: string;
+  kind: BranchObligationKind;
+  partyName: string;
+  partyPhone?: string;
+  totalAmount: number;
+  settledAmount: number;
+  pendingAmount: number;
+  dueDate?: number;
+  receivingAccountType?: BranchAccountType;
+  linkedTxnId?: string;
+  linkedInvoiceNo?: string;
+  remarks?: string;
+  payments: BranchObligationPayment[];
+  createdBy: string;
+  createdAt: number;
+  updatedAt: number;
+}

@@ -19,6 +19,7 @@ import {
   X
 } from 'lucide-react';
 import { useMobiCart } from '../context/MobiCartContext';
+import { BranchObligationTables } from './BranchObligationTables';
 import type {
   BranchAccountType,
   BranchFundTransfer,
@@ -631,6 +632,12 @@ export const BranchFundTransferModule: React.FC<{
               </table>
             </div>
           </div>
+
+          {/* Branch-Wise Compact Financial Tables: Payables, Borrowed & Receivables */}
+          <BranchObligationTables
+            visibleBranches={visibleBranches}
+            branchBalances={summary.byBranch}
+          />
         </div>
       )}
 
