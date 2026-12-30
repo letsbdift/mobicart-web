@@ -593,10 +593,14 @@ export const BuyPhonePage: React.FC = () => {
 
       // Auto-generate Shapath Patra PDF and persist to Firebase Storage
       try {
+        const branchMeta = activeBranches.find((b) => b.id === savedDeviceRecord.branchId);
         const shapathBlob = await buildShapathPatraPdfBlob(
           { ...savedDeviceRecord, sellerSignatureUrl: signature || persistedSignatureUrl },
           shopConfig,
-          'Bilingual'
+          'Bilingual',
+          branchMeta
+            ? { name: branchMeta.name, address: branchMeta.address, phone: branchMeta.phone }
+            : undefined
         );
         const shapathPdfUrl = await uploadFileToStorage(
           shapathBlob,
@@ -1688,20 +1692,34 @@ export const BuyPhonePage: React.FC = () => {
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      onClick={() =>
+                      onClick={() => {
+                        const branchMeta = activeBranches.find((b) => b.id === savedForShapath.branchId);
                         printShapathPatra(
                           savedForShapath,
                           shopConfig,
-                          activeBranches.find((b) => b.id === savedForShapath.branchId)?.name
-                        )
-                      }
+                          branchMeta?.name,
+                          branchMeta
+                            ? { name: branchMeta.name, address: branchMeta.address, phone: branchMeta.phone }
+                            : undefined
+                        );
+                      }}
                       className="rounded-xl bg-[#171717] px-4 py-1.5 text-xs font-bold text-white hover:bg-[#2A2A2A]"
                     >
                       Print
                     </button>
                     <button
                       type="button"
-                      onClick={() => void exportShapathPatraPdf(savedForShapath, shopConfig, 'Bilingual')}
+                      onClick={() => {
+                        const branchMeta = activeBranches.find((b) => b.id === savedForShapath.branchId);
+                        void exportShapathPatraPdf(
+                          savedForShapath,
+                          shopConfig,
+                          'Bilingual',
+                          branchMeta
+                            ? { name: branchMeta.name, address: branchMeta.address, phone: branchMeta.phone }
+                            : undefined
+                        );
+                      }}
                       className="inline-flex items-center gap-1 rounded-xl border border-[#171717] bg-white px-3 py-1.5 text-xs font-bold text-[#171717] hover:bg-[#CDE8CF]"
                     >
                       <Download className="h-3.5 w-3.5" /> PDF

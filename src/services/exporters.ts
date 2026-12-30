@@ -488,15 +488,45 @@ export function printSaleInvoiceDirectly(
   }
 }
 
-async function resolveSignatureDataUrl(url?: string): Promise<string | null> {
+export interface ShapathBranchInfo {
+  name?: string;
+  address?: string;
+  phone?: string;
+}
+
+interface ResolvedImageAsset {
+  dataUrl: string;
+  format: 'PNG' | 'JPEG' | 'WEBP';
+  width: number;
+  height: number;
+}
+
+function detectImageFormat(dataUrl: string): 'PNG' | 'JPEG' | 'WEBP' {
+  if (/^data:image\/(jpe?g)/i.test(dataUrl)) return 'JPEG';
+  if (/^data:image\/webp/i.test(dataUrl)) return 'WEBP';
+  return 'PNG';
+}
+
+function loadImageDimensions(dataUrl: string): Promise<{ width: number; height: number }> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve({ width: img.naturalWidth || 1, height: img.naturalHeight || 1 });
+    img.onerror = () => resolve({ width: 1, height: 1 });
+    img.src = dataUrl;
+  });
+}
+
+async function resolveImageAsset(url?: string | null): Promise<ResolvedImageAsset | null> {
   if (!url) return null;
-  if (url.startsWith('data:image')) return url;
-  if (url.startsWith('http://') || url.startsWith('https://')) {
+  let dataUrl: string | null = null;
+  if (url.startsWith('data:image')) {
+    dataUrl = url;
+  } else if (url.startsWith('http://') || url.startsWith('https://')) {
     try {
       const res = await fetch(url);
       if (!res.ok) return null;
       const blob = await res.blob();
-      return await new Promise<string | null>((resolve) => {
+      dataUrl = await new Promise<string | null>((resolve) => {
         const reader = new FileReader();
         reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null);
         reader.onerror = () => resolve(null);
@@ -506,85 +536,372 @@ async function resolveSignatureDataUrl(url?: string): Promise<string | null> {
       return null;
     }
   }
+  if (!dataUrl) return null;
+  const dims = await loadImageDimensions(dataUrl);
+  return {
+    dataUrl,
+    format: detectImageFormat(dataUrl),
+    width: dims.width,
+    height: dims.height
+  };
+}
+
+function pickCustomerPhotoUrl(dev: PhoneDevice): string | null {
+  const urls = Array.isArray(dev.kycImageUrls) ? dev.kycImageUrls.filter(Boolean) : [];
+  if (urls.length === 0) return null;
+  const bySlot = urls.find((u) => /customer[_-]?photo/i.test(u));
+  if (bySlot) return bySlot;
+  if (urls.length >= 3) return urls[2];
   return null;
+}
+
+function maskPhone(phone?: string): string {
+  const digits = String(phone ?? '').replace(/\D/g, '');
+  if (!digits) return '-';
+  const tail = digits.length >= 10 ? digits.slice(-10) : digits;
+  if (tail.length <= 4) return tail;
+  return `${'X'.repeat(tail.length - 4)}${tail.slice(-4)}`;
+}
+
+function buildDeviceSpecsSummary(dev: PhoneDevice): string {
+  const base = `${dev.brand || ''} ${dev.model || ''}`.trim() || '-';
+  const parts = [
+    dev.ram && dev.storage ? `${dev.ram}/${dev.storage}` : dev.ram || dev.storage || '',
+    dev.color || ''
+  ].filter(Boolean);
+  return parts.length > 0 ? `${base} (${parts.join(', ')})` : base;
+}
+
+function buildShapathReference(dev: PhoneDevice): string {
+  return dev.lotId || dev.sku || dev.id || '-';
+}
+
+function fitRectContain(srcW: number, srcH: number, boxW: number, boxH: number) {
+  const safeW = Math.max(1, srcW);
+  const safeH = Math.max(1, srcH);
+  const scale = Math.min(boxW / safeW, boxH / safeH);
+  const w = safeW * scale;
+  const h = safeH * scale;
+  return { w, h, offsetX: (boxW - w) / 2, offsetY: (boxH - h) / 2 };
+}
+
+function formatPdfCurrency(amount: number): string {
+  return formatCurrency(amount).replace(/₹/g, 'Rs. ');
 }
 
 function buildShapathPatraJsPdf(
   dev: PhoneDevice,
   shop: ShopConfig,
   lang: 'English' | 'Hindi' | 'Bilingual' = 'Bilingual',
-  sigDataUrl?: string | null
+  sigAsset?: ResolvedImageAsset | null,
+  photoAsset?: ResolvedImageAsset | null,
+  branchInfo?: ShapathBranchInfo
 ): jsPDF {
-  const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
-  doc.setFontSize(15);
-  doc.text(`${shop.shopName || 'M K COMMUNICATION'} — SHAPATH PATRA / SELLER DECLARATION`, 40, 44);
-  doc.setFontSize(10);
-  const lines = [
-    `Date: ${formatDate(dev.purchasedAt)} | Branch: ${dev.branchId}`,
-    `Seller Name: ${dev.customerName} | Contact: ${dev.customerPhone}`,
-    `Address: ${dev.customerAddress || '-'}`,
-    `ID Proof: ${dev.kycDocType} — ${dev.kycDocNumber || '-'}`,
-    `Device: ${dev.brand} ${dev.model} (${dev.ram}/${dev.storage}, ${dev.color})`,
-    `IMEI 1: ${dev.imei} ${dev.imei2 ? '| IMEI 2: ' + dev.imei2 : ''}`,
-    `Agreed Buyback Consideration: ${formatCurrency(dev.buyPrice)} (${dev.paymentMode})`
-  ];
-  let y = 74;
-  lines.forEach((l) => {
-    doc.text(l, 40, y);
-    y += 18;
-  });
+  // Standard A4 portrait (210 x 297 mm), 12mm margins => 186mm content width
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const pageW = 210;
+  const pageH = 297;
+  const margin = 12;
+  const contentW = pageW - margin * 2; // 186mm
+  const rightX = pageW - margin;
+
+  const branchName = (branchInfo?.name || shop.shopName || 'M K COMMUNICATION').trim();
+  const branchAddress = (branchInfo?.address || shop.address || '').trim();
+  const branchPhone = (branchInfo?.phone || shop.phone || '').trim();
+
+  // ---- 1. HEADER: Centered shop/branch name, address, phone + Top-Right Customer Photo ----
+  const photoW = 25;
+  const photoH = 31;
+  const photoX = rightX - photoW;
+  const photoY = margin;
+
+  // Draw photo box at top-right
+  doc.setDrawColor(130, 130, 130);
+  doc.setLineWidth(0.25);
+  doc.rect(photoX, photoY, photoW, photoH);
+  if (photoAsset) {
+    try {
+      const fit = fitRectContain(photoAsset.width, photoAsset.height, photoW - 1, photoH - 1);
+      doc.addImage(
+        photoAsset.dataUrl,
+        photoAsset.format,
+        photoX + 0.5 + fit.offsetX,
+        photoY + 0.5 + fit.offsetY,
+        fit.w,
+        fit.h
+      );
+    } catch {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7);
+      doc.setTextColor(120, 120, 120);
+      doc.text('Customer Photo', photoX + photoW / 2, photoY + photoH / 2 + 1, { align: 'center' });
+    }
+  } else {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7);
+    doc.setTextColor(130, 130, 130);
+    doc.text('Customer', photoX + photoW / 2, photoY + photoH / 2 - 1, { align: 'center' });
+    doc.text('Photo', photoX + photoW / 2, photoY + photoH / 2 + 2.5, { align: 'center' });
+  }
+
+  // Centered shop/branch text constrained so it never touches the top-right photo
+  const centerX = pageW / 2;
+  const maxHeaderTextW = contentW - (photoW + 4) * 2; // symmetric clearance around center
+  let hy = margin + 8;
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(18.5);
+  doc.setTextColor(17, 17, 17);
+  const nameLines = doc.splitTextToSize(branchName.toUpperCase(), Math.max(90, maxHeaderTextW)) as string[];
+  doc.text(nameLines, centerX, hy, { align: 'center' });
+  hy += nameLines.length * 6.5;
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(65, 65, 65);
+  if (branchAddress) {
+    const addrLines = doc.splitTextToSize(branchAddress, Math.max(90, maxHeaderTextW)) as string[];
+    doc.text(addrLines, centerX, hy, { align: 'center' });
+    hy += addrLines.length * 4;
+  }
+  if (branchPhone) {
+    doc.text(`Contact: ${branchPhone}`, centerX, hy + 0.5, { align: 'center' });
+    hy += 4.5;
+  }
+
+  const headerBottomY = Math.max(photoY + photoH, hy) + 4;
+  doc.setDrawColor(34, 34, 34);
+  doc.setLineWidth(0.35);
+  doc.line(margin, headerBottomY, rightX, headerBottomY);
+
+  // ---- 2. DOCUMENT TITLE ----
+  let y = headerBottomY + 10;
+  const titleText = 'DECLARATION & UNDERTAKING';
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(13);
+  doc.setTextColor(17, 17, 17);
+  doc.text(titleText, centerX, y, { align: 'center' });
+  const titleW = doc.getTextWidth(titleText);
+  doc.setLineWidth(0.35);
+  doc.line(centerX - titleW / 2, y + 1.3, centerX + titleW / 2, y + 1.3);
   y += 10;
+
+  // ---- 3. CUSTOMER & DEVICE DETAILS TABLE (horizontal dividers only) ----
+  const colHalf = contentW / 2;
+  const colGap = 5;
+  const leftValW = colHalf - colGap;
+  const rightXStart = margin + colHalf;
+  const dividerColor = [208, 208, 208] as const;
+
+  const drawRowDivider = (ry: number, strong = false) => {
+    doc.setDrawColor(strong ? 120 : dividerColor[0], strong ? 120 : dividerColor[1], strong ? 120 : dividerColor[2]);
+    doc.setLineWidth(strong ? 0.28 : 0.18);
+    doc.line(margin, ry, rightX, ry);
+  };
+
+  const drawSingleField = (
+    x: number,
+    baselineY: number,
+    label: string,
+    value: string,
+    maxTotalW: number,
+    options?: { boldValue?: boolean; monoValue?: boolean }
+  ): number => {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(34, 34, 34);
+    const labelStr = `${label}:`;
+    doc.text(labelStr, x, baselineY);
+    const labelW = doc.getTextWidth(labelStr) + 2;
+    const valMaxW = Math.max(20, maxTotalW - labelW);
+    doc.setFont(options?.monoValue ? 'courier' : 'helvetica', options?.boldValue ? 'bold' : 'normal');
+    doc.setFontSize(9.5);
+    doc.setTextColor(17, 17, 17);
+    const wrapped = doc.splitTextToSize(value || '-', valMaxW) as string[];
+    doc.text(wrapped, x + labelW, baselineY);
+    return Math.max(1, wrapped.length);
+  };
+
+  const drawPairedRow = (
+    leftLabel: string,
+    leftValue: string,
+    rightLabel: string,
+    rightValue: string,
+    rightBold = false
+  ) => {
+    const padTop = 5.2;
+    const lLines = drawSingleField(margin, y + padTop, leftLabel, leftValue, leftValW);
+    const rLines = rightLabel
+      ? drawSingleField(rightXStart, y + padTop, rightLabel, rightValue, colHalf, { boldValue: rightBold })
+      : 1;
+    const rowLines = Math.max(lLines, rLines);
+    y += padTop + (rowLines - 1) * 4.4 + 3.6;
+    drawRowDivider(y);
+  };
+
+  const drawFullRow = (label: string, value: string, mono = false) => {
+    const padTop = 5.2;
+    const lines = drawSingleField(margin, y + padTop, label, value, contentW, { monoValue: mono });
+    y += padTop + (lines - 1) * 4.4 + 3.6;
+    drawRowDivider(y);
+  };
+
+  // Top table rule
+  drawRowDivider(y, true);
+  drawPairedRow('Date', formatDate(dev.purchasedAt), 'Reference No.', buildShapathReference(dev));
+  drawPairedRow('Customer Name', dev.customerName || '-', 'Mobile Number', dev.customerPhone || '-');
+  drawFullRow('Aadhaar/PAN or ID Proof', `${dev.kycDocType || 'ID Proof'} — ${dev.kycDocNumber || '-'}`);
+  drawFullRow('Address', dev.customerAddress || '-');
+  drawPairedRow(
+    'Mobile Model & Specifications',
+    buildDeviceSpecsSummary(dev),
+    'Purchase Amount',
+    `${formatPdfCurrency(dev.buyPrice)}${dev.paymentMode ? ` (${dev.paymentMode})` : ''}`,
+    true
+  );
+  drawFullRow('IMEI 1', dev.imei || '-', true);
+  if (dev.imei2) {
+    drawFullRow('IMEI 2', dev.imei2, true);
+  }
+  drawRowDivider(y, true);
+
+  // ---- 4. DECLARATION CONTENT (numbered paragraphs) ----
+  y += 10;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9.5);
+  doc.setTextColor(31, 31, 31);
+
+  const paragraphs: string[] = [];
   if (lang === 'English' || lang === 'Bilingual') {
-    doc.text(
-      'ENGLISH DECLARATION: I hereby declare that I am the lawful owner of the above mobile device and it is free from theft, EMI lock, or legal dispute.',
-      40,
-      y,
-      { maxWidth: 515 }
+    paragraphs.push(
+      'I hereby declare that I am the lawful owner of the above-mentioned mobile device and that it is free from theft, EMI lock, financing lien, or any legal dispute.'
     );
-    y += 38;
   }
   if (lang === 'Hindi' || lang === 'Bilingual') {
-    doc.text(
-      'HINDI DECLARATION (Shapath Patra): Main yeh ghoshna karta/karti hoon ki yeh mobile phone mera kanooni roop se hai aur kisi chori ya vivad se mukt hai.',
-      40,
-      y,
-      { maxWidth: 515 }
+    paragraphs.push(
+      'Main yeh ghoshna karta/karti hoon ki yeh mobile phone mera kanooni roop se hai aur kisi chori ya vivad se mukt hai.'
     );
-    y += 38;
   }
-  doc.text('Seller Signature:', 40, y + 18);
-  const resolvedSig =
-    sigDataUrl || (dev.sellerSignatureUrl && dev.sellerSignatureUrl.startsWith('data:image') ? dev.sellerSignatureUrl : null);
-  if (resolvedSig) {
+
+  paragraphs.forEach((p, idx) => {
+    const numLabel = `${idx + 1}.`;
+    doc.setFont('helvetica', 'bold');
+    doc.text(numLabel, margin, y);
+    doc.setFont('helvetica', 'normal');
+    const wrapped = doc.splitTextToSize(p, contentW - 7) as string[];
+    doc.text(wrapped, margin + 7, y);
+    y += wrapped.length * 4.8 + 4.5;
+  });
+
+  // ---- 5. SIGNATURE SECTION (3 equal columns near bottom of single A4 page) ----
+  const sigLineY = Math.max(y + 28, Math.min(pageH - margin - 26, 250));
+  const sigBoxH = 17;
+  const sigGap = 10;
+  const sigColW = (contentW - sigGap * 2) / 3;
+
+  const col1X = margin;
+  const col2X = margin + sigColW + sigGap;
+  const col3X = margin + (sigColW + sigGap) * 2;
+
+  // Customer signature image (left column)
+  if (sigAsset) {
     try {
-      doc.addImage(resolvedSig, 'PNG', 140, y - 5, 130, 50);
+      const fit = fitRectContain(sigAsset.width, sigAsset.height, sigColW - 4, sigBoxH);
+      doc.addImage(
+        sigAsset.dataUrl,
+        sigAsset.format,
+        col1X + 2 + fit.offsetX,
+        sigLineY - 2 - sigBoxH + fit.offsetY,
+        fit.w,
+        fit.h
+      );
     } catch {
-      // ignore invalid image
+      // ignore invalid signature image
     }
   }
+
+  // Signature lines aligned horizontally
+  doc.setDrawColor(34, 34, 34);
+  doc.setLineWidth(0.28);
+  doc.line(col1X, sigLineY, col1X + sigColW, sigLineY);
+  doc.line(col2X, sigLineY, col2X + sigColW, sigLineY);
+  doc.line(col3X, sigLineY, col3X + sigColW, sigLineY);
+
+  const c1 = col1X + sigColW / 2;
+  const c2 = col2X + sigColW / 2;
+  const c3 = col3X + sigColW / 2;
+
+  // Left labels
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.setTextColor(17, 17, 17);
+  doc.text('Signature of Declarant', c1, sigLineY + 4.5, { align: 'center' });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(55, 55, 55);
+  const custLines = doc.splitTextToSize(dev.customerName || '-', sigColW) as string[];
+  doc.text(custLines[0] || '-', c1, sigLineY + 8.8, { align: 'center' });
+  doc.setFontSize(8);
+  doc.setTextColor(90, 90, 90);
+  doc.text(`Mobile: ${maskPhone(dev.customerPhone)}`, c1, sigLineY + 12.6, { align: 'center' });
+
+  // Centre labels
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.setTextColor(17, 17, 17);
+  doc.text('Signature of Witness', c2, sigLineY + 4.5, { align: 'center' });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(80, 80, 80);
+  doc.text('Name: __________________', c2, sigLineY + 9.2, { align: 'center' });
+
+  // Right labels
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.setTextColor(17, 17, 17);
+  const forBranch = doc.splitTextToSize(`For ${branchName}`, sigColW) as string[];
+  doc.text(forBranch.slice(0, 2), c3, sigLineY + 4.5, { align: 'center' });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(55, 55, 55);
+  doc.text('Authorized Signatory', c3, sigLineY + 4.5 + Math.min(2, forBranch.length) * 4.2, { align: 'center' });
+
   return doc;
 }
 
 export async function buildShapathPatraPdfBlob(
   dev: PhoneDevice,
   shop: ShopConfig,
-  lang: 'English' | 'Hindi' | 'Bilingual' = 'Bilingual'
+  lang: 'English' | 'Hindi' | 'Bilingual' = 'Bilingual',
+  branchInfo?: ShapathBranchInfo
 ): Promise<Blob> {
-  const sigDataUrl = await resolveSignatureDataUrl(dev.sellerSignatureUrl);
-  return buildShapathPatraJsPdf(dev, shop, lang, sigDataUrl).output('blob');
+  const [sigAsset, photoAsset] = await Promise.all([
+    resolveImageAsset(dev.sellerSignatureUrl),
+    resolveImageAsset(pickCustomerPhotoUrl(dev))
+  ]);
+  return buildShapathPatraJsPdf(dev, shop, lang, sigAsset, photoAsset, branchInfo).output('blob');
 }
 
 export async function exportShapathPatraPdf(
   dev: PhoneDevice,
   shop: ShopConfig,
-  lang: 'English' | 'Hindi' | 'Bilingual' = 'Bilingual'
+  lang: 'English' | 'Hindi' | 'Bilingual' = 'Bilingual',
+  branchInfo?: ShapathBranchInfo
 ) {
-  const sigDataUrl = await resolveSignatureDataUrl(dev.sellerSignatureUrl);
-  const doc = buildShapathPatraJsPdf(dev, shop, lang, sigDataUrl);
+  const [sigAsset, photoAsset] = await Promise.all([
+    resolveImageAsset(dev.sellerSignatureUrl),
+    resolveImageAsset(pickCustomerPhotoUrl(dev))
+  ]);
+  const doc = buildShapathPatraJsPdf(dev, shop, lang, sigAsset, photoAsset, branchInfo);
   doc.save(`Shapath_Patra_${dev.imei}.pdf`);
 }
 
-export function printShapathPatra(dev: PhoneDevice, shop: ShopConfig, branchLabel?: string) {
+export function printShapathPatra(
+  dev: PhoneDevice,
+  shop: ShopConfig,
+  branchLabel?: string,
+  branchInfo?: ShapathBranchInfo
+) {
   const esc = (s: unknown) =>
     String(s ?? '')
       .replace(/&/g, '&amp;')
@@ -592,68 +909,406 @@ export function printShapathPatra(dev: PhoneDevice, shop: ShopConfig, branchLabe
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;');
 
-  const isRenderableSig =
-    Boolean(dev.sellerSignatureUrl) &&
-    (dev.sellerSignatureUrl.startsWith('data:image') ||
-      dev.sellerSignatureUrl.startsWith('https://') ||
-      dev.sellerSignatureUrl.startsWith('http://'));
-  const sigHtml = isRenderableSig
-    ? `<img src="${esc(dev.sellerSignatureUrl)}" alt="Seller Signature" style="max-height:70px;max-width:220px;display:block;margin:8px auto 0;object-fit:contain;" />`
-    : '<div style="height:56px;"></div>';
+  const isRenderableImg = (url?: string | null) =>
+    Boolean(url) &&
+    (url!.startsWith('data:image') || url!.startsWith('https://') || url!.startsWith('http://'));
+
+  const branchName = (branchInfo?.name || branchLabel || shop.shopName || 'M K COMMUNICATION').trim();
+  const branchAddress = (branchInfo?.address || shop.address || '').trim();
+  const branchPhone = (branchInfo?.phone || shop.phone || '').trim();
+
+  const customerPhotoUrl = pickCustomerPhotoUrl(dev);
+  const photoHtml = isRenderableImg(customerPhotoUrl)
+    ? `<img src="${esc(customerPhotoUrl)}" alt="Customer Photograph" class="photo-img" />`
+    : `<div class="photo-empty">Customer<br/>Photo</div>`;
+
+  const sigHtml = isRenderableImg(dev.sellerSignatureUrl)
+    ? `<img src="${esc(dev.sellerSignatureUrl)}" alt="Signature of Declarant" class="sig-img" />`
+    : `<div class="sig-placeholder"></div>`;
+
+  const imei2Row = dev.imei2
+    ? `<tr class="row-full">
+         <td colspan="2">
+           <span class="lbl">IMEI 2:</span>
+           <span class="val mono">${esc(dev.imei2)}</span>
+         </td>
+       </tr>`
+    : '';
 
   const html = `<!doctype html>
-<html>
+<html lang="en">
 <head>
   <meta charset="utf-8" />
-  <title>Shapath Patra - ${esc(dev.imei)}</title>
+  <title>Declaration &amp; Undertaking - ${esc(dev.imei)}</title>
   <style>
-    body { font-family: Arial, Helvetica, sans-serif; color: #0f172a; margin: 0; padding: 32px; line-height: 1.5; }
-    .sheet { max-width: 720px; margin: 0 auto; border: 1.5px solid #cbd5e1; border-radius: 10px; padding: 28px 32px; }
-    h1 { font-size: 20px; margin: 0 0 4px; color: #134E35; }
-    .sub { font-size: 12px; color: #475569; margin: 0 0 20px; }
-    table { width: 100%; border-collapse: collapse; margin-bottom: 18px; font-size: 13px; }
-    th, td { border: 1px solid #cbd5e1; padding: 8px 10px; text-align: left; }
-    th { background: #f1f5f9; width: 32%; font-weight: 700; }
-    .decl { background: #f8fafc; border-left: 4px solid #134E35; padding: 12px 14px; font-size: 13px; margin: 16px 0 28px; }
-    .sig-row { display: flex; justify-content: space-between; gap: 24px; margin-top: 24px; }
-    .sig-box { flex: 1; text-align: center; border-top: 1px solid #334155; padding-top: 6px; font-size: 12px; font-weight: 700; }
-    @media print { body { padding: 12px; } .sheet { border: none; padding: 0; } }
+    @page {
+      size: A4 portrait;
+      margin: 12mm;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      font-family: Arial, Helvetica, sans-serif;
+      color: #111111;
+      background: #ececec;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    .preview-toolbar {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 10px 16px;
+      background: #171717;
+      color: #ffffff;
+      font-size: 12px;
+    }
+    .preview-toolbar button {
+      border: 0;
+      border-radius: 6px;
+      padding: 7px 14px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      background: #ffffff;
+      color: #111111;
+    }
+    .preview-toolbar button.secondary {
+      background: transparent;
+      color: #ffffff;
+      border: 1px solid #666666;
+    }
+    .preview-stage {
+      display: flex;
+      justify-content: center;
+      padding: 20px 12px 32px;
+    }
+    .sheet {
+      width: 210mm;
+      min-height: 297mm;
+      padding: 12mm;
+      background: #ffffff;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.14);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    /* Header */
+    .header {
+      display: grid;
+      grid-template-columns: 25mm 1fr 25mm;
+      align-items: start;
+      gap: 4mm;
+      padding-bottom: 4mm;
+      border-bottom: 1px solid #222222;
+    }
+    .header-spacer {
+      width: 25mm;
+    }
+    .header-center {
+      text-align: center;
+      padding-top: 2mm;
+    }
+    .shop-name {
+      margin: 0;
+      font-size: 18.5pt;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+      text-transform: uppercase;
+      line-height: 1.18;
+      color: #111111;
+      overflow-wrap: anywhere;
+    }
+    .shop-meta {
+      margin: 1.6mm 0 0;
+      font-size: 8.5pt;
+      line-height: 1.38;
+      color: #414141;
+      overflow-wrap: anywhere;
+    }
+    .photo-box {
+      width: 25mm;
+      height: 31mm;
+      border: 0.75pt solid #828282;
+      background: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    .photo-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .photo-empty {
+      font-size: 7pt;
+      color: #828282;
+      text-align: center;
+      line-height: 1.3;
+    }
+    /* Title */
+    .doc-title {
+      text-align: center;
+      margin: 6.5mm 0 6mm;
+      font-size: 13pt;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      color: #111111;
+      text-decoration: underline;
+      text-underline-offset: 2.5px;
+    }
+    /* Details Table: horizontal dividers only */
+    table.details {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+      border-top: 0.8pt solid #787878;
+      border-bottom: 0.8pt solid #787878;
+      margin-bottom: 8mm;
+    }
+    table.details tr {
+      border-bottom: 0.5pt solid #d0d0d0;
+    }
+    table.details tr:last-child {
+      border-bottom: none;
+    }
+    table.details td {
+      padding: 2.6mm 0;
+      vertical-align: top;
+      font-size: 9.5pt;
+      line-height: 1.4;
+      word-wrap: break-word;
+      overflow-wrap: anywhere;
+      border: none;
+    }
+    table.details td.col-left {
+      width: 50%;
+      padding-right: 5mm;
+    }
+    table.details td.col-right {
+      width: 50%;
+      padding-left: 2mm;
+    }
+    .lbl {
+      font-weight: 700;
+      color: #222222;
+      margin-right: 1.5mm;
+    }
+    .val {
+      font-weight: 400;
+      color: #111111;
+    }
+    .val.bold {
+      font-weight: 700;
+    }
+    .val.mono {
+      font-family: "Courier New", Courier, monospace;
+      font-size: 9.5pt;
+      letter-spacing: 0.3px;
+    }
+    /* Declaration paragraphs */
+    .declaration {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      font-size: 9.5pt;
+      line-height: 1.55;
+      color: #1f1f1f;
+    }
+    .declaration li {
+      display: grid;
+      grid-template-columns: 7mm 1fr;
+      margin-bottom: 4mm;
+      text-align: justify;
+      overflow-wrap: anywhere;
+    }
+    .declaration .para-num {
+      font-weight: 700;
+    }
+    /* Signatures at bottom */
+    .sig-section {
+      margin-top: auto;
+      padding-top: 16mm;
+      padding-bottom: 6mm;
+      page-break-inside: avoid;
+      break-inside: avoid;
+    }
+    .sig-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10mm;
+      align-items: end;
+    }
+    .sig-col {
+      text-align: center;
+    }
+    .sig-slot {
+      height: 17mm;
+      margin-bottom: 1.5mm;
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+    }
+    .sig-img {
+      max-height: 17mm;
+      max-width: 100%;
+      object-fit: contain;
+      display: block;
+    }
+    .sig-placeholder {
+      height: 17mm;
+    }
+    .sig-line {
+      border-top: 0.75pt solid #222222;
+      padding-top: 1.8mm;
+    }
+    .sig-role {
+      font-size: 9pt;
+      font-weight: 700;
+      color: #111111;
+      line-height: 1.3;
+      overflow-wrap: anywhere;
+    }
+    .sig-name {
+      margin-top: 0.8mm;
+      font-size: 8.5pt;
+      font-weight: 400;
+      color: #373737;
+      line-height: 1.3;
+      overflow-wrap: anywhere;
+    }
+    .sig-sub {
+      margin-top: 0.5mm;
+      font-size: 8pt;
+      color: #5a5a5a;
+      line-height: 1.25;
+    }
+    @media print {
+      html, body {
+        background: #ffffff;
+      }
+      .preview-toolbar {
+        display: none !important;
+      }
+      .preview-stage {
+        padding: 0;
+        display: block;
+      }
+      .sheet {
+        width: 100%;
+        min-height: 273mm; /* 297mm - 2*12mm margin */
+        padding: 0;
+        margin: 0;
+        box-shadow: none;
+        overflow: visible;
+      }
+    }
   </style>
 </head>
 <body>
-  <div class="sheet">
-    <h1>${esc(shop.shopName || 'M K COMMUNICATION')}</h1>
-    <p class="sub">SHAPATH PATRA / SELLER DECLARATION${branchLabel ? ` • Branch: ${esc(branchLabel)}` : ''}</p>
-    <table>
-      <tr><th>Date</th><td>${esc(formatDate(dev.purchasedAt))}</td></tr>
-      <tr><th>Seller Name</th><td>${esc(dev.customerName)}</td></tr>
-      <tr><th>Contact Number</th><td>${esc(dev.customerPhone || '-')}</td></tr>
-      <tr><th>Address</th><td>${esc(dev.customerAddress || '-')}</td></tr>
-      <tr><th>ID Proof</th><td>${esc(dev.kycDocType)} — ${esc(dev.kycDocNumber || '-')}</td></tr>
-      <tr><th>Device</th><td>${esc(dev.brand)} ${esc(dev.model)} (${esc(dev.ram)} / ${esc(dev.storage)}${dev.color ? `, ${esc(dev.color)}` : ''})</td></tr>
-      <tr><th>IMEI 1</th><td style="font-family:monospace;">${esc(dev.imei)}</td></tr>
-      ${dev.imei2 ? `<tr><th>IMEI 2</th><td style="font-family:monospace;">${esc(dev.imei2)}</td></tr>` : ''}
-      <tr><th>Agreed Consideration</th><td>${esc(formatCurrency(dev.buyPrice))} (${esc(dev.paymentMode)})</td></tr>
-    </table>
-    <div class="decl">
-      <strong>SELLER DECLARATION:</strong> I hereby declare that I am the lawful owner of the above-mentioned mobile device and that it is free from theft, EMI lock, financing lien, or any legal dispute.
-    </div>
-    <div class="sig-row">
-      <div style="flex:1;text-align:center;">
-        ${sigHtml}
-        <div class="sig-box" style="margin-top:4px;">Seller Signature</div>
+  <div class="preview-toolbar">
+    <span>A4 Portrait Preview — Declaration &amp; Undertaking</span>
+    <button type="button" onclick="window.print()">Print / Save PDF</button>
+    <button type="button" class="secondary" onclick="window.close()">Close</button>
+  </div>
+  <div class="preview-stage">
+    <div class="sheet">
+      <div class="header">
+        <div class="header-spacer"></div>
+        <div class="header-center">
+          <h1 class="shop-name">${esc(branchName)}</h1>
+          ${branchAddress ? `<p class="shop-meta">${esc(branchAddress)}</p>` : ''}
+          ${branchPhone ? `<p class="shop-meta">Contact: ${esc(branchPhone)}</p>` : ''}
+        </div>
+        <div class="photo-box">${photoHtml}</div>
       </div>
-      <div style="flex:1;text-align:center;">
-        <div style="height:78px;"></div>
-        <div class="sig-box" style="margin-top:4px;">Authorized Store Signatory</div>
+
+      <h2 class="doc-title">DECLARATION &amp; UNDERTAKING</h2>
+
+      <table class="details">
+        <tr>
+          <td class="col-left"><span class="lbl">Date:</span><span class="val">${esc(formatDate(dev.purchasedAt))}</span></td>
+          <td class="col-right"><span class="lbl">Reference No.:</span><span class="val">${esc(buildShapathReference(dev))}</span></td>
+        </tr>
+        <tr>
+          <td class="col-left"><span class="lbl">Customer Name:</span><span class="val">${esc(dev.customerName || '-')}</span></td>
+          <td class="col-right"><span class="lbl">Mobile Number:</span><span class="val">${esc(dev.customerPhone || '-')}</span></td>
+        </tr>
+        <tr class="row-full">
+          <td colspan="2"><span class="lbl">Aadhaar/PAN or ID Proof:</span><span class="val">${esc(dev.kycDocType || 'ID Proof')} — ${esc(dev.kycDocNumber || '-')}</span></td>
+        </tr>
+        <tr class="row-full">
+          <td colspan="2"><span class="lbl">Address:</span><span class="val">${esc(dev.customerAddress || '-')}</span></td>
+        </tr>
+        <tr>
+          <td class="col-left"><span class="lbl">Mobile Model &amp; Specifications:</span><span class="val">${esc(buildDeviceSpecsSummary(dev))}</span></td>
+          <td class="col-right"><span class="lbl">Purchase Amount:</span><span class="val bold">${esc(formatCurrency(dev.buyPrice))}${dev.paymentMode ? ` (${esc(dev.paymentMode)})` : ''}</span></td>
+        </tr>
+        <tr class="row-full">
+          <td colspan="2"><span class="lbl">IMEI 1:</span><span class="val mono">${esc(dev.imei || '-')}</span></td>
+        </tr>
+        ${imei2Row}
+      </table>
+
+      <ol class="declaration">
+        <li>
+          <span class="para-num">1.</span>
+          <span>I hereby declare that I am the lawful owner of the above-mentioned mobile device and that it is free from theft, EMI lock, financing lien, or any legal dispute.</span>
+        </li>
+        <li>
+          <span class="para-num">2.</span>
+          <span>Main yeh ghoshna karta/karti hoon ki yeh mobile phone mera kanooni roop se hai aur kisi chori ya vivad se mukt hai.</span>
+        </li>
+      </ol>
+
+      <div class="sig-section">
+        <div class="sig-grid">
+          <div class="sig-col">
+            <div class="sig-slot">${sigHtml}</div>
+            <div class="sig-line">
+              <div class="sig-role">Signature of Declarant</div>
+              <div class="sig-name">${esc(dev.customerName || '-')}</div>
+              <div class="sig-sub">Mobile: ${esc(maskPhone(dev.customerPhone))}</div>
+            </div>
+          </div>
+          <div class="sig-col">
+            <div class="sig-slot"><div class="sig-placeholder"></div></div>
+            <div class="sig-line">
+              <div class="sig-role">Signature of Witness</div>
+              <div class="sig-name">Name: __________________</div>
+            </div>
+          </div>
+          <div class="sig-col">
+            <div class="sig-slot"><div class="sig-placeholder"></div></div>
+            <div class="sig-line">
+              <div class="sig-role">For ${esc(branchName)}</div>
+              <div class="sig-name">Authorized Signatory</div>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   </div>
-  <script>window.onload = function () { window.focus(); window.print(); };</script>
+  <script>
+    window.addEventListener('load', function () {
+      window.focus();
+      setTimeout(function () { window.print(); }, 250);
+    });
+  </script>
 </body>
 </html>`;
 
-  const popup = window.open('', '_blank', 'width=820,height=920');
+  const popup = window.open('', '_blank', 'width=900,height=980');
   if (popup) {
     popup.document.open();
     popup.document.write(html);
@@ -677,7 +1332,7 @@ export function printShapathPatra(dev: PhoneDevice, shop: ShopConfig, branchLabe
         iframe.contentWindow?.focus();
         iframe.contentWindow?.print();
         setTimeout(() => iframe.remove(), 2000);
-      }, 250);
+      }, 350);
     }
   }
 }
