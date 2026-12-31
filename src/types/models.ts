@@ -33,7 +33,11 @@ export const Collections = {
   // Branch-to-Branch Cash & Wallet Management
   BRANCH_ACCOUNTS: 'branch_accounts',
   BRANCH_FUND_TRANSFERS: 'branch_fund_transfers',
-  BRANCH_FUND_LEDGER: 'branch_fund_ledger'
+  BRANCH_FUND_LEDGER: 'branch_fund_ledger',
+  // Security & Single-Device Session Management
+  USER_SESSIONS: 'user_sessions',
+  SECURITY_AUDIT_LOGS: 'security_audit_logs',
+  SECURITY_CONFIG: 'security_config'
 } as const;
 
 export const DeviceStatus = {
@@ -151,6 +155,112 @@ export interface StaffUser {
   approvedBy?: string;
   approvedAt?: number;
   createdAt: number;
+  // Single-device session & account security fields
+  activeSessionId?: string;
+  activeSessionDevice?: string;
+  activeSessionBrowser?: string;
+  activeSessionLocation?: string;
+  activeSessionLoginAt?: number;
+  activeSessionLastActivityAt?: number;
+  sessionEpoch?: number;
+  sessionExpiresAt?: number;
+  lastLogoutReason?: string;
+  accountBlocked?: boolean;
+  blockedReason?: string;
+  blockedAt?: number;
+  blockedBy?: string;
+  lastLoginAt?: number;
+}
+
+export type SessionStatus =
+  | 'Active'
+  | 'Expired'
+  | 'Logged Out'
+  | 'Replaced by New Login'
+  | 'Terminated by Admin'
+  | 'Blocked';
+
+export interface UserSessionRecord {
+  id: string;
+  userId: string;
+  userName: string;
+  userEmail: string;
+  role: string;
+  branchId: string;
+  branchName?: string;
+  deviceType: string;
+  browserName: string;
+  osName: string;
+  deviceLabel: string;
+  approxLocation?: string;
+  loginAt: number;
+  lastActivityAt: number;
+  expiresAt: number; // 0 = till logout
+  status: SessionStatus;
+  logoutAt?: number;
+  logoutReason?: string;
+  sessionEpoch: number;
+}
+
+export interface SecurityPolicyConfig {
+  id: string;
+  singleDeviceEnabled: boolean;
+  otpEnabled: boolean; // Kept false until a backend OTP provider is configured
+  roleTimeoutsMinutes: {
+    superAdmin: number; // 0 = Till logout
+    branchManager: number; // 0 = Till logout
+    salesPerson: number; // 0 = Till logout
+  };
+  failedLoginMaxAttempts: number;
+  failedLoginLockoutMinutes: number;
+  passwordMinLength: number;
+  requireStrongPassword: boolean;
+  updatedAt?: number;
+  updatedBy?: string;
+}
+
+export type SecurityAuditEventType =
+  | 'Successful Login'
+  | 'Failed Login'
+  | 'New Device Login'
+  | 'Previous Session Replaced'
+  | 'User Logout'
+  | 'Logout All Devices'
+  | 'Automatic Timeout'
+  | 'Admin Force Logout'
+  | 'Emergency Logout All'
+  | 'Account Blocked'
+  | 'Account Unblocked'
+  | 'Password Changed'
+  | 'Password Reset Requested'
+  | 'Security Settings Changed'
+  | 'User Role Changed'
+  | 'Unauthorized Access Attempt';
+
+export interface SecurityAuditEvent {
+  id: string;
+  eventType: SecurityAuditEventType;
+  userId?: string;
+  userName?: string;
+  userEmail?: string;
+  role?: string;
+  branchId?: string;
+  actorId?: string;
+  actorName?: string;
+  actorRole?: string;
+  sessionId?: string;
+  deviceLabel?: string;
+  details: string;
+  timestamp: number;
+}
+
+export interface PendingSessionConflict {
+  uid: string;
+  user: StaffUser;
+  existingSessionId: string;
+  deviceLabel: string;
+  lastActivityAt: number;
+  approxLocation?: string;
 }
 
 export interface Branch {

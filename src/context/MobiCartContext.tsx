@@ -2,12 +2,15 @@ import React, { createContext, useContext, useEffect, useMemo, useState } from '
 import { initializeApp, getApps } from 'firebase/app';
 import {
   User,
+  EmailAuthProvider,
   getAuth,
   onAuthStateChanged,
+  reauthenticateWithCredential,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   sendPasswordResetEmail,
-  signOut
+  signOut,
+  updatePassword
 } from 'firebase/auth';
 import {
   collection,
@@ -19,7 +22,9 @@ import {
   runTransaction,
   writeBatch,
   query,
+  getDoc,
   getDocs,
+  where,
   limit
 } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
@@ -53,6 +58,9 @@ import {
   ReturnRequest,
   RewardLedgerEntry,
   RoleDefinition,
+  PendingSessionConflict,
+  SecurityAuditEvent,
+  SecurityPolicyConfig,
   ShopConfig,
   SimSale,
   StaffUser,
@@ -60,8 +68,26 @@ import {
   StockTransfer,
   TacSpec,
   Transaction,
-  TransactionType
+  TransactionType,
+  UserSessionRecord
 } from '../types/models';
+import {
+  DEFAULT_SECURITY_POLICY,
+  appendSecurityAuditEvent,
+  clearFailedLoginAttempts,
+  clearStoredLocalSessionId,
+  createOrReplaceUserSession,
+  detectDeviceInfo,
+  getLoginLockoutRemainingMs,
+  getRoleTimeoutMinutes,
+  getStoredLocalSessionId,
+  recordFailedLoginAttempt,
+  revokeAllSessionsForUser,
+  saveSecurityPolicyDoc,
+  terminateUserSession,
+  touchUserSessionActivity,
+  validateStrongPassword
+} from '../services/securityService';
 import { toStandardStockRecord } from '../data/standardStockSchema';
 import {
   DEFAULT_ROLES,
@@ -153,6 +179,25 @@ interface MobiCartContextValue {
   registerAccount: (name: string, email: string, phone: string, pass: string, role: string) => Promise<{ pending: boolean }>;
   resetPassword: (email: string) => Promise<void>;
   logout: () => Promise<void>;
+  // Single-device session & security management
+  securityPolicy: SecurityPolicyConfig;
+  userSessions: UserSessionRecord[];
+  securityAuditLogs: SecurityAuditEvent[];
+  currentSessionId: string;
+  isSessionVerified: boolean;
+  pendingSessionConflict: PendingSessionConflict | null;
+  sessionEndedNotice: { title: string; message: string } | null;
+  timeoutWarningSeconds: number | null;
+  confirmReplaceSession: () => Promise<void>;
+  cancelPendingSessionConflict: () => Promise<void>;
+  dismissSessionEndedNotice: () => void;
+  logoutAllDevices: (targetUser?: StaffUser) => Promise<number>;
+  terminateSpecificSession: (session: UserSessionRecord) => Promise<void>;
+  emergencyLogoutAllUsers: (adminPassword: string) => Promise<number>;
+  setUserBlockedStatus: (targetUser: StaffUser, blocked: boolean, reason?: string) => Promise<void>;
+  changeOwnPassword: (currentPassword: string, newPassword: string) => Promise<void>;
+  saveSecurityPolicyConfig: (patch: Partial<SecurityPolicyConfig>) => Promise<void>;
+  stayLoggedIn: () => void;
   uploadCompressedImage: (blobOrFile: Blob, folder: string, prefix: string) => Promise<string>;
   uploadFileToStorage: (blobOrFile: Blob, folder: string, fileName: string, contentType?: string) => Promise<string>;
   attachFilesToRecords: (params: {
@@ -484,6 +529,19 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [simSales, setSimSales] = useState<SimSale[]>([]);
   const [pendingItems, setPendingItems] = useState<PendingItem[]>([]);
   const [shopConfig, setShopConfig] = useState<ShopConfig>(DEFAULT_SHOP_CONFIG);
+  // Single-device session & security state
+  const [securityPolicy, setSecurityPolicy] = useState<SecurityPolicyConfig>(DEFAULT_SECURITY_POLICY);
+  const [userSessions, setUserSessions] = useState<UserSessionRecord[]>([]);
+  const [securityAuditLogs, setSecurityAuditLogs] = useState<SecurityAuditEvent[]>([]);
+  const [currentSessionId, setCurrentSessionId] = useState<string>('');
+  const [isSessionVerified, setIsSessionVerified] = useState<boolean>(false);
+  const [pendingSessionConflict, setPendingSessionConflict] = useState<PendingSessionConflict | null>(null);
+  const [sessionEndedNotice, setSessionEndedNotice] = useState<{ title: string; message: string } | null>(null);
+  const [timeoutWarningSeconds, setTimeoutWarningSeconds] = useState<number | null>(null);
+  const lastActivityRef = React.useRef<number>(Date.now());
+  const sessionAdmittedRef = React.useRef<boolean>(false);
+  const loginInFlightRef = React.useRef<boolean>(false);
+  const forcedSignOutRef = React.useRef<boolean>(false);
 
   const [selectedBranchId, setSelectedBranchId] = useState<string>('ALL');
   const [isOnline, setIsOnline] = useState<boolean>(typeof navigator !== 'undefined' ? navigator.onLine : true);
@@ -535,7 +593,7 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     };
   }, []);
 
-  // Auth listener + real-time profile subscription
+  // Auth listener + real-time profile & single-device session revocation subscription
   useEffect(() => {
     let unsubProfile: (() => void) | null = null;
     const unsubAuth = onAuthStateChanged(auth, (fbUser) => {
@@ -546,14 +604,146 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }
       if (!fbUser) {
         setCurrentUser(null);
+        setCurrentSessionId('');
+        setIsSessionVerified(false);
+        setPendingSessionConflict(null);
+        setTimeoutWarningSeconds(null);
+        sessionAdmittedRef.current = false;
+        forcedSignOutRef.current = false;
         setAuthLoading(false);
         return;
       }
       unsubProfile = onSnapshot(
         doc(db, Collections.USERS, fbUser.uid),
-        (snap) => {
+        async (snap) => {
           if (snap.exists()) {
-            setCurrentUser({ ...(snap.data() as StaffUser), id: snap.id });
+            const profile = { ...(snap.data() as StaffUser), id: snap.id };
+            setCurrentUser(profile);
+
+            // Skip conflict/revocation decisions while loginEmail() is running its explicit handshake
+            if (loginInFlightRef.current || forcedSignOutRef.current) {
+              setAuthLoading(false);
+              return;
+            }
+
+            // Blocked account gate (immediate kickout)
+            if (profile.accountBlocked === true) {
+              forcedSignOutRef.current = true;
+              clearStoredLocalSessionId(profile.id);
+              sessionAdmittedRef.current = false;
+              setIsSessionVerified(false);
+              setSessionEndedNotice({
+                title: 'Account Blocked',
+                message: profile.blockedReason
+                  ? `Your account has been blocked: ${profile.blockedReason}. Contact the Super Admin.`
+                  : 'Your account has been blocked for security reasons. Contact the Super Admin.'
+              });
+              try {
+                await signOut(auth);
+              } catch {
+                // ignore
+              }
+              setAuthLoading(false);
+              return;
+            }
+
+            const localSid = getStoredLocalSessionId(profile.id);
+            const remoteSid = profile.activeSessionId || '';
+
+            // Case 1: Active admitted session was revoked, cleared, or replaced on another device
+            if (sessionAdmittedRef.current && localSid && remoteSid !== localSid) {
+              forcedSignOutRef.current = true;
+              clearStoredLocalSessionId(profile.id);
+              sessionAdmittedRef.current = false;
+              setIsSessionVerified(false);
+              setCurrentSessionId('');
+              setTimeoutWarningSeconds(null);
+              const reason = (profile.lastLogoutReason || '').toLowerCase();
+              const replaced = Boolean(remoteSid);
+              setSessionEndedNotice(
+                replaced
+                  ? {
+                      title: 'Session Ended',
+                      message:
+                        'Your account was signed in on another device. For security reasons, this session has been closed.'
+                    }
+                  : {
+                      title: 'Session Ended',
+                      message: reason.includes('emergency')
+                        ? 'All active sessions were closed by the Super Admin. Please sign in again.'
+                        : reason.includes('admin') || reason.includes('terminated')
+                          ? 'Your session was closed by an administrator. Please sign in again.'
+                          : reason.includes('all devices')
+                            ? 'You were logged out from all devices. Please sign in again.'
+                            : 'For security reasons, this session has been closed. Please sign in again.'
+                    }
+              );
+              try {
+                await signOut(auth);
+              } catch {
+                // ignore
+              }
+              setAuthLoading(false);
+              return;
+            }
+
+            // Case 2: Page reload on an already authorized browser tab
+            if (!sessionAdmittedRef.current && isUserApproved(profile)) {
+              if (localSid && remoteSid === localSid) {
+                // Check server-side expiry if configured
+                if (profile.sessionExpiresAt && profile.sessionExpiresAt > 0 && Date.now() >= profile.sessionExpiresAt) {
+                  forcedSignOutRef.current = true;
+                  clearStoredLocalSessionId(profile.id);
+                  setIsSessionVerified(false);
+                  setSessionEndedNotice({
+                    title: 'Session Expired',
+                    message: 'Your session expired due to inactivity. Please sign in again.'
+                  });
+                  try {
+                    await terminateUserSession({
+                      userId: profile.id,
+                      sessionId: localSid,
+                      status: 'Expired',
+                      reason: 'Automatic inactivity timeout'
+                    });
+                    await signOut(auth);
+                  } catch {
+                    // ignore
+                  }
+                  setAuthLoading(false);
+                  return;
+                }
+                setCurrentSessionId(localSid);
+                setIsSessionVerified(true);
+                sessionAdmittedRef.current = true;
+                lastActivityRef.current = Date.now();
+              } else if (remoteSid && remoteSid !== localSid) {
+                // Another device holds the active session — hold at conflict popup
+                setPendingSessionConflict({
+                  uid: profile.id,
+                  user: profile,
+                  existingSessionId: remoteSid,
+                  deviceLabel: profile.activeSessionDevice || 'Another Device',
+                  lastActivityAt: profile.activeSessionLastActivityAt || profile.activeSessionLoginAt || Date.now(),
+                  approxLocation: profile.activeSessionLocation || ''
+                });
+                setIsSessionVerified(false);
+              } else {
+                // Migration: existing logged-in user before single-device session fields existed
+                try {
+                  const ses = await createOrReplaceUserSession({
+                    user: profile,
+                    policy: DEFAULT_SECURITY_POLICY
+                  });
+                  setCurrentSessionId(ses.id);
+                  setIsSessionVerified(true);
+                  sessionAdmittedRef.current = true;
+                  lastActivityRef.current = Date.now();
+                } catch {
+                  setIsSessionVerified(false);
+                }
+              }
+            }
           } else {
             setCurrentUser({
               id: fbUser.uid,
@@ -650,6 +840,41 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       bind<AuditLogEntry>(Collections.AUDIT_LOGS, setAuditLogs);
       bind<SimSale>(Collections.SIM_SALES, setSimSales);
       bind<PendingItem>(Collections.PENDING_ITEMS, setPendingItems);
+      // Scope user_sessions listener to own sessions for non-Super-Admins (matches Firestore rules)
+      unsubs.push(
+        onSnapshot(
+          isSuperAdmin
+            ? collection(db, Collections.USER_SESSIONS)
+            : query(collection(db, Collections.USER_SESSIONS), where('userId', '==', firebaseUser.uid)),
+          (snap) => {
+            setUserSessions(snap.docs.map((d) => ({ ...(d.data() as UserSessionRecord), id: d.id })));
+          },
+          (err) => {
+            console.warn('[MobiCart] Firestore listener error on "user_sessions":', err.message);
+          }
+        )
+      );
+      if (isSuperAdmin) {
+        bind<SecurityAuditEvent>(Collections.SECURITY_AUDIT_LOGS, setSecurityAuditLogs);
+      } else {
+        setSecurityAuditLogs([]);
+      }
+      unsubs.push(
+        onSnapshot(doc(db, Collections.SECURITY_CONFIG, 'policy'), (snap) => {
+          if (snap.exists()) {
+            const raw = snap.data() as Partial<SecurityPolicyConfig>;
+            setSecurityPolicy({
+              ...DEFAULT_SECURITY_POLICY,
+              ...raw,
+              singleDeviceEnabled: true,
+              roleTimeoutsMinutes: {
+                ...DEFAULT_SECURITY_POLICY.roleTimeoutsMinutes,
+                ...(raw.roleTimeoutsMinutes || {})
+              }
+            });
+          }
+        })
+      );
       unsubs.push(
         onSnapshot(doc(db, Collections.SHOP_CONFIG, 'default'), (snap) => {
           if (snap.exists()) {
@@ -660,7 +885,7 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
 
     return () => unsubs.forEach((u) => u());
-  }, [firebaseUser, isApproved]);
+  }, [firebaseUser, isApproved, isSuperAdmin]);
 
   // Flush queued mutations when online
   useEffect(() => {
@@ -766,9 +991,229 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   };
 
-  const loginEmail = async (email: string, pass: string) => {
-    await signInWithEmailAndPassword(auth, email.trim(), pass);
+  // Inactivity timeout monitor (only genuine user actions in visible tab reset timer)
+  useEffect(() => {
+    if (!firebaseUser || !isApproved || !isSessionVerified || !currentUser || !currentSessionId) {
+      setTimeoutWarningSeconds(null);
+      return;
+    }
+    const timeoutMin = getRoleTimeoutMinutes(currentUser.role, securityPolicy);
+    if (timeoutMin <= 0) {
+      // "Till logout" mode
+      setTimeoutWarningSeconds(null);
+      return;
+    }
+    const timeoutMs = timeoutMin * 60 * 1000;
+    const warningMs = 2 * 60 * 1000;
+    let lastHeartbeat = 0;
+
+    const markActive = () => {
+      if (document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      lastActivityRef.current = now;
+      setTimeoutWarningSeconds(null);
+      if (now - lastHeartbeat > 60 * 1000) {
+        lastHeartbeat = now;
+        void touchUserSessionActivity(currentUser.id, currentSessionId, now + timeoutMs);
+      }
+    };
+
+    const events: (keyof WindowEventMap)[] = ['pointerdown', 'keydown', 'touchstart', 'scroll', 'click'];
+    events.forEach((ev) => window.addEventListener(ev, markActive, { passive: true }));
+
+    const timer = setInterval(async () => {
+      const remaining = timeoutMs - (Date.now() - lastActivityRef.current);
+      if (remaining <= 0) {
+        clearInterval(timer);
+        forcedSignOutRef.current = true;
+        sessionAdmittedRef.current = false;
+        setIsSessionVerified(false);
+        setTimeoutWarningSeconds(null);
+        clearStoredLocalSessionId(currentUser.id);
+        setSessionEndedNotice({
+          title: 'Session Expired',
+          message: 'Your session expired due to inactivity. Please sign in again.'
+        });
+        await terminateUserSession({
+          userId: currentUser.id,
+          sessionId: currentSessionId,
+          status: 'Expired',
+          reason: 'Automatic inactivity timeout'
+        });
+        await appendSecurityAuditEvent({
+          eventType: 'Automatic Timeout',
+          userId: currentUser.id,
+          userName: currentUser.name,
+          userEmail: currentUser.email,
+          role: currentUser.role,
+          branchId: currentUser.branchId,
+          sessionId: currentSessionId,
+          deviceLabel: detectDeviceInfo().deviceLabel,
+          details: `Session automatically closed after ${timeoutMin} minute(s) of inactivity.`
+        });
+        await signOut(auth);
+      } else if (remaining <= warningMs) {
+        setTimeoutWarningSeconds(Math.ceil(remaining / 1000));
+      } else {
+        setTimeoutWarningSeconds(null);
+      }
+    }, 1000);
+
+    return () => {
+      events.forEach((ev) => window.removeEventListener(ev, markActive));
+      clearInterval(timer);
+    };
+  }, [firebaseUser, isApproved, isSessionVerified, currentUser?.id, currentUser?.role, currentSessionId, securityPolicy]);
+
+  const stayLoggedIn = () => {
+    const now = Date.now();
+    lastActivityRef.current = now;
+    setTimeoutWarningSeconds(null);
+    if (currentUser && currentSessionId) {
+      const timeoutMin = getRoleTimeoutMinutes(currentUser.role, securityPolicy);
+      const nextExp = timeoutMin > 0 ? now + timeoutMin * 60 * 1000 : 0;
+      void touchUserSessionActivity(currentUser.id, currentSessionId, nextExp);
+    }
   };
+
+  const loginEmail = async (email: string, pass: string) => {
+    const cleanEmail = email.trim().toLowerCase();
+    const lockMs = getLoginLockoutRemainingMs(cleanEmail);
+    if (lockMs > 0) {
+      const mins = Math.ceil(lockMs / 60000);
+      throw new Error(`Too many failed login attempts. Try again in ${mins} minute(s).`);
+    }
+
+    setSessionEndedNotice(null);
+    loginInFlightRef.current = true;
+    forcedSignOutRef.current = false;
+    try {
+      let cred;
+      try {
+        cred = await signInWithEmailAndPassword(auth, cleanEmail, pass);
+      } catch (err) {
+        const res = recordFailedLoginAttempt(cleanEmail, securityPolicy);
+        const lockNote =
+          res.lockedMs > 0
+            ? ` Account temporarily locked for ${Math.ceil(res.lockedMs / 60000)} minute(s).`
+            : '';
+        // Non-enumerating failure message
+        const code = (err as { code?: string })?.code || '';
+        if (code === 'auth/too-many-requests') {
+          throw new Error('Too many failed attempts. Please wait a few minutes before trying again.');
+        }
+        throw new Error(`Invalid email or password.${lockNote}`);
+      }
+
+      clearFailedLoginAttempts(cleanEmail);
+      const uid = cred.user.uid;
+      const userSnap = await getDoc(doc(db, Collections.USERS, uid));
+      const profile: StaffUser = userSnap.exists()
+        ? ({ ...(userSnap.data() as StaffUser), id: userSnap.id })
+        : {
+            id: uid,
+            name: cred.user.email?.split('@')[0] || 'User',
+            email: cred.user.email || cleanEmail,
+            phone: cred.user.phoneNumber || '',
+            role: 'Sales Person',
+            roleId: 'role-seller',
+            branchId: '',
+            storeId: 'default',
+            status: 'pending',
+            pinCode: '1234',
+            createdAt: Date.now()
+          };
+
+      setCurrentUser(profile);
+
+      if (profile.accountBlocked === true) {
+        await appendSecurityAuditEvent({
+          eventType: 'Failed Login',
+          userId: profile.id,
+          userName: profile.name,
+          userEmail: profile.email,
+          role: profile.role,
+          branchId: profile.branchId,
+          deviceLabel: detectDeviceInfo().deviceLabel,
+          details: 'Login denied because account is blocked.'
+        });
+        await signOut(auth);
+        throw new Error(
+          profile.blockedReason
+            ? `Your account is blocked: ${profile.blockedReason}. Contact the Super Admin.`
+            : 'Your account is blocked. Contact the Super Admin.'
+        );
+      }
+
+      if (!isUserApproved(profile)) {
+        setIsSessionVerified(false);
+        return;
+      }
+
+      const localSid = getStoredLocalSessionId(profile.id);
+      const remoteSid = profile.activeSessionId || '';
+      const remoteExpired = Boolean(profile.sessionExpiresAt && profile.sessionExpiresAt > 0 && Date.now() >= profile.sessionExpiresAt);
+
+      if (securityPolicy.singleDeviceEnabled && remoteSid && remoteSid !== localSid && !remoteExpired) {
+        // Hold login and show "Account Already Logged In" popup
+        setPendingSessionConflict({
+          uid: profile.id,
+          user: profile,
+          existingSessionId: remoteSid,
+          deviceLabel: profile.activeSessionDevice || 'Another Device',
+          lastActivityAt: profile.activeSessionLastActivityAt || profile.activeSessionLoginAt || Date.now(),
+          approxLocation: profile.activeSessionLocation || ''
+        });
+        setIsSessionVerified(false);
+        return;
+      }
+
+      const branchLabel = branches.find((b) => b.id === profile.branchId)?.name || profile.branchId || '';
+      const ses = await createOrReplaceUserSession({
+        user: profile,
+        branchName: branchLabel,
+        policy: securityPolicy
+      });
+      setCurrentSessionId(ses.id);
+      setIsSessionVerified(true);
+      sessionAdmittedRef.current = true;
+      lastActivityRef.current = Date.now();
+    } finally {
+      loginInFlightRef.current = false;
+    }
+  };
+
+  const confirmReplaceSession = async () => {
+    if (!pendingSessionConflict) return;
+    const { user, existingSessionId } = pendingSessionConflict;
+    const branchLabel = branches.find((b) => b.id === user.branchId)?.name || user.branchId || '';
+    const ses = await createOrReplaceUserSession({
+      user,
+      branchName: branchLabel,
+      policy: securityPolicy,
+      replaceExistingSessionId: existingSessionId
+    });
+    setPendingSessionConflict(null);
+    setCurrentSessionId(ses.id);
+    setIsSessionVerified(true);
+    sessionAdmittedRef.current = true;
+    lastActivityRef.current = Date.now();
+    showToast('Previous device session closed. You are now signed in.');
+  };
+
+  const cancelPendingSessionConflict = async () => {
+    forcedSignOutRef.current = true;
+    setPendingSessionConflict(null);
+    setIsSessionVerified(false);
+    sessionAdmittedRef.current = false;
+    try {
+      await signOut(auth);
+    } catch {
+      // ignore
+    }
+  };
+
+  const dismissSessionEndedNotice = () => setSessionEndedNotice(null);
 
   const registerAccount = async (name: string, email: string, phone: string, pass: string, role: string) => {
     const cred = await createUserWithEmailAndPassword(auth, email.trim(), pass);
@@ -794,11 +1239,278 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const resetPassword = async (email: string) => {
-    await sendPasswordResetEmail(auth, email.trim());
+    const cleanEmail = email.trim().toLowerCase();
+    try {
+      await sendPasswordResetEmail(auth, cleanEmail);
+    } catch {
+      // Swallow user-not-found to prevent account enumeration
+    }
+    await appendSecurityAuditEvent({
+      eventType: 'Password Reset Requested',
+      userEmail: cleanEmail,
+      deviceLabel: detectDeviceInfo().deviceLabel,
+      details: `Password reset email requested for ${cleanEmail}.`
+    });
   };
 
   const logout = async () => {
+    forcedSignOutRef.current = true;
+    const user = currentUser;
+    const sid = currentSessionId || (user ? getStoredLocalSessionId(user.id) : '');
+    if (user) {
+      clearStoredLocalSessionId(user.id);
+      try {
+        await terminateUserSession({
+          userId: user.id,
+          sessionId: sid,
+          status: 'Logged Out',
+          reason: 'User logged out'
+        });
+        await appendSecurityAuditEvent({
+          eventType: 'User Logout',
+          userId: user.id,
+          userName: user.name,
+          userEmail: user.email,
+          role: user.role,
+          branchId: user.branchId,
+          actorId: user.id,
+          actorName: user.name,
+          actorRole: user.role,
+          sessionId: sid,
+          deviceLabel: detectDeviceInfo().deviceLabel,
+          details: 'User signed out manually.'
+        });
+      } catch {
+        // continue signing out even if offline
+      }
+    }
+    sessionAdmittedRef.current = false;
+    setIsSessionVerified(false);
+    setCurrentSessionId('');
+    setTimeoutWarningSeconds(null);
     await signOut(auth);
+  };
+
+  const logoutAllDevices = async (targetUser?: StaffUser): Promise<number> => {
+    const target = targetUser || currentUser;
+    if (!target) return 0;
+    const isSelf = target.id === currentUser?.id;
+    if (!isSelf && !isSuperAdmin) {
+      throw new Error('Only Super Admin can terminate other users’ sessions.');
+    }
+    const reason = isSelf
+      ? 'Logged out from all devices by user'
+      : `Terminated by admin (${currentUser?.name || 'Super Admin'})`;
+    const status = isSelf ? 'Logged Out' : 'Terminated by Admin';
+    const count = await revokeAllSessionsForUser({ targetUser: target, status, reason });
+    await appendSecurityAuditEvent({
+      eventType: isSelf ? 'Logout All Devices' : 'Admin Force Logout',
+      userId: target.id,
+      userName: target.name,
+      userEmail: target.email,
+      role: target.role,
+      branchId: target.branchId,
+      actorId: currentUser?.id,
+      actorName: currentUser?.name,
+      actorRole: currentUser?.role,
+      details: `${reason}. Revoked ${count} active session(s).`
+    });
+    if (isSelf) {
+      forcedSignOutRef.current = true;
+      clearStoredLocalSessionId(target.id);
+      sessionAdmittedRef.current = false;
+      setIsSessionVerified(false);
+      setCurrentSessionId('');
+      setSessionEndedNotice({
+        title: 'Logged Out from All Devices',
+        message: 'All active sessions associated with your account have been closed.'
+      });
+      await signOut(auth);
+    } else {
+      showToast(`Force logged out ${target.name}.`);
+    }
+    return count;
+  };
+
+  const terminateSpecificSession = async (session: UserSessionRecord): Promise<void> => {
+    const isSelf = session.userId === currentUser?.id;
+    if (!isSelf && !isSuperAdmin) {
+      throw new Error('Only Super Admin can terminate other users’ sessions.');
+    }
+    const reason = isSelf
+      ? 'Session terminated by user'
+      : `Terminated by admin (${currentUser?.name || 'Super Admin'})`;
+    await terminateUserSession({
+      userId: session.userId,
+      sessionId: session.id,
+      status: isSelf ? 'Logged Out' : 'Terminated by Admin',
+      reason
+    });
+    await appendSecurityAuditEvent({
+      eventType: isSelf ? 'User Logout' : 'Admin Force Logout',
+      userId: session.userId,
+      userName: session.userName,
+      userEmail: session.userEmail,
+      role: session.role,
+      branchId: session.branchId,
+      actorId: currentUser?.id,
+      actorName: currentUser?.name,
+      actorRole: currentUser?.role,
+      sessionId: session.id,
+      deviceLabel: session.deviceLabel,
+      details: `${reason} (${session.deviceLabel}).`
+    });
+    if (isSelf && session.id === currentSessionId) {
+      await logout();
+    } else {
+      showToast('Session terminated.');
+    }
+  };
+
+  const emergencyLogoutAllUsers = async (adminPassword: string): Promise<number> => {
+    if (!isSuperAdmin || !currentUser || !firebaseUser?.email) {
+      throw new Error('Only Super Admin can execute emergency logout.');
+    }
+    if (!adminPassword) {
+      throw new Error('Re-enter your Super Admin password to confirm.');
+    }
+    // Step-up authentication check
+    const cred = EmailAuthProvider.credential(firebaseUser.email, adminPassword);
+    await reauthenticateWithCredential(firebaseUser, cred);
+
+    let revokedTotal = 0;
+    for (const u of users) {
+      const count = await revokeAllSessionsForUser({
+        targetUser: u,
+        status: 'Terminated by Admin',
+        reason: `Emergency Logout All Users by ${currentUser.name || 'Super Admin'}`
+      });
+      revokedTotal += count;
+    }
+    await appendSecurityAuditEvent({
+      eventType: 'Emergency Logout All',
+      actorId: currentUser.id,
+      actorName: currentUser.name,
+      actorRole: currentUser.role,
+      details: `Emergency logout executed across all branches (${users.length} users, ${revokedTotal} active sessions closed).`
+    });
+    forcedSignOutRef.current = true;
+    clearStoredLocalSessionId(currentUser.id);
+    sessionAdmittedRef.current = false;
+    setIsSessionVerified(false);
+    setCurrentSessionId('');
+    setSessionEndedNotice({
+      title: 'Emergency Logout Executed',
+      message: 'All active sessions across all branches were closed. Please sign in again.'
+    });
+    await signOut(auth);
+    return revokedTotal;
+  };
+
+  const setUserBlockedStatus = async (targetUser: StaffUser, blocked: boolean, reason = '') => {
+    if (!isSuperAdmin || !currentUser) {
+      throw new Error('Only Super Admin can block or unblock user accounts.');
+    }
+    if (blocked && targetUser.id === currentUser.id) {
+      throw new Error('You cannot block your own Super Admin account.');
+    }
+    if (blocked) {
+      const check = canDeactivateUser(targetUser, users);
+      if (!check.allowed) throw new Error(check.reason);
+      await revokeAllSessionsForUser({
+        targetUser,
+        status: 'Blocked',
+        reason: reason.trim() || 'Account blocked by Super Admin'
+      });
+    }
+    await updateDoc(doc(db, Collections.USERS, targetUser.id), {
+      accountBlocked: blocked,
+      blockedReason: blocked ? reason.trim() || 'Blocked by Super Admin' : '',
+      blockedAt: blocked ? Date.now() : 0,
+      blockedBy: blocked ? currentUser.name || 'Super Admin' : '',
+      status: blocked ? 'disabled' : 'approved',
+      isApproved: !blocked
+    });
+    await appendSecurityAuditEvent({
+      eventType: blocked ? 'Account Blocked' : 'Account Unblocked',
+      userId: targetUser.id,
+      userName: targetUser.name,
+      userEmail: targetUser.email,
+      role: targetUser.role,
+      branchId: targetUser.branchId,
+      actorId: currentUser.id,
+      actorName: currentUser.name,
+      actorRole: currentUser.role,
+      details: blocked
+        ? `Account blocked. Reason: ${reason.trim() || 'No reason provided'}.`
+        : 'Account access restored by Super Admin.'
+    });
+    showToast(blocked ? `${targetUser.name} has been blocked.` : `${targetUser.name} access restored.`);
+  };
+
+  const changeOwnPassword = async (currentPassword: string, newPassword: string) => {
+    if (!firebaseUser || !firebaseUser.email || !currentUser) {
+      throw new Error('No active user session found.');
+    }
+    const check = validateStrongPassword(newPassword, securityPolicy);
+    if (!check.valid) {
+      throw new Error(`Weak password: ${check.errors.join(', ')}.`);
+    }
+    const cred = EmailAuthProvider.credential(firebaseUser.email, currentPassword);
+    await reauthenticateWithCredential(firebaseUser, cred);
+    await updatePassword(firebaseUser, newPassword);
+    await revokeAllSessionsForUser({
+      targetUser: currentUser,
+      status: 'Logged Out',
+      reason: 'Password changed — please sign in again'
+    });
+    await appendSecurityAuditEvent({
+      eventType: 'Password Changed',
+      userId: currentUser.id,
+      userName: currentUser.name,
+      userEmail: currentUser.email,
+      role: currentUser.role,
+      branchId: currentUser.branchId,
+      actorId: currentUser.id,
+      actorName: currentUser.name,
+      actorRole: currentUser.role,
+      details: 'Password updated successfully. All active sessions revoked.'
+    });
+    forcedSignOutRef.current = true;
+    clearStoredLocalSessionId(currentUser.id);
+    sessionAdmittedRef.current = false;
+    setIsSessionVerified(false);
+    setCurrentSessionId('');
+    setSessionEndedNotice({
+      title: 'Password Updated',
+      message: 'Your password was changed and existing sessions were closed. Please sign in with your new password.'
+    });
+    await signOut(auth);
+  };
+
+  const saveSecurityPolicyConfig = async (patch: Partial<SecurityPolicyConfig>) => {
+    if (!isSuperAdmin || !currentUser) {
+      throw new Error('Only Super Admin can update security settings.');
+    }
+    const next: SecurityPolicyConfig = {
+      ...securityPolicy,
+      ...patch,
+      singleDeviceEnabled: true, // Always enforced
+      otpEnabled: false, // Deferred per configuration
+      roleTimeoutsMinutes: {
+        ...securityPolicy.roleTimeoutsMinutes,
+        ...(patch.roleTimeoutsMinutes || {})
+      }
+    };
+    await saveSecurityPolicyDoc(next, currentUser);
+    await appendSecurityAuditEvent({
+      eventType: 'Security Settings Changed',
+      actorId: currentUser.id,
+      actorName: currentUser.name,
+      actorRole: currentUser.role,
+      details: `Updated security policy (timeouts: SA ${next.roleTimeoutsMinutes.superAdmin}m / BM ${next.roleTimeoutsMinutes.branchManager}m / SP ${next.roleTimeoutsMinutes.salesPerson}m; max fails: ${next.failedLoginMaxAttempts}; lock: ${next.failedLoginLockoutMinutes}m; min pass: ${next.passwordMinLength}).`
+    });
+    showToast('Security policy saved.');
   };
 
   const uploadCompressedImage = async (blobOrFile: Blob, folder: string, prefix: string): Promise<string> => {
@@ -3855,8 +4567,9 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     if (!cleanName || !cleanEmail || !params.password) {
       throw new Error('Name, email, and password are required.');
     }
-    if (params.password.length < 6) {
-      throw new Error('Password must be at least 6 characters.');
+    const pwCheck = validateStrongPassword(params.password, securityPolicy);
+    if (!pwCheck.valid) {
+      throw new Error(`Password requirements: ${pwCheck.errors.join(', ')}.`);
     }
 
     // Use a secondary Firebase app so creating a staff Auth account does NOT sign out the Super Admin
@@ -4435,6 +5148,24 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         registerAccount,
         resetPassword,
         logout,
+        securityPolicy,
+        userSessions,
+        securityAuditLogs,
+        currentSessionId,
+        isSessionVerified,
+        pendingSessionConflict,
+        sessionEndedNotice,
+        timeoutWarningSeconds,
+        confirmReplaceSession,
+        cancelPendingSessionConflict,
+        dismissSessionEndedNotice,
+        logoutAllDevices,
+        terminateSpecificSession,
+        emergencyLogoutAllUsers,
+        setUserBlockedStatus,
+        changeOwnPassword,
+        saveSecurityPolicyConfig,
+        stayLoggedIn,
         uploadCompressedImage,
         uploadFileToStorage,
         attachFilesToRecords,

@@ -16,6 +16,7 @@ import {
   PanelLeftOpen,
   RefreshCw,
   Settings,
+  Shield,
   ShoppingBag,
   ShoppingCart,
   Smartphone,
@@ -28,6 +29,7 @@ import {
   X
 } from 'lucide-react';
 import { useMobiCart } from '../context/MobiCartContext';
+import { UserSecurityModal } from './SecuritySettingsModule';
 
 export type WebRoute =
   | 'dashboard'
@@ -83,6 +85,8 @@ export const Layout: React.FC<{
     shopConfig,
     toast,
     logout,
+    timeoutWarningSeconds,
+    stayLoggedIn,
     completeFollowUp,
     broadcastNotificationToAllUsers,
     markAppNotificationRead,
@@ -110,6 +114,7 @@ export const Layout: React.FC<{
     });
   };
   const [notifOpen, setNotifOpen] = useState(false);
+  const [securityModalOpen, setSecurityModalOpen] = useState(false);
 
   // Global Escape-key handler: closes ANY open popup dialog, modal, drawer, or lightbox
   useEffect(() => {
@@ -290,6 +295,17 @@ export const Layout: React.FC<{
             <p className="truncate text-[11px] text-[#646464]">{currentUser?.email}</p>
           </div>
         )}
+        <button
+          onClick={() => {
+            setSecurityModalOpen(true);
+            setMobileOpen(false);
+          }}
+          title={collapsed ? 'Security & Sessions' : undefined}
+          aria-label="Security & Sessions"
+          className={`mb-1 flex min-h-0 w-full items-center ${collapsed ? 'justify-center px-0' : 'gap-2 px-3'} rounded-full py-2 text-xs font-semibold text-[#171717] hover:bg-[#E5E5E5]`}
+        >
+          <Shield className="h-4 w-4 shrink-0" /> {!collapsed && 'My Security'}
+        </button>
         <button
           onClick={() => logout()}
           title={collapsed ? 'Sign Out' : undefined}
@@ -593,6 +609,42 @@ export const Layout: React.FC<{
       {toast && (
         <div className="no-print fixed bottom-5 right-5 z-50 rounded-full bg-[#171717] px-5 py-2.5 text-sm font-medium text-white shadow-lg">
           {toast}
+        </div>
+      )}
+
+      {/* User Profile -> Security Modal (available to all roles) */}
+      <UserSecurityModal open={securityModalOpen} onClose={() => setSecurityModalOpen(false)} />
+
+      {/* Automatic Inactivity Timeout Warning (2 min before expiry) */}
+      {timeoutWarningSeconds !== null && (
+        <div className="no-print fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-sm rounded-[22px] border border-[#DCDCDC] bg-white p-6 text-center shadow-2xl">
+            <h3 className="text-base font-extrabold text-[#171717]">
+              Session Expiring Soon
+            </h3>
+            <p className="mt-2 text-sm text-[#525252]">
+              Your session is about to expire due to inactivity in{' '}
+              <strong className="text-[#A52A2A]">
+                {Math.floor(timeoutWarningSeconds / 60)}:{String(timeoutWarningSeconds % 60).padStart(2, '0')}
+              </strong>.
+            </p>
+            <div className="mt-5 flex justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => void logout()}
+                className="min-h-0 rounded-full border border-[#CFCFCF] bg-white px-4 py-2 text-xs font-semibold text-[#171717] hover:bg-[#F4F4F4]"
+              >
+                Logout
+              </button>
+              <button
+                type="button"
+                onClick={stayLoggedIn}
+                className="min-h-0 rounded-full bg-[#171717] px-4 py-2 text-xs font-bold text-white hover:bg-[#2A2A2A]"
+              >
+                Stay Logged In
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

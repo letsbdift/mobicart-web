@@ -74,6 +74,58 @@ rules_version = '2';
 //   - recordedByUserId: string (required, == auth.uid on create)
 //   - timestamp: number (required, > 0, epoch ms)
 //
+// Collection: user_sessions
+// Document ID: sessionId
+// Fields:
+//   - id: string (required, immutable, matches doc ID, 1..150 chars)
+//   - userId: string (required, immutable, 1..128 chars, == auth.uid on create)
+//   - userName: string (required, 0..150 chars)
+//   - userEmail: string (required, 0..200 chars)
+//   - role: string (required, 0..80 chars)
+//   - branchId: string (required, 0..100 chars)
+//   - branchName: string (optional, 0..150 chars)
+//   - deviceType: string (required, 1..50 chars)
+//   - browserName: string (required, 1..80 chars)
+//   - osName: string (required, 1..80 chars)
+//   - deviceLabel: string (required, 1..160 chars)
+//   - approxLocation: string (optional, 0..200 chars)
+//   - loginAt: number (required, immutable, > 0, epoch ms)
+//   - lastActivityAt: number (required, > 0, epoch ms)
+//   - expiresAt: number (required, >= 0, epoch ms or 0 for till logout)
+//   - status: string (required, enum SessionStatus)
+//   - logoutAt: number (optional, >= 0, epoch ms)
+//   - logoutReason: string (optional, 0..500 chars)
+//   - sessionEpoch: number (required, >= 0)
+//
+// Collection: security_audit_logs (append-only, strictly immutable)
+// Document ID: logId
+// Fields:
+//   - id: string (required, matches doc ID, 1..150 chars)
+//   - eventType: string (required, enum SecurityAuditEventType)
+//   - userId/actorId: string (optional, 0..128 chars)
+//   - userName/actorName: string (optional, 0..150 chars)
+//   - userEmail: string (optional, 0..200 chars)
+//   - role/actorRole: string (optional, 0..80 chars)
+//   - branchId: string (optional, 0..100 chars)
+//   - sessionId: string (optional, 0..150 chars)
+//   - deviceLabel: string (optional, 0..160 chars)
+//   - details: string (required, 0..1000 chars)
+//   - timestamp: number (required, epoch ms)
+//
+// Collection: security_config
+// Document ID: docId (e.g. 'policy')
+// Fields:
+//   - id: string (required, matches doc ID, 1..50 chars)
+//   - singleDeviceEnabled: bool (required)
+//   - otpEnabled: bool (required)
+//   - roleTimeoutsMinutes: map (required, keys: superAdmin, branchManager, salesPerson; numbers >= 0)
+//   - failedLoginMaxAttempts: number (required, >= 1)
+//   - failedLoginLockoutMinutes: number (required, >= 1)
+//   - passwordMinLength: number (required, >= 6)
+//   - requireStrongPassword: bool (required)
+//   - updatedAt: number (optional, >= 0, epoch ms)
+//   - updatedBy: string (optional, 0..150 chars)
+//
 // ===============================================================
 
 // ===============================================================
@@ -116,7 +168,8 @@ service cloud.firestore {
     function isApproved() {
       return userDocExists() &&
         userDoc().get('status', '') == 'approved' &&
-        userDoc().get('isApproved', true) != false;
+        userDoc().get('isApproved', true) != false &&
+        userDoc().get('accountBlocked', false) != true;
     }
 
     function isSuperOrOwner() {
@@ -251,6 +304,138 @@ service cloud.firestore {
 
     function areImmutableFieldsUnchanged(fields) {
       return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidSessionStatus(s) {
+      return s in [
+        'Active',
+        'Expired',
+        'Logged Out',
+        'Replaced by New Login',
+        'Terminated by Admin',
+        'Blocked'
+      ];
+    }
+
+    function isValidSecurityAuditEventType(t) {
+      return t in [
+        'Successful Login',
+        'Failed Login',
+        'New Device Login',
+        'Previous Session Replaced',
+        'User Logout',
+        'Logout All Devices',
+        'Automatic Timeout',
+        'Admin Force Logout',
+        'Emergency Logout All',
+        'Account Blocked',
+        'Account Unblocked',
+        'Password Changed',
+        'Password Reset Requested',
+        'Security Settings Changed',
+        'User Role Changed',
+        'Unauthorized Access Attempt'
+      ];
+    }
+
+    function isValidOwnSessionFields(data) {
+      return isValidOptionalString(data, 'activeSessionId', 0, 150) &&
+        isValidOptionalString(data, 'activeSessionDevice', 0, 160) &&
+        isValidOptionalString(data, 'activeSessionBrowser', 0, 100) &&
+        isValidOptionalString(data, 'activeSessionLocation', 0, 200) &&
+        isValidOptionalNumberNonNeg(data, 'activeSessionLoginAt') &&
+        isValidOptionalNumberNonNeg(data, 'activeSessionLastActivityAt') &&
+        isValidOptionalNumberNonNeg(data, 'sessionEpoch') &&
+        isValidOptionalNumberNonNeg(data, 'sessionExpiresAt') &&
+        isValidOptionalString(data, 'lastLogoutReason', 0, 500) &&
+        isValidOptionalNumberNonNeg(data, 'lastLoginAt');
+    }
+
+    function isValidUserSession(data, sessionId) {
+      return data.keys().hasAll([
+          'id', 'userId', 'userName', 'userEmail', 'role', 'branchId',
+          'deviceType', 'browserName', 'osName', 'deviceLabel',
+          'loginAt', 'lastActivityAt', 'expiresAt', 'status', 'sessionEpoch'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'userName', 'userEmail', 'role', 'branchId', 'branchName',
+          'deviceType', 'browserName', 'osName', 'deviceLabel', 'approxLocation',
+          'loginAt', 'lastActivityAt', 'expiresAt', 'status',
+          'logoutAt', 'logoutReason', 'sessionEpoch'
+        ]) &&
+        isValidShortString(data.id, 1, 150) &&
+        data.id == sessionId &&
+        isValidShortString(data.userId, 1, 128) &&
+        isValidShortString(data.userName, 0, 150) &&
+        isValidShortString(data.userEmail, 0, 200) &&
+        isValidShortString(data.role, 0, 80) &&
+        isValidShortString(data.branchId, 0, 100) &&
+        isValidOptionalString(data, 'branchName', 0, 150) &&
+        isValidShortString(data.deviceType, 1, 50) &&
+        isValidShortString(data.browserName, 1, 80) &&
+        isValidShortString(data.osName, 1, 80) &&
+        isValidShortString(data.deviceLabel, 1, 160) &&
+        isValidOptionalString(data, 'approxLocation', 0, 200) &&
+        data.loginAt is number && data.loginAt > 0 &&
+        data.lastActivityAt is number && data.lastActivityAt > 0 &&
+        data.expiresAt is number && data.expiresAt >= 0 &&
+        isValidSessionStatus(data.status) &&
+        isValidOptionalNumberNonNeg(data, 'logoutAt') &&
+        isValidOptionalString(data, 'logoutReason', 0, 500) &&
+        data.sessionEpoch is number && data.sessionEpoch >= 0;
+    }
+
+    function isValidSecurityAuditLog(data, logId) {
+      return data.keys().hasAll(['id', 'eventType', 'details', 'timestamp']) &&
+        data.keys().hasOnly([
+          'id', 'eventType', 'userId', 'userName', 'userEmail', 'role', 'branchId',
+          'actorId', 'actorName', 'actorRole', 'sessionId', 'deviceLabel',
+          'details', 'timestamp'
+        ]) &&
+        isValidShortString(data.id, 1, 150) &&
+        data.id == logId &&
+        isValidSecurityAuditEventType(data.eventType) &&
+        isValidOptionalString(data, 'userId', 0, 128) &&
+        isValidOptionalString(data, 'userName', 0, 150) &&
+        isValidOptionalString(data, 'userEmail', 0, 200) &&
+        isValidOptionalString(data, 'role', 0, 80) &&
+        isValidOptionalString(data, 'branchId', 0, 100) &&
+        isValidOptionalString(data, 'actorId', 0, 128) &&
+        isValidOptionalString(data, 'actorName', 0, 150) &&
+        isValidOptionalString(data, 'actorRole', 0, 80) &&
+        isValidOptionalString(data, 'sessionId', 0, 150) &&
+        isValidOptionalString(data, 'deviceLabel', 0, 160) &&
+        isValidShortString(data.details, 0, 1000) &&
+        data.timestamp is number;
+    }
+
+    function isValidSecurityConfig(data, docId) {
+      return data.keys().hasAll([
+          'id', 'singleDeviceEnabled', 'otpEnabled', 'roleTimeoutsMinutes',
+          'failedLoginMaxAttempts', 'failedLoginLockoutMinutes',
+          'passwordMinLength', 'requireStrongPassword'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'singleDeviceEnabled', 'otpEnabled', 'roleTimeoutsMinutes',
+          'failedLoginMaxAttempts', 'failedLoginLockoutMinutes',
+          'passwordMinLength', 'requireStrongPassword', 'updatedAt', 'updatedBy'
+        ]) &&
+        isValidShortString(data.id, 1, 50) &&
+        data.id == docId &&
+        data.singleDeviceEnabled is bool &&
+        data.otpEnabled is bool &&
+        data.roleTimeoutsMinutes is map &&
+        data.roleTimeoutsMinutes.keys().hasAll(['superAdmin', 'branchManager', 'salesPerson']) &&
+        data.roleTimeoutsMinutes.keys().hasOnly(['superAdmin', 'branchManager', 'salesPerson']) &&
+        data.roleTimeoutsMinutes.superAdmin is number && data.roleTimeoutsMinutes.superAdmin >= 0 &&
+        data.roleTimeoutsMinutes.branchManager is number && data.roleTimeoutsMinutes.branchManager >= 0 &&
+        data.roleTimeoutsMinutes.salesPerson is number && data.roleTimeoutsMinutes.salesPerson >= 0 &&
+        data.failedLoginMaxAttempts is number && data.failedLoginMaxAttempts >= 1 &&
+        data.failedLoginLockoutMinutes is number && data.failedLoginLockoutMinutes >= 1 &&
+        data.passwordMinLength is number && data.passwordMinLength >= 6 &&
+        data.requireStrongPassword is bool &&
+        isValidOptionalNumberNonNeg(data, 'updatedAt') &&
+        isValidOptionalString(data, 'updatedBy', 0, 150);
     }
 
     function isValidBranchAccount(data, accountId) {
@@ -456,8 +641,13 @@ service cloud.firestore {
           'role',
           'roleId',
           'branchId',
-          'isCashHandler'
-        ])
+          'isCashHandler',
+          'accountBlocked',
+          'blockedReason',
+          'blockedAt',
+          'blockedBy'
+        ]) &&
+        isValidOwnSessionFields(request.resource.data)
       );
       allow delete: if isSuperOrOwner();
     }
@@ -646,6 +836,38 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    match /user_sessions/{sessionId} {
+      allow read: if isSuperOrOwner() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn() &&
+        request.resource.data.userId == request.auth.uid &&
+        request.resource.data.id == sessionId &&
+        isValidUserSession(request.resource.data, sessionId);
+      allow update: if (
+          isSuperOrOwner() || (
+            isSignedIn() &&
+            resource.data.userId == request.auth.uid &&
+            !request.resource.data.diff(resource.data).affectedKeys().hasAny(['id', 'userId', 'loginAt'])
+          )
+        ) &&
+        isValidUserSession(request.resource.data, sessionId);
+      allow delete: if false;
+    }
+
+    match /security_audit_logs/{logId} {
+      allow read: if isSuperOrOwner();
+      allow create: if isSignedIn() &&
+        request.resource.data.id == logId &&
+        request.resource.data.timestamp is number &&
+        isValidSecurityAuditLog(request.resource.data, logId);
+      allow update, delete: if false;
+    }
+
+    match /security_config/{docId} {
+      allow read: if isSignedIn();
+      allow create, update: if isSuperOrOwner() && isValidSecurityConfig(request.resource.data, docId);
+      allow delete: if isSuperOrOwner();
+    }
+
     // Legacy catch-all excludes strict accounting and explicitly governed collections
     // so Firestore OR-evaluation cannot bypass role, branch, or immutability rules.
     match /{collectionName}/{document=**} {
@@ -653,6 +875,9 @@ service cloud.firestore {
         'branch_accounts',
         'branch_fund_transfers',
         'branch_fund_ledger',
+        'user_sessions',
+        'security_audit_logs',
+        'security_config',
         'roles',
         'branches',
         'shop_config',
@@ -672,6 +897,9 @@ service cloud.firestore {
         'branch_accounts',
         'branch_fund_transfers',
         'branch_fund_ledger',
+        'user_sessions',
+        'security_audit_logs',
+        'security_config',
         'roles',
         'branches',
         'shop_config',

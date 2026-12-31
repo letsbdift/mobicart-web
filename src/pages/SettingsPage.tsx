@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import { useMobiCart } from '../context/MobiCartContext';
 import { InvoiceDesignerStudio } from '../components/InvoiceDesignerStudio';
+import { SecuritySettingsModule } from '../components/SecuritySettingsModule';
 import type { WebRoute } from '../components/Layout';
 import type { StockTabKey } from '../App';
 import {
@@ -45,6 +46,7 @@ import { PaymentMode, PaymentStatus, TransactionType, type ShopConfig, type Tran
 export type SettingsPanelKey =
   | 'hub'
   | 'admin_roles'
+  | 'security'
   | 'branches'
   | 'users'
   | 'business'
@@ -99,6 +101,8 @@ export const SettingsPage: React.FC<{
     createStaffUser,
     updateStaffUser,
     toggleUserStatus,
+    logoutAllDevices,
+    setUserBlockedStatus,
     transferSuperAdmin,
     saveRoleDefinition,
     saveBranch,
@@ -381,6 +385,15 @@ export const SettingsPage: React.FC<{
           onClick: () => setPanel('users')
         },
         {
+          id: 'security',
+          title: 'Security & Login Management',
+          subtitle: 'Single-device sessions, active devices, login history, timeouts & audit log',
+          icon: <Lock className="h-5 w-5" />,
+          badge: 'Protected',
+          meta: `${users.filter((u) => Boolean(u.activeSessionId)).length} online`,
+          onClick: () => setPanel('security')
+        },
+        {
           id: 'business',
           title: 'Business Details',
           subtitle: 'Store name, owner, GSTIN, address, opening float & ID prefixes',
@@ -488,6 +501,10 @@ export const SettingsPage: React.FC<{
     admin_roles: {
       title: 'Admin & Roles',
       subtitle: 'RBAC cost-concealment guardrails, branch record shift & fresh-start reset tools.'
+    },
+    security: {
+      title: 'Security & Login Management',
+      subtitle: 'Single-device login enforcement, active sessions, timeout rules, admin controls & audit log.'
     },
     branches: {
       title: 'Branch Management',
@@ -1221,11 +1238,11 @@ export const SettingsPage: React.FC<{
                   <div className="relative">
                     <input
                       required
-                      minLength={6}
+                      minLength={10}
                       type={uShowPass ? 'text' : 'password'}
                       value={uPassword}
                       onChange={(e) => setUPassword(e.target.value)}
-                      placeholder="Min 6 characters"
+                      placeholder="Min 10 chars (A-z, 0-9, symbol)"
                       className="h-11 w-full rounded-xl border bg-white pl-3 pr-10 text-sm"
                     />
                     <button
@@ -1359,8 +1376,16 @@ export const SettingsPage: React.FC<{
                               <button type="button" onClick={() => approveUserAccount(u, 'Branch Manager', branches[0]?.id || 'ALL', true)} className="min-h-0 rounded-full border border-[#CFCFCF] bg-[#F5F5F5] px-3 py-1 text-[11px] font-semibold text-[#171717]">As Manager</button>
                             </>
                           )}
+                          {u.activeSessionId && isSuperAdmin && u.id !== currentUser?.id && (
+                            <button type="button" onClick={() => void logoutAllDevices(u)} className="min-h-0 rounded-full border border-[#CFCFCF] bg-white px-3 py-1 text-[11px] font-semibold text-[#855500] hover:bg-[#FFF1D6]">Force Logout</button>
+                          )}
                           {u.status === 'approved' && u.id !== currentUser?.id && (
                             <button type="button" onClick={async () => { try { await toggleUserStatus(u, 'disabled'); } catch (err) { showToast((err as Error).message); } }} className="min-h-0 rounded-full border border-[#CFCFCF] bg-[#F5F5F5] px-3 py-1 text-[11px] font-semibold text-[#A52A2A] hover:bg-[#FDE3E3]">Deactivate</button>
+                          )}
+                          {isSuperAdmin && u.id !== currentUser?.id && (
+                            <button type="button" onClick={() => void setUserBlockedStatus(u, !u.accountBlocked, u.accountBlocked ? '' : 'Blocked from User Management')} className={`min-h-0 rounded-full px-3 py-1 text-[11px] font-semibold ${u.accountBlocked ? 'bg-[#DCF2E4] text-[#23613D]' : 'bg-[#FDE3E3] text-[#A52A2A]'}`}>
+                              {u.accountBlocked ? 'Restore' : 'Block'}
+                            </button>
                           )}
                           {(u.status === 'disabled' || u.status === 'rejected') && isSuperAdmin && (
                             <button type="button" onClick={async () => { try { await toggleUserStatus(u, 'approved'); } catch (err) { showToast((err as Error).message); } }} className="min-h-0 rounded-full bg-[#DCF2E4] px-3 py-1 text-[11px] font-semibold text-[#23613D]">Reactivate</button>
@@ -2067,6 +2092,8 @@ export const SettingsPage: React.FC<{
           </div>
         </div>
       )}
+      {/* ================= 11. SECURITY & LOGIN MANAGEMENT ================= */}
+      {panel === 'security' && <SecuritySettingsModule />}
     </div>
   );
 };

@@ -17,7 +17,7 @@ import { SettingsPage } from './pages/SettingsPage';
 export type StockTabKey = 'ready' | 'floor' | 'overall' | 'grading' | 'audit' | 'labels' | 'shifts';
 
 const MobiCartAppShell: React.FC = () => {
-  const { firebaseUser, authLoading, isApproved } = useMobiCart();
+  const { firebaseUser, authLoading, isApproved, isSessionVerified } = useMobiCart();
   const [route, setRoute] = useState<WebRoute>('dashboard');
   const [sellChannel, setSellChannel] = useState<'Customer' | 'Dealer'>('Customer');
   const [stockTab, setStockTab] = useState<StockTabKey>('ready');
@@ -30,7 +30,7 @@ const MobiCartAppShell: React.FC = () => {
     setRoute(next);
   };
 
-  if (authLoading || !firebaseUser || !isApproved) {
+  if (authLoading || !firebaseUser || !isApproved || !isSessionVerified) {
     return <AuthGate />;
   }
 
