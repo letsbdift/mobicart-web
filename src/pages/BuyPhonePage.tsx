@@ -164,7 +164,18 @@ export const BuyPhonePage: React.FC = () => {
     storage?: boolean;
     color?: boolean;
   }>({});
+  const userEditedFieldsRef = React.useRef<{
+    brand?: boolean;
+    model?: boolean;
+    ram?: boolean;
+    storage?: boolean;
+    color?: boolean;
+  }>({});
+  const autoFilledPricesRef = React.useRef<{ buyPrice?: boolean; targetSellPrice?: boolean }>({});
   const lastLookedUpImeiRef = React.useRef<string>('');
+  const lastCompletedImeiRef = React.useRef<string>('');
+  const tacSpecsRef = React.useRef(tacSpecs);
+  tacSpecsRef.current = tacSpecs;
 
   // Condition Checklist, Battery Health %, and Company Warranty
   const [conditionChecklist, setConditionChecklist] = useState<Record<string, boolean>>(() =>
@@ -268,9 +279,17 @@ export const BuyPhonePage: React.FC = () => {
       setSelectedVariantKey('');
       setAutoFilledFields({});
       if (lastLookedUpImeiRef.current) {
+        setBrand(BRANDS[0]);
         setModel('');
+        setRam('8 GB');
+        setStorage('128 GB');
         setColor('');
+        if (autoFilledPricesRef.current.buyPrice) setBuyPrice('');
+        if (autoFilledPricesRef.current.targetSellPrice) setTargetSellPrice('');
+        autoFilledPricesRef.current = {};
+        userEditedFieldsRef.current = {};
         lastLookedUpImeiRef.current = '';
+        lastCompletedImeiRef.current = '';
       }
       return;
     }
@@ -286,6 +305,20 @@ export const BuyPhonePage: React.FC = () => {
       });
       setSelectedVariantKey('');
       setAutoFilledFields({});
+      if (lastLookedUpImeiRef.current && !lastLookedUpImeiRef.current.startsWith(clean)) {
+        // User started entering a different IMEI — clear previously auto-populated fields
+        setBrand(BRANDS[0]);
+        setModel('');
+        setRam('8 GB');
+        setStorage('128 GB');
+        setColor('');
+        if (autoFilledPricesRef.current.buyPrice) setBuyPrice('');
+        if (autoFilledPricesRef.current.targetSellPrice) setTargetSellPrice('');
+        autoFilledPricesRef.current = {};
+        userEditedFieldsRef.current = {};
+        lastLookedUpImeiRef.current = '';
+        lastCompletedImeiRef.current = '';
+      }
       return;
     }
     if (!isValidLuhnImei(clean)) {
@@ -300,18 +333,29 @@ export const BuyPhonePage: React.FC = () => {
       });
       setSelectedVariantKey('');
       setAutoFilledFields({});
+      lastCompletedImeiRef.current = '';
       return;
     }
 
-    // Clear previously auto-filled specs whenever a DIFFERENT 15-digit IMEI is entered/scanned
-    if (lastLookedUpImeiRef.current && lastLookedUpImeiRef.current !== clean) {
+    // Prevent duplicate API requests for the exact same already-completed 15-digit IMEI
+    if (lastCompletedImeiRef.current === clean) {
+      return;
+    }
+
+    // Clear previously populated specs whenever a DIFFERENT 15-digit IMEI is entered/scanned
+    const isNewImei = Boolean(lastLookedUpImeiRef.current && lastLookedUpImeiRef.current !== clean);
+    if (isNewImei) {
       setBrand(BRANDS[0]);
       setModel('');
       setRam('8 GB');
       setStorage('128 GB');
       setColor('');
+      if (autoFilledPricesRef.current.buyPrice) setBuyPrice('');
+      if (autoFilledPricesRef.current.targetSellPrice) setTargetSellPrice('');
+      autoFilledPricesRef.current = {};
       setSelectedVariantKey('');
       setAutoFilledFields({});
+      userEditedFieldsRef.current = {};
     }
     lastLookedUpImeiRef.current = clean;
 
@@ -326,26 +370,41 @@ export const BuyPhonePage: React.FC = () => {
       message: 'Fetching device information...'
     });
 
-    verifyAndLookupImei(clean, tacSpecs, controller.signal)
+    verifyAndLookupImei(clean, tacSpecsRef.current, controller.signal)
       .then((res) => {
         if (controller.signal.aborted) return;
+        lastCompletedImeiRef.current = clean;
         setImeiLookup(res);
         if (res.state === 'verified') {
-          setAutoFilledFields({
-            brand: Boolean(res.brand),
-            model: Boolean(res.model),
-            ram: Boolean(res.ram),
-            storage: Boolean(res.storage),
-            color: Boolean(res.color)
-          });
-          if (res.brand) setBrand(res.brand);
-          if (res.model) setModel(res.model);
-          if (res.ram) setRam(res.ram);
-          if (res.storage) setStorage(res.storage);
-          if (res.color) setColor(res.color);
-          if (res.baseBuybackPrice) setBuyPrice((prev) => prev || String(res.baseBuybackPrice));
-          if (res.typicalRetailPrice) setTargetSellPrice((prev) => prev || String(res.typicalRetailPrice));
-          if (res.variants.length > 0) {
+          const edited = isNewImei ? {} : userEditedFieldsRef.current;
+          const nextFilled = {
+            brand: Boolean(res.brand && !edited.brand),
+            model: Boolean(res.model && !edited.model),
+            ram: Boolean(res.ram && !edited.ram),
+            storage: Boolean(res.storage && !edited.storage),
+            color: Boolean(res.color && !edited.color)
+          };
+          setAutoFilledFields(nextFilled);
+          if (nextFilled.brand && res.brand) setBrand(res.brand);
+          if (nextFilled.model && res.model) setModel(res.model);
+          if (nextFilled.ram && res.ram) setRam(res.ram);
+          if (nextFilled.storage && res.storage) setStorage(res.storage);
+          if (nextFilled.color && res.color) setColor(res.color);
+          if (res.baseBuybackPrice) {
+            setBuyPrice((prev) => {
+              if (prev) return prev;
+              autoFilledPricesRef.current.buyPrice = true;
+              return String(res.baseBuybackPrice);
+            });
+          }
+          if (res.typicalRetailPrice) {
+            setTargetSellPrice((prev) => {
+              if (prev) return prev;
+              autoFilledPricesRef.current.targetSellPrice = true;
+              return String(res.typicalRetailPrice);
+            });
+          }
+          if (res.variants.length > 0 && !edited.ram && !edited.storage && !edited.color) {
             const v0 = res.variants[0];
             setSelectedVariantKey(`${v0.ram}|${v0.storage}|${v0.color || ''}`);
           } else {
@@ -358,6 +417,7 @@ export const BuyPhonePage: React.FC = () => {
       })
       .catch((err) => {
         if ((err as Error)?.name === 'AbortError' || controller.signal.aborted) return;
+        lastCompletedImeiRef.current = clean;
         setAutoFilledFields({});
         setImeiLookup({
           state: 'error',
@@ -371,7 +431,7 @@ export const BuyPhonePage: React.FC = () => {
       });
 
     return () => controller.abort();
-  }, [imei, tacSpecs]);
+  }, [imei]);
 
   const handleImeiChange = useCallback((raw: string) => {
     const clean = raw.replace(/\D/g, '').slice(0, 15);
@@ -1342,7 +1402,8 @@ export const BuyPhonePage: React.FC = () => {
             </div>
 
             {/* IMEI Verification Status Indicators & Variant Selector */}
-            {(imeiLookup.state === 'invalid' ||
+            {(imeiLookup.state === 'incomplete' ||
+              imeiLookup.state === 'invalid' ||
               imeiLookup.state === 'loading' ||
               imeiLookup.state === 'verified' ||
               imeiLookup.state === 'not_found' ||
@@ -1352,6 +1413,12 @@ export const BuyPhonePage: React.FC = () => {
               imei2Status === 'valid' ||
               imei2Duplicate) && (
               <div className="space-y-2">
+                {imeiLookup.state === 'incomplete' && (
+                  <div className="flex items-center gap-2 rounded-xl border border-[#DCDCDC] bg-[#EFEFEF]/60 px-3 py-2 text-xs font-semibold text-[#525252]">
+                    <span>{imeiLookup.message}</span>
+                  </div>
+                )}
+
                 {imeiLookup.state === 'loading' && (
                   <div className="flex items-center gap-2 rounded-xl border border-[#DCDCDC] bg-[#EFEFEF] px-3 py-2 text-xs font-semibold text-[#171717]">
                     <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#333333]" />
@@ -1362,7 +1429,10 @@ export const BuyPhonePage: React.FC = () => {
                 {imeiLookup.state === 'verified' && (
                   <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#BBDDC2] bg-[#DCF2E4] px-3 py-2 text-xs font-semibold text-[#23613D]">
                     <CheckCircle2 className="h-4 w-4 shrink-0" />
-                    <span className="flex-1">{imeiLookup.message}</span>
+                    <span className="flex-1">
+                      {imeiLookup.message}
+                      {imeiLookup.variant ? ` • Variant: ${imeiLookup.variant}` : ''}
+                    </span>
                   </div>
                 )}
 
@@ -1449,25 +1519,25 @@ export const BuyPhonePage: React.FC = () => {
 
             <div className="purchase-fields-grid">
               <div className="relative">
-                <select value={brand} onChange={(e) => { setBrand(e.target.value); setAutoFilledFields((p) => ({ ...p, brand: false })); }} className="h-11 w-full rounded-xl border px-3 pr-8 text-sm">
+                <select value={brand} onChange={(e) => { setBrand(e.target.value); userEditedFieldsRef.current.brand = true; setAutoFilledFields((p) => ({ ...p, brand: false })); }} className="h-11 w-full rounded-xl border px-3 pr-8 text-sm">
                   {brand && !BRANDS.includes(brand) && <option value={brand}>{brand}</option>}
                   {BRANDS.map((b) => <option key={b}>{b}</option>)}
                 </select>
                 {autoFilledFields.brand && <CheckCircle2 className="pointer-events-none absolute right-7 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#23613D]" />}
               </div>
               <div className="relative">
-                <input value={model} onChange={(e) => { setModel(e.target.value); setAutoFilledFields((p) => ({ ...p, model: false })); }} placeholder="Model Name *" className="h-11 w-full rounded-xl border px-3 pr-8 text-sm" />
+                <input value={model} onChange={(e) => { setModel(e.target.value); userEditedFieldsRef.current.model = true; setAutoFilledFields((p) => ({ ...p, model: false })); }} placeholder="Model Name *" className="h-11 w-full rounded-xl border px-3 pr-8 text-sm" />
                 {autoFilledFields.model && <CheckCircle2 className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#23613D]" />}
               </div>
               <div className="relative">
-                <select value={ram} onChange={(e) => { setRam(e.target.value); setAutoFilledFields((p) => ({ ...p, ram: false })); }} className="h-11 w-full rounded-xl border px-3 pr-8 text-sm">
+                <select value={ram} onChange={(e) => { setRam(e.target.value); userEditedFieldsRef.current.ram = true; setAutoFilledFields((p) => ({ ...p, ram: false })); }} className="h-11 w-full rounded-xl border px-3 pr-8 text-sm">
                   {ram && !RAM_OPTIONS.includes(ram) && <option value={ram}>{ram}</option>}
                   {RAM_OPTIONS.map((r) => <option key={r}>{r}</option>)}
                 </select>
                 {autoFilledFields.ram && <CheckCircle2 className="pointer-events-none absolute right-7 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#23613D]" />}
               </div>
               <div className="relative">
-                <select value={storage} onChange={(e) => { setStorage(e.target.value); setAutoFilledFields((p) => ({ ...p, storage: false })); }} className="h-11 w-full rounded-xl border px-3 pr-8 text-sm">
+                <select value={storage} onChange={(e) => { setStorage(e.target.value); userEditedFieldsRef.current.storage = true; setAutoFilledFields((p) => ({ ...p, storage: false })); }} className="h-11 w-full rounded-xl border px-3 pr-8 text-sm">
                   {storage && !STORAGE_OPTIONS.includes(storage) && <option value={storage}>{storage}</option>}
                   {STORAGE_OPTIONS.map((s) => <option key={s}>{s}</option>)}
                 </select>
@@ -1476,7 +1546,7 @@ export const BuyPhonePage: React.FC = () => {
               <div className="relative">
                 <input
                   value={color}
-                  onChange={(e) => { setColor(e.target.value); setAutoFilledFields((p) => ({ ...p, color: false })); }}
+                  onChange={(e) => { setColor(e.target.value); userEditedFieldsRef.current.color = true; setAutoFilledFields((p) => ({ ...p, color: false })); }}
                   placeholder="Colour"
                   className="h-11 w-full rounded-xl border px-3 pr-8 text-sm"
                 />
@@ -1499,7 +1569,7 @@ export const BuyPhonePage: React.FC = () => {
                 <label className="mb-1 block text-xs font-bold text-slate-700">Buying Price (₹) *</label>
                 <input
                   value={buyPrice}
-                  onChange={(e) => setBuyPrice(e.target.value)}
+                  onChange={(e) => { setBuyPrice(e.target.value); autoFilledPricesRef.current.buyPrice = false; }}
                   type="number"
                   min="0"
                   placeholder="Enter Buying Price"
@@ -1510,7 +1580,7 @@ export const BuyPhonePage: React.FC = () => {
                 <label className="mb-1 block text-xs font-bold text-slate-700">Selling Price (₹)</label>
                 <input
                   value={targetSellPrice}
-                  onChange={(e) => setTargetSellPrice(e.target.value)}
+                  onChange={(e) => { setTargetSellPrice(e.target.value); autoFilledPricesRef.current.targetSellPrice = false; }}
                   type="number"
                   min="0"
                   placeholder="Enter Selling Price"

@@ -31,6 +31,7 @@ export interface ImeiLookupResult {
   ram?: string;
   storage?: string;
   color?: string;
+  variant?: string;
   missingFields: string[];
   variants: DeviceVariant[];
   baseBuybackPrice?: number;
@@ -41,6 +42,7 @@ export interface ImeiLookupResult {
 
 interface BackendLookupPayload {
   found?: boolean;
+  status?: string;
   brand?: string;
   model?: string;
   modelCode?: string;
@@ -48,6 +50,7 @@ interface BackendLookupPayload {
   ram?: string;
   storage?: string;
   color?: string;
+  variant?: string;
   variants?: DeviceVariant[];
   baseBuybackPrice?: number;
   typicalRetailPrice?: number;
@@ -321,6 +324,10 @@ async function fetchBackendWithTimeoutAndRetry(
         if (!resp.ok) {
           return { found: false, error: `HTTP ${resp.status}` };
         }
+        const contentType = (resp.headers.get('content-type') || '').toLowerCase();
+        if (!contentType.includes('json')) {
+          return { found: false, error: 'HTTP 502 Invalid non-JSON response' };
+        }
         return (await resp.json()) as BackendLookupPayload;
       } catch (err) {
         window.clearTimeout(timer);
@@ -406,7 +413,7 @@ export async function verifyAndLookupImei(
       luhnValid: false,
       missingFields: [],
       variants: [],
-      message: `Enter 15 digits (${digits.length}/15)`
+      message: `Checking IMEI... (${digits.length}/15 digits)`
     };
   }
 
@@ -439,6 +446,7 @@ export async function verifyAndLookupImei(
       const ram = data.ram || variants[0]?.ram || '';
       const storage = data.storage || variants[0]?.storage || '';
       const color = data.color || variants[0]?.color || '';
+      const variant = (data.variant || [ram, storage, color].filter(Boolean).join(' / ')).trim();
       const missingFields = getMissingFields({ brand, model, ram, storage, color });
       const sourceLabel = data.source || 'Live IMEI API';
 
@@ -456,6 +464,7 @@ export async function verifyAndLookupImei(
         ram,
         storage,
         color,
+        variant,
         missingFields,
         variants,
         baseBuybackPrice: data.baseBuybackPrice,
@@ -463,7 +472,7 @@ export async function verifyAndLookupImei(
         message: `Device details found. ${buildVerifiedMessage(brand, model, data.modelCode || '', data.releaseYear || '', sourceLabel, missingFields)}`
       };
     }
-    if (!backend.ok) {
+    if (!backend.ok || backend.data?.status === 'api_error') {
       backendFailed = true;
       backendWarning =
         backend.status === 401 || backend.status === 403
