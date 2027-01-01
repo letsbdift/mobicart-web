@@ -188,8 +188,8 @@ export const Layout: React.FC<{
     { id: 'vendors_po', label: 'Vendors & POs (AP)', icon: <Truck className="h-4 w-4" />, moduleKey: 'dealer_buy' },
     { id: 'gst', label: 'GST Compliance', icon: <FileSpreadsheet className="h-4 w-4" />, moduleKey: 'gst_compliance' },
     { id: 'reports', label: 'Reports & P&L', icon: <BarChart3 className="h-4 w-4" />, adminOnly: true, moduleKey: 'dashboard_analytics' },
-    { id: 'audit', label: 'Audit Trail', icon: <Activity className="h-4 w-4" />, superAdminOnly: true, moduleKey: 'audit_trail' },
-    { id: 'governance', label: 'Settings', icon: <Settings className="h-4 w-4" />, superAdminOnly: true }
+    { id: 'audit', label: 'Audit Trail', icon: <Activity className="h-4 w-4" />, adminOnly: true, moduleKey: 'audit_trail' },
+    { id: 'governance', label: 'Settings', icon: <Settings className="h-4 w-4" />, adminOnly: true }
   ];
 
   const visibleNav = navItems.filter((item) => {

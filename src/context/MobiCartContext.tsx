@@ -4691,6 +4691,9 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const toggleUserStatus = async (user: StaffUser, status: 'approved' | 'disabled' | 'rejected') => {
+    if (!isSuperAdmin) {
+      throw new Error('Only Super Admin can change user account status.');
+    }
     if (status !== 'approved') {
       const check = canDeactivateUser(user, users);
       if (!check.allowed) throw new Error(check.reason);
@@ -4729,6 +4732,9 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const saveBranch = async (branch: Branch) => {
+    if (!isSuperAdmin) {
+      throw new Error('Only Super Admin can create or edit branches.');
+    }
     const id = branch.id || `branch-${Date.now()}`;
     await setDoc(doc(db, Collections.BRANCHES, id), { ...branch, id }, { merge: true });
   };
@@ -4736,8 +4742,8 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const shiftAllRecordsToBranch = async (
     targetBranchId: string
   ): Promise<{ totalUpdated: number; breakdown: Record<string, number> }> => {
-    if (!isSuperAdmin) {
-      throw new Error('Only Super Admin can shift all stock and records across branches.');
+    if (!isAdmin && !isSuperAdmin) {
+      throw new Error('Only Super Admin or Branch Manager can shift all stock and records across branches.');
     }
     const targetBranch = branches.find((b) => b.id === targetBranchId);
     if (!targetBranch) {
@@ -4813,8 +4819,8 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     breakdown: Record<string, number>;
     skipped: Record<string, string>;
   }> => {
-    if (!isSuperAdmin) {
-      throw new Error('Only Super Admin can reset operational data.');
+    if (!isAdmin && !isSuperAdmin) {
+      throw new Error('Only Super Admin or Branch Manager can reset operational data.');
     }
 
     const collectionsToClear: string[] = [
@@ -4880,8 +4886,8 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     totalDeleted: number;
     breakdown: Record<string, number>;
   }> => {
-    if (!isSuperAdmin) {
-      throw new Error('Only Super Admin can clear reminders and notifications.');
+    if (!isAdmin && !isSuperAdmin) {
+      throw new Error('Only Super Admin or Branch Manager can clear reminders and notifications.');
     }
     const cols: string[] = [Collections.FOLLOW_UPS, Collections.APP_NOTIFICATIONS];
     const breakdown: Record<string, number> = {};
@@ -4990,6 +4996,23 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const saveShopConfig = async (cfg: ShopConfig) => {
+    if (!isSuperAdmin) {
+      // Preserve Business Details fields — only Super Admin may modify them
+      const sanitized: ShopConfig = {
+        ...cfg,
+        shopName: shopConfig.shopName,
+        ownerName: shopConfig.ownerName,
+        gstin: shopConfig.gstin,
+        stateCode: shopConfig.stateCode,
+        phone: shopConfig.phone,
+        email: shopConfig.email,
+        address: shopConfig.address,
+        openingFloatDefault: shopConfig.openingFloatDefault,
+        idPrefixes: shopConfig.idPrefixes
+      };
+      await setDoc(doc(db, Collections.SHOP_CONFIG, 'default'), sanitized, { merge: true });
+      return;
+    }
     await setDoc(doc(db, Collections.SHOP_CONFIG, 'default'), cfg, { merge: true });
   };
 

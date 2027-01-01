@@ -86,38 +86,16 @@ export const DEFAULT_ROLES: RoleDefinition[] = [
   {
     id: 'role-branch-manager',
     name: 'Branch Manager',
-    description: 'Manages their assigned branch operations, inventory, service desk, cash/wallet, expenses & branch P&L.',
+    description: 'Full operational parity with Super Admin across all branches & modules (excluding Branch, User, Security & Business Details).',
     isSystemRole: true,
-    branchRestriction: 'ASSIGNED_BRANCH_ONLY',
+    branchRestriction: 'ALL_BRANCHES',
     storeRestriction: 'ALL_STORES',
     canViewPurchaseAmounts: true,
     canViewSellingPrices: true,
     canViewProfitMargins: true,
     canViewOutstandingDues: true,
-    modulePermissions: {
-      dashboard_analytics: viewAndExport(),
-      buy_phone: managerMod(),
-      sell_phone: managerMod(),
-      dealer_buy: managerMod(),
-      inventory_management: managerMod(),
-      transaction_history: perm(true, true, true, false, true, true),
-      repair_desk: managerMod(),
-      cash_register: managerMod(),
-      dues_management: managerMod(),
-      partial_due_payments: managerMod(),
-      kyc_register: managerMod(),
-      share_stock: managerMod(),
-      gst_compliance: viewAndExport(),
-      audit_trail: noneMod()
-    },
-    calendarPermissions: {
-      viewCalendar: true,
-      createReminder: true,
-      editReschedule: true,
-      completeApprove: true,
-      deleteReminder: false,
-      selectCustomTransactionDates: true
-    }
+    modulePermissions: Object.fromEntries(ALL_MODULE_KEYS.map((k) => [k, fullMod()])),
+    calendarPermissions: fullCal()
   },
   {
     id: 'role-sales-person',
@@ -177,6 +155,20 @@ export function getSystemRoles(savedRoles: RoleDefinition[] = []): RoleDefinitio
         export: sMod?.export ?? dMod.export ?? false
       };
     });
+    if (saved.name === 'Branch Manager' || def.name === 'Branch Manager') {
+      // Keep Branch Manager aligned with full operational parity unless explicitly overridden later
+      return {
+        ...def,
+        branchRestriction: 'ALL_BRANCHES',
+        storeRestriction: 'ALL_STORES',
+        canViewPurchaseAmounts: true,
+        canViewSellingPrices: true,
+        canViewProfitMargins: true,
+        canViewOutstandingDues: true,
+        modulePermissions: Object.fromEntries(ALL_MODULE_KEYS.map((k) => [k, fullMod()])),
+        calendarPermissions: fullCal()
+      };
+    }
     return {
       ...def,
       canViewPurchaseAmounts: saved.canViewPurchaseAmounts ?? def.canViewPurchaseAmounts,

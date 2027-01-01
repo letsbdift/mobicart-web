@@ -371,7 +371,7 @@ export const SettingsPage: React.FC<{
           title: 'Branch Management',
           subtitle: 'Create, edit & manage store branches and short codes',
           icon: <Building2 className="h-5 w-5" />,
-          badge: 'Super Admin',
+          badge: isSuperAdmin ? 'Super Admin' : 'Super Admin Only',
           meta: `${branches.length} branches`,
           onClick: () => setPanel('branches')
         },
@@ -380,7 +380,7 @@ export const SettingsPage: React.FC<{
           title: 'User Management',
           subtitle: 'Create staff accounts, assign roles & manage access (signup disabled)',
           icon: <Users className="h-5 w-5" />,
-          badge: 'Super Admin',
+          badge: isSuperAdmin ? 'Super Admin' : 'Super Admin Only',
           meta: `${users.length} users`,
           onClick: () => setPanel('users')
         },
@@ -389,7 +389,7 @@ export const SettingsPage: React.FC<{
           title: 'Security & Login Management',
           subtitle: 'Single-device sessions, active devices, login history, timeouts & audit log',
           icon: <Lock className="h-5 w-5" />,
-          badge: 'Protected',
+          badge: isSuperAdmin ? 'Protected' : 'Super Admin Only',
           meta: `${users.filter((u) => Boolean(u.activeSessionId)).length} online`,
           onClick: () => setPanel('security')
         },
@@ -398,6 +398,7 @@ export const SettingsPage: React.FC<{
           title: 'Business Details',
           subtitle: 'Store name, owner, GSTIN, address, opening float & ID prefixes',
           icon: <Store className="h-5 w-5" />,
+          badge: isSuperAdmin ? undefined : 'Super Admin Only',
           onClick: () => setPanel('business')
         }
       ]
@@ -621,7 +622,7 @@ export const SettingsPage: React.FC<{
             <span className={`h-2 w-2 rounded-full ${syncState === 'online' ? 'bg-[#2C7250]' : 'bg-[#917121]'}`} />
             <span>{shopConfig.shopName || 'MobiCart'}</span>
             <span className="text-[#BDBDBD]">·</span>
-            <span className="font-semibold text-[#171717]">{isSuperAdmin ? 'Super Admin' : 'Admin'}</span>
+            <span className="font-semibold text-[#171717]">{isSuperAdmin ? 'Super Admin' : 'Branch Manager'}</span>
           </div>
         )}
       </div>
@@ -873,7 +874,7 @@ export const SettingsPage: React.FC<{
             })()}
           </div>
 
-          {isSuperAdmin && (
+          {(isAdmin || isSuperAdmin) && (
             <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
               {branches.length > 0 && (
                 <div className="space-y-2.5 rounded-[20px] border border-[#E2E2E2] bg-white p-5 text-xs">
@@ -1005,10 +1006,11 @@ export const SettingsPage: React.FC<{
               <Lock className="mx-auto mb-3 h-8 w-8 text-[#737373]" />
               <h2 className="text-base font-bold text-[#171717]">Super Admin Only</h2>
               <p className="mt-1 text-xs text-[#646464]">
-                Branch creation and branch modification are restricted exclusively to the Super Admin.
+                Branch Management is restricted exclusively to the Super Admin.
               </p>
             </div>
           ) : (
+          <>
             <div className="space-y-4 rounded-[20px] border border-[#E2E2E2] bg-white p-5">
               <div>
                 <h2 className="text-sm font-bold text-[#171717]">Create / Edit Branch</h2>
@@ -1118,7 +1120,6 @@ export const SettingsPage: React.FC<{
                 </button>
               </div>
             </div>
-          )}
 
           <div className="mc-table-shell">
             <div className="border-b border-[#D8D8D8] bg-[#E3E3E3] px-4 py-3 text-[13px] font-semibold text-[#171717]">
@@ -1174,12 +1175,24 @@ export const SettingsPage: React.FC<{
               </table>
             </div>
           </div>
+          </>
+          )}
         </div>
       )}
 
-      {/* ================= 3. USER MANAGEMENT (SUPER ADMIN CREATES USERS) ================= */}
+      {/* ================= 3. USER MANAGEMENT (SUPER ADMIN ONLY) ================= */}
       {panel === 'users' && (
         <div className="space-y-5">
+          {!isSuperAdmin ? (
+            <div className="rounded-[20px] border border-[#E2E2E2] bg-white p-8 text-center">
+              <Lock className="mx-auto mb-3 h-8 w-8 text-[#737373]" />
+              <h2 className="text-base font-bold text-[#171717]">Super Admin Only</h2>
+              <p className="mt-1 text-xs text-[#646464]">
+                User Management is restricted exclusively to the Super Admin.
+              </p>
+            </div>
+          ) : (
+          <>
           {isSuperAdmin ? (
             <form
               onSubmit={async (e) => {
@@ -1485,9 +1498,20 @@ export const SettingsPage: React.FC<{
               </div>
             </div>
           )}
+          </>
+          )}
         </div>
       )}
       {panel === 'business' && (
+        !isSuperAdmin ? (
+          <div className="rounded-[20px] border border-[#E2E2E2] bg-white p-8 text-center">
+            <Lock className="mx-auto mb-3 h-8 w-8 text-[#737373]" />
+            <h2 className="text-base font-bold text-[#171717]">Super Admin Only</h2>
+            <p className="mt-1 text-xs text-[#646464]">
+              Business Details are restricted exclusively to the Super Admin.
+            </p>
+          </div>
+        ) : (
         <div className="page-section--form space-y-5 rounded-[20px] border border-[#E2E2E2] bg-white p-5 sm:p-6">
           <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
             <div className="sm:col-span-2">
@@ -1589,6 +1613,7 @@ export const SettingsPage: React.FC<{
             </button>
           </div>
         </div>
+        )
       )}
 
       {/* ================= 5. FINANCE COMPANIES ================= */}
@@ -2092,8 +2117,20 @@ export const SettingsPage: React.FC<{
           </div>
         </div>
       )}
-      {/* ================= 11. SECURITY & LOGIN MANAGEMENT ================= */}
-      {panel === 'security' && <SecuritySettingsModule />}
+      {/* ================= 11. SECURITY & LOGIN MANAGEMENT (SUPER ADMIN ONLY) ================= */}
+      {panel === 'security' && (
+        !isSuperAdmin ? (
+          <div className="rounded-[20px] border border-[#E2E2E2] bg-white p-8 text-center">
+            <Lock className="mx-auto mb-3 h-8 w-8 text-[#737373]" />
+            <h2 className="text-base font-bold text-[#171717]">Super Admin Only</h2>
+            <p className="mt-1 text-xs text-[#646464]">
+              Security &amp; Login Management is restricted exclusively to the Super Admin.
+            </p>
+          </div>
+        ) : (
+          <SecuritySettingsModule />
+        )
+      )}
     </div>
   );
 };

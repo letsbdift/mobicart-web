@@ -214,7 +214,7 @@ service cloud.firestore {
 
     function allowedBranch(branchId) {
       return isApproved() && (
-        isSuperOrOwner() ||
+        isBranchManagerOrAbove() ||
         (roleDocExists() && roleDoc().get('branchRestriction', '') == 'ALL_BRANCHES') ||
         userDoc().get('branchId', '') == 'ALL' ||
         (branchId is string && branchId.size() > 0 && userDoc().get('branchId', '') == branchId)
@@ -223,7 +223,7 @@ service cloud.firestore {
 
     function hasModulePerm(moduleKey, action) {
       return isApproved() && (
-        isSuperOrOwner() ||
+        isBranchManagerOrAbove() ||
         (
           action in ['view', 'create', 'edit', 'delete', 'approve', 'export'] &&
           roleDocExists() &&
@@ -567,7 +567,7 @@ service cloud.firestore {
           nextStatus in ['Draft', 'Pending Approval', 'Approved', 'Rejected', 'Cancelled', 'In Transit', 'Pending Receipt']) ||
         (prevStatus in ['In Transit', 'Pending Receipt', 'Partially Received', 'Disputed'] &&
           nextStatus in ['In Transit', 'Pending Receipt', 'Partially Received', 'Disputed', 'Completed', 'Returned']) ||
-        (prevStatus == 'Completed' && nextStatus == 'Reversed' && isSuperOrOwner());
+        (prevStatus == 'Completed' && nextStatus == 'Reversed' && isBranchManagerOrAbove());
     }
 
     function isValidLedgerBalanceMath(data) {
@@ -666,7 +666,21 @@ service cloud.firestore {
 
     match /shop_config/{docId} {
       allow read: if isSignedIn();
-      allow write: if isSuperOrOwner();
+      allow create, delete: if isSuperOrOwner();
+      allow update: if isSuperOrOwner() || (
+        isBranchManagerOrAbove() &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'shopName',
+          'ownerName',
+          'gstin',
+          'stateCode',
+          'phone',
+          'email',
+          'address',
+          'openingFloatDefault',
+          'idPrefixes'
+        ])
+      );
     }
 
     match /branches/{branchId} {
@@ -710,7 +724,7 @@ service cloud.firestore {
       allow create: if isApproved() && allowedBranch(request.resource.data.branchId);
       allow update: if isApproved() &&
         allowedBranch(resource.data.branchId) && (
-          isSuperOrOwner() ||
+          isBranchManagerOrAbove() ||
           (
             hasModulePerm('transaction_history', 'edit') &&
             !request.resource.data.diff(resource.data).affectedKeys().hasAny(['branchId'])
@@ -718,7 +732,7 @@ service cloud.firestore {
         );
       allow delete: if isApproved() &&
         allowedBranch(resource.data.branchId) && (
-          isSuperOrOwner() ||
+          isBranchManagerOrAbove() ||
           hasModulePerm('transaction_history', 'delete')
         );
     }
@@ -726,7 +740,7 @@ service cloud.firestore {
     match /ledger_entries/{entryId} {
       allow read: if isApproved() && allowedBranch(resource.data.branchId);
       allow write: if isApproved() && allowedBranch(request.resource.data.branchId) &&
-        (hasModulePerm('dues_management', 'edit') || hasModulePerm('partial_due_payments', 'create') || hasModulePerm('sell_phone', 'create') || hasModulePerm('buy_phone', 'create'));
+        (isBranchManagerOrAbove() || hasModulePerm('dues_management', 'edit') || hasModulePerm('partial_due_payments', 'create') || hasModulePerm('sell_phone', 'create') || hasModulePerm('buy_phone', 'create'));
     }
 
     match /override_requests/{reqId} {
@@ -766,7 +780,7 @@ service cloud.firestore {
     }
 
     match /audit_logs/{logId} {
-      allow read: if isSuperOrOwner();
+      allow read: if isBranchManagerOrAbove();
       allow create: if isApproved();
       allow update, delete: if false;
     }
@@ -798,7 +812,7 @@ service cloud.firestore {
 
     match /branch_fund_transfers/{transferId} {
       allow read: if isApproved() && (
-        isSuperOrOwner() ||
+        isBranchManagerOrAbove() ||
         allowedBranch(resource.data.sendingBranchId) ||
         allowedBranch(resource.data.receivingBranchId)
       );
@@ -813,7 +827,7 @@ service cloud.firestore {
         request.resource.data.settledDiscrepancyPaise == 0 &&
         request.resource.data.outstandingInTransitPaise == 0;
       allow update: if isApproved() && (
-          isSuperOrOwner() ||
+          isBranchManagerOrAbove() ||
           allowedBranch(resource.data.sendingBranchId) ||
           allowedBranch(resource.data.receivingBranchId)
         ) &&
@@ -831,7 +845,7 @@ service cloud.firestore {
           'initiatedAt',
           'initiatedByUserId'
         ]) &&
-        (resource.data.status != 'Completed' || (isSuperOrOwner() && request.resource.data.status == 'Reversed')) &&
+        (resource.data.status != 'Completed' || (isBranchManagerOrAbove() && request.resource.data.status == 'Reversed')) &&
         isValidTransferStatusTransition(resource.data.status, request.resource.data.status) &&
         isValidBranchFundTransfer(request.resource.data, transferId);
       allow delete: if false;
@@ -839,7 +853,7 @@ service cloud.firestore {
 
     match /branch_fund_ledger/{ledgerId} {
       allow read: if isApproved() && (
-        isSuperOrOwner() ||
+        isBranchManagerOrAbove() ||
         allowedBranch(resource.data.branchId)
       );
       allow create: if isApproved() &&
