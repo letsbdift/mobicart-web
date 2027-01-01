@@ -270,6 +270,20 @@ export async function appendSecurityAuditEvent(params: {
   }
 }
 
+export function allowsDualDevice(role?: string): boolean {
+  const canonical = normalizeRoleKey(role);
+  return canonical === 'Super Admin' || canonical === 'Branch Manager';
+}
+
+export function getActiveWebSessionId(user: StaffUser): string {
+  if (user.activeWebSessionId) return user.activeWebSessionId;
+  // Legacy fallback: single activeSessionId created on web browser
+  if (user.activeSessionId && !/android app/i.test(user.activeSessionBrowser || '')) {
+    return user.activeSessionId;
+  }
+  return '';
+}
+
 export async function createOrReplaceUserSession(params: {
   user: StaffUser;
   branchName?: string;
@@ -297,7 +311,10 @@ export async function createOrReplaceUserSession(params: {
       throw new Error('Your account has been blocked or deactivated. Contact the Super Admin.');
     }
 
-    const prevSessionId = data.activeSessionId || '';
+    const dual = allowsDualDevice(data.role || user.role);
+    const prevSessionId = dual
+      ? getActiveWebSessionId(data)
+      : data.activeSessionId || '';
     const prevEpoch = Number(data.sessionEpoch) || 0;
     nextEpoch = prevEpoch + 1;
 
@@ -309,7 +326,7 @@ export async function createOrReplaceUserSession(params: {
         tx.update(oldRef, {
           status: 'Replaced by New Login' as SessionStatus,
           logoutAt: now,
-          logoutReason: `Replaced by login from ${device.deviceLabel}`
+          logoutReason: `Replaced by web login from ${device.deviceLabel}`
         });
       }
     }
@@ -323,6 +340,7 @@ export async function createOrReplaceUserSession(params: {
       branchId: user.branchId || '',
       branchName: branchName || '',
       deviceType: device.deviceType,
+      platform: 'web',
       browserName: device.browserName,
       osName: device.osName,
       deviceLabel: device.deviceLabel,
@@ -342,6 +360,11 @@ export async function createOrReplaceUserSession(params: {
       activeSessionLocation: approxLocation,
       activeSessionLoginAt: now,
       activeSessionLastActivityAt: now,
+      activeWebSessionId: newSessionId,
+      activeWebSessionDevice: device.deviceLabel,
+      activeWebSessionLocation: approxLocation,
+      activeWebSessionLoginAt: now,
+      activeWebSessionLastActivityAt: now,
       sessionEpoch: nextEpoch,
       sessionExpiresAt: expiresAt,
       lastLoginAt: now
@@ -405,6 +428,7 @@ export async function createOrReplaceUserSession(params: {
     branchId: user.branchId || '',
     branchName: branchName || '',
     deviceType: device.deviceType,
+    platform: 'web',
     browserName: device.browserName,
     osName: device.osName,
     deviceLabel: device.deviceLabel,
@@ -439,17 +463,31 @@ export async function terminateUserSession(params: {
         tx.update(sRef, { status, logoutAt: now, logoutReason: reason });
       }
     }
+    const patch: Record<string, unknown> = {};
+    if (data && (!clearActiveIfMatches || !sessionId || data.activeWebSessionId === sessionId || (!data.activeWebSessionId && data.activeSessionId === sessionId))) {
+      patch.activeWebSessionId = '';
+      patch.activeWebSessionDevice = '';
+      patch.activeWebSessionLocation = '';
+      patch.activeWebSessionLastActivityAt = now;
+    }
+    if (data && (!clearActiveIfMatches || !sessionId || data.activeAndroidSessionId === sessionId)) {
+      patch.activeAndroidSessionId = '';
+      patch.activeAndroidSessionDevice = '';
+      patch.activeAndroidSessionLocation = '';
+      patch.activeAndroidSessionLastActivityAt = now;
+    }
     if (data && (!clearActiveIfMatches || !sessionId || data.activeSessionId === sessionId)) {
-      tx.update(userRef, {
-        activeSessionId: '',
-        activeSessionDevice: '',
-        activeSessionBrowser: '',
-        activeSessionLocation: '',
-        activeSessionLastActivityAt: now,
-        sessionExpiresAt: 0,
-        sessionEpoch: (Number(data.sessionEpoch) || 0) + 1,
-        lastLogoutReason: reason
-      });
+      patch.activeSessionId = '';
+      patch.activeSessionDevice = '';
+      patch.activeSessionBrowser = '';
+      patch.activeSessionLocation = '';
+      patch.activeSessionLastActivityAt = now;
+      patch.sessionExpiresAt = 0;
+    }
+    if (data && Object.keys(patch).length > 0) {
+      patch.sessionEpoch = (Number(data.sessionEpoch) || 0) + 1;
+      patch.lastLogoutReason = reason;
+      tx.update(userRef, patch);
     }
   });
 }
@@ -481,6 +519,14 @@ export async function revokeAllSessionsForUser(params: {
     activeSessionBrowser: '',
     activeSessionLocation: '',
     activeSessionLastActivityAt: now,
+    activeWebSessionId: '',
+    activeWebSessionDevice: '',
+    activeWebSessionLocation: '',
+    activeWebSessionLastActivityAt: now,
+    activeAndroidSessionId: '',
+    activeAndroidSessionDevice: '',
+    activeAndroidSessionLocation: '',
+    activeAndroidSessionLastActivityAt: now,
     sessionExpiresAt: 0,
     sessionEpoch: (Number(targetUser.sessionEpoch) || 0) + 1,
     lastLogoutReason: reason
@@ -500,6 +546,7 @@ export async function touchUserSessionActivity(
     await Promise.all([
       updateDoc(doc(db, Collections.USERS, userId), {
         activeSessionLastActivityAt: now,
+        activeWebSessionLastActivityAt: now,
         sessionExpiresAt: expiresAt
       }),
       updateDoc(doc(db, Collections.USER_SESSIONS, sessionId), {

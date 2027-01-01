@@ -460,7 +460,7 @@ export const SecuritySettingsModule: React.FC = () => {
                 <span className="rounded-full bg-[#171717] px-2.5 py-0.5 text-[10px] font-bold text-white">Enabled (Locked)</span>
               </div>
               <p className="mt-1 text-[11px] text-[#646464]">
-                Each user can keep only 1 active session at a time. New logins prompt to replace the previous device.
+                Super Admin &amp; Branch Manager: <strong>1 Web/Laptop + 1 Android App</strong> simultaneously. Sales Person: <strong>1 device total</strong>.
               </p>
             </div>
 
@@ -829,7 +829,9 @@ export const SecuritySettingsModule: React.FC = () => {
                 <tbody>
                   {users.map((u) => {
                     const activeSes = activeSessions.find((s) => s.userId === u.id);
-                    const hasActive = Boolean(u.activeSessionId || activeSes);
+                    const hasWeb = Boolean(u.activeWebSessionId);
+                    const hasAndroid = Boolean(u.activeAndroidSessionId);
+                    const hasActive = hasWeb || hasAndroid || Boolean(u.activeSessionId || activeSes);
                     return (
                       <tr key={u.id}>
                         <td>
@@ -840,10 +842,26 @@ export const SecuritySettingsModule: React.FC = () => {
                         <td>{u.branchId === 'ALL' ? 'All Branches' : branches.find((b) => b.id === u.branchId)?.name || u.branchId || '—'}</td>
                         <td>
                           {hasActive ? (
-                            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#23613D]">
-                              <CheckCircle2 className="h-3.5 w-3.5" />
-                              {u.activeSessionDevice || activeSes?.deviceLabel || 'Active'}
-                            </span>
+                            <div className="space-y-0.5 text-xs font-semibold text-[#23613D]">
+                              {hasWeb && (
+                                <div className="inline-flex items-center gap-1.5 mr-2">
+                                  <CheckCircle2 className="h-3.5 w-3.5" />
+                                  <span>Web: {u.activeWebSessionDevice || 'Active'}</span>
+                                </div>
+                              )}
+                              {hasAndroid && (
+                                <div className="inline-flex items-center gap-1.5">
+                                  <CheckCircle2 className="h-3.5 w-3.5" />
+                                  <span>Android: {u.activeAndroidSessionDevice || 'Active'}</span>
+                                </div>
+                              )}
+                              {!hasWeb && !hasAndroid && (
+                                <span className="inline-flex items-center gap-1.5">
+                                  <CheckCircle2 className="h-3.5 w-3.5" />
+                                  {u.activeSessionDevice || activeSes?.deviceLabel || 'Active'}
+                                </span>
+                              )}
+                            </div>
                           ) : (
                             <span className="text-xs text-[#737373]">Offline</span>
                           )}

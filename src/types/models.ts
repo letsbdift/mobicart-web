@@ -162,6 +162,17 @@ export interface StaffUser {
   activeSessionLocation?: string;
   activeSessionLoginAt?: number;
   activeSessionLastActivityAt?: number;
+  // Dual-device slot tracking (Super Admin & Branch Manager: 1 Web + 1 Android)
+  activeWebSessionId?: string;
+  activeWebSessionDevice?: string;
+  activeWebSessionLocation?: string;
+  activeWebSessionLoginAt?: number;
+  activeWebSessionLastActivityAt?: number;
+  activeAndroidSessionId?: string;
+  activeAndroidSessionDevice?: string;
+  activeAndroidSessionLocation?: string;
+  activeAndroidSessionLoginAt?: number;
+  activeAndroidSessionLastActivityAt?: number;
   sessionEpoch?: number;
   sessionExpiresAt?: number;
   lastLogoutReason?: string;
@@ -189,6 +200,7 @@ export interface UserSessionRecord {
   branchId: string;
   branchName?: string;
   deviceType: string;
+  platform?: 'web' | 'android';
   browserName: string;
   osName: string;
   deviceLabel: string;
@@ -261,6 +273,7 @@ export interface PendingSessionConflict {
   deviceLabel: string;
   lastActivityAt: number;
   approxLocation?: string;
+  dualDeviceAllowed?: boolean;
 }
 
 export interface Branch {

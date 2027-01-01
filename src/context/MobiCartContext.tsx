@@ -73,11 +73,13 @@ import {
 } from '../types/models';
 import {
   DEFAULT_SECURITY_POLICY,
+  allowsDualDevice,
   appendSecurityAuditEvent,
   clearFailedLoginAttempts,
   clearStoredLocalSessionId,
   createOrReplaceUserSession,
   detectDeviceInfo,
+  getActiveWebSessionId,
   getLoginLockoutRemainingMs,
   getRoleTimeoutMinutes,
   getStoredLocalSessionId,
@@ -648,9 +650,13 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             }
 
             const localSid = getStoredLocalSessionId(profile.id);
-            const remoteSid = profile.activeSessionId || '';
+            const dual = allowsDualDevice(profile.role);
+            const remoteSid = dual
+              ? getActiveWebSessionId(profile)
+              : profile.activeSessionId || '';
 
             // Case 1: Active admitted session was revoked, cleared, or replaced on another device
+            // (For Super Admin & Branch Manager, Android logins occupy the separate activeAndroidSessionId slot.)
             if (sessionAdmittedRef.current && localSid && remoteSid !== localSid) {
               forcedSignOutRef.current = true;
               clearStoredLocalSessionId(profile.id);
@@ -718,14 +724,15 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                 sessionAdmittedRef.current = true;
                 lastActivityRef.current = Date.now();
               } else if (remoteSid && remoteSid !== localSid) {
-                // Another device holds the active session — hold at conflict popup
+                // Another device on the same slot holds the active session — hold at conflict popup
                 setPendingSessionConflict({
                   uid: profile.id,
                   user: profile,
                   existingSessionId: remoteSid,
-                  deviceLabel: profile.activeSessionDevice || 'Another Device',
-                  lastActivityAt: profile.activeSessionLastActivityAt || profile.activeSessionLoginAt || Date.now(),
-                  approxLocation: profile.activeSessionLocation || ''
+                  deviceLabel: (dual ? profile.activeWebSessionDevice : profile.activeSessionDevice) || profile.activeSessionDevice || 'Another Device',
+                  lastActivityAt: (dual ? profile.activeWebSessionLastActivityAt : profile.activeSessionLastActivityAt) || profile.activeSessionLoginAt || Date.now(),
+                  approxLocation: (dual ? profile.activeWebSessionLocation : profile.activeSessionLocation) || '',
+                  dualDeviceAllowed: dual
                 });
                 setIsSessionVerified(false);
               } else {
@@ -1151,7 +1158,8 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }
 
       const localSid = getStoredLocalSessionId(profile.id);
-      const remoteSid = profile.activeSessionId || '';
+      const dual = allowsDualDevice(profile.role);
+      const remoteSid = dual ? getActiveWebSessionId(profile) : profile.activeSessionId || '';
       const remoteExpired = Boolean(profile.sessionExpiresAt && profile.sessionExpiresAt > 0 && Date.now() >= profile.sessionExpiresAt);
 
       if (securityPolicy.singleDeviceEnabled && remoteSid && remoteSid !== localSid && !remoteExpired) {
@@ -1160,9 +1168,10 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           uid: profile.id,
           user: profile,
           existingSessionId: remoteSid,
-          deviceLabel: profile.activeSessionDevice || 'Another Device',
-          lastActivityAt: profile.activeSessionLastActivityAt || profile.activeSessionLoginAt || Date.now(),
-          approxLocation: profile.activeSessionLocation || ''
+          deviceLabel: (dual ? profile.activeWebSessionDevice : profile.activeSessionDevice) || profile.activeSessionDevice || 'Another Device',
+          lastActivityAt: (dual ? profile.activeWebSessionLastActivityAt : profile.activeSessionLastActivityAt) || profile.activeSessionLoginAt || Date.now(),
+          approxLocation: (dual ? profile.activeWebSessionLocation : profile.activeSessionLocation) || '',
+          dualDeviceAllowed: dual
         });
         setIsSessionVerified(false);
         return;

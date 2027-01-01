@@ -76,7 +76,9 @@ export const AuthGate: React.FC = () => {
           </div>
 
           <p className="text-sm text-[#3B3B3B]">
-            Your account is currently active on another device. Only one active session is allowed per user at a time.
+            {pendingSessionConflict.dualDeviceAllowed
+              ? 'Your account already has an active Web/Laptop session. Super Admin & Branch Manager accounts allow 1 Web session + 1 Android App session simultaneously.'
+              : 'Your account is currently active on another device. Only one active session is allowed per user at a time.'}
           </p>
 
           <div className="mt-4 space-y-2.5 rounded-2xl border border-[#E5E5E5] bg-[#F7F7F7] p-4 text-xs">

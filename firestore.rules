@@ -96,6 +96,7 @@ rules_version = '2';
 //   - logoutAt: number (optional, >= 0, epoch ms)
 //   - logoutReason: string (optional, 0..500 chars)
 //   - sessionEpoch: number (required, >= 0)
+//   - platform: string (optional, 'web' | 'android')
 //
 // Collection: security_audit_logs (append-only, strictly immutable)
 // Document ID: logId
@@ -345,6 +346,16 @@ service cloud.firestore {
         isValidOptionalString(data, 'activeSessionLocation', 0, 200) &&
         isValidOptionalNumberNonNeg(data, 'activeSessionLoginAt') &&
         isValidOptionalNumberNonNeg(data, 'activeSessionLastActivityAt') &&
+        isValidOptionalString(data, 'activeWebSessionId', 0, 150) &&
+        isValidOptionalString(data, 'activeWebSessionDevice', 0, 200) &&
+        isValidOptionalString(data, 'activeWebSessionLocation', 0, 200) &&
+        isValidOptionalNumberNonNeg(data, 'activeWebSessionLoginAt') &&
+        isValidOptionalNumberNonNeg(data, 'activeWebSessionLastActivityAt') &&
+        isValidOptionalString(data, 'activeAndroidSessionId', 0, 150) &&
+        isValidOptionalString(data, 'activeAndroidSessionDevice', 0, 200) &&
+        isValidOptionalString(data, 'activeAndroidSessionLocation', 0, 200) &&
+        isValidOptionalNumberNonNeg(data, 'activeAndroidSessionLoginAt') &&
+        isValidOptionalNumberNonNeg(data, 'activeAndroidSessionLastActivityAt') &&
         isValidOptionalNumberNonNeg(data, 'sessionEpoch') &&
         isValidOptionalNumberNonNeg(data, 'sessionExpiresAt') &&
         isValidOptionalString(data, 'lastLogoutReason', 0, 500) &&
@@ -361,7 +372,7 @@ service cloud.firestore {
           'id', 'userId', 'userName', 'userEmail', 'role', 'branchId', 'branchName',
           'deviceType', 'browserName', 'osName', 'deviceLabel', 'approxLocation',
           'loginAt', 'lastActivityAt', 'expiresAt', 'status',
-          'logoutAt', 'logoutReason', 'sessionEpoch'
+          'logoutAt', 'logoutReason', 'sessionEpoch', 'platform'
         ]) &&
         isValidShortString(data.id, 1, 150) &&
         data.id == sessionId &&
@@ -382,7 +393,8 @@ service cloud.firestore {
         isValidSessionStatus(data.status) &&
         isValidOptionalNumberNonNeg(data, 'logoutAt') &&
         isValidOptionalString(data, 'logoutReason', 0, 500) &&
-        data.sessionEpoch is number && data.sessionEpoch >= 0;
+        data.sessionEpoch is number && data.sessionEpoch >= 0 &&
+        (!('platform' in data) || data.platform == null || (data.platform is string && data.platform in ['web', 'android']));
     }
 
     function isValidSecurityAuditLog(data, logId) {
