@@ -201,6 +201,11 @@ export const Layout: React.FC<{
   });
 
   const branchLocked = activeRole.branchRestriction !== 'ALL_BRANCHES' && currentUser?.branchId && currentUser.branchId !== 'ALL';
+  const activeBranchName =
+    selectedBranchId && selectedBranchId !== 'ALL'
+      ? branches.find((b) => b.id === selectedBranchId)?.name || ''
+      : '';
+  const displayStoreName = activeBranchName || shopConfig.shopName || 'MobiCart';
 
   const SidebarContent = ({ collapsed = false }: { collapsed?: boolean }) => (
     <div className={`flex h-full flex-col justify-between border-r border-[#E6E6E6] bg-[#F7F7F7] transition-all duration-200 ${collapsed ? 'px-2.5 py-4' : 'p-3.5'}`}>
@@ -210,7 +215,7 @@ export const Layout: React.FC<{
             <img src="./mobicart-logo.jpg" alt="MobiCart" className="h-9 w-9 shrink-0 rounded-xl object-cover grayscale-[20%]" />
             {!collapsed && (
               <div className="min-w-0">
-                <p className="truncate text-sm font-extrabold tracking-tight text-[#171717]">{shopConfig.shopName || 'MobiCart'}</p>
+                <p className="truncate text-sm font-extrabold tracking-tight text-[#171717]" title={displayStoreName}>{displayStoreName}</p>
                 <p className="truncate text-[11px] font-medium text-[#646464]">
                   {activeRole.name} {currentUser?.isCashHandler ? '• Cash Handler' : ''}
                 </p>

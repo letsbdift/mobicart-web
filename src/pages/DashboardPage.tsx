@@ -33,6 +33,8 @@ export const DashboardPage: React.FC<{
     isSeller,
     isAdmin,
     activeRole,
+    branches,
+    selectedBranchId,
     shopConfig,
     completeFollowUp,
     hasPermission,
@@ -118,6 +120,12 @@ export const DashboardPage: React.FC<{
     return `₹${Math.round(v)}`;
   };
 
+  const activeBranchName =
+    selectedBranchId && selectedBranchId !== 'ALL'
+      ? branches.find((b) => b.id === selectedBranchId)?.name || ''
+      : '';
+  const displayStoreName = activeBranchName || shopConfig.shopName || 'MobiCart';
+
   return (
     <div className="page-section--dashboard space-y-5">
       {/* Minimal ServiceBay-style Header */}
@@ -125,7 +133,7 @@ export const DashboardPage: React.FC<{
         <div>
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="text-2xl font-bold tracking-tight text-[#171717]">
-              {shopConfig.shopName || 'MobiCart'}
+              {displayStoreName}
             </h1>
             <span className="rounded-full bg-[#DFDFDF] px-2.5 py-0.5 text-[10.5px] font-bold uppercase tracking-wide text-[#333333]">
               {activeRole.name}
