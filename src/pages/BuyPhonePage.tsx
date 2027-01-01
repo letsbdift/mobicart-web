@@ -157,6 +157,14 @@ export const BuyPhonePage: React.FC = () => {
     message: ''
   });
   const [selectedVariantKey, setSelectedVariantKey] = useState<string>('');
+  const [autoFilledFields, setAutoFilledFields] = useState<{
+    brand?: boolean;
+    model?: boolean;
+    ram?: boolean;
+    storage?: boolean;
+    color?: boolean;
+  }>({});
+  const lastLookedUpImeiRef = React.useRef<string>('');
 
   // Condition Checklist, Battery Health %, and Company Warranty
   const [conditionChecklist, setConditionChecklist] = useState<Record<string, boolean>>(() =>
@@ -258,6 +266,12 @@ export const BuyPhonePage: React.FC = () => {
     if (!clean) {
       setImeiLookup({ state: 'idle', imei: '', tac: '', luhnValid: false, missingFields: [], variants: [], message: '' });
       setSelectedVariantKey('');
+      setAutoFilledFields({});
+      if (lastLookedUpImeiRef.current) {
+        setModel('');
+        setColor('');
+        lastLookedUpImeiRef.current = '';
+      }
       return;
     }
     if (clean.length < 15) {
@@ -268,9 +282,10 @@ export const BuyPhonePage: React.FC = () => {
         luhnValid: false,
         missingFields: [],
         variants: [],
-        message: `Enter 15 digits (${clean.length}/15)`
+        message: `Checking IMEI... (${clean.length}/15 digits)`
       });
       setSelectedVariantKey('');
+      setAutoFilledFields({});
       return;
     }
     if (!isValidLuhnImei(clean)) {
@@ -284,8 +299,21 @@ export const BuyPhonePage: React.FC = () => {
         message: 'INVALID IMEI — Luhn checksum failed. Please check or re-scan the 15-digit IMEI.'
       });
       setSelectedVariantKey('');
+      setAutoFilledFields({});
       return;
     }
+
+    // Clear previously auto-filled specs whenever a DIFFERENT 15-digit IMEI is entered/scanned
+    if (lastLookedUpImeiRef.current && lastLookedUpImeiRef.current !== clean) {
+      setBrand(BRANDS[0]);
+      setModel('');
+      setRam('8 GB');
+      setStorage('128 GB');
+      setColor('');
+      setSelectedVariantKey('');
+      setAutoFilledFields({});
+    }
+    lastLookedUpImeiRef.current = clean;
 
     const controller = new AbortController();
     setImeiLookup({
@@ -295,7 +323,7 @@ export const BuyPhonePage: React.FC = () => {
       luhnValid: true,
       missingFields: [],
       variants: [],
-      message: 'Checking worldwide IMEI & TAC databases...'
+      message: 'Fetching device information...'
     });
 
     verifyAndLookupImei(clean, tacSpecs, controller.signal)
@@ -303,6 +331,13 @@ export const BuyPhonePage: React.FC = () => {
         if (controller.signal.aborted) return;
         setImeiLookup(res);
         if (res.state === 'verified') {
+          setAutoFilledFields({
+            brand: Boolean(res.brand),
+            model: Boolean(res.model),
+            ram: Boolean(res.ram),
+            storage: Boolean(res.storage),
+            color: Boolean(res.color)
+          });
           if (res.brand) setBrand(res.brand);
           if (res.model) setModel(res.model);
           if (res.ram) setRam(res.ram);
@@ -317,11 +352,13 @@ export const BuyPhonePage: React.FC = () => {
             setSelectedVariantKey('');
           }
         } else {
+          setAutoFilledFields({});
           setSelectedVariantKey('');
         }
       })
       .catch((err) => {
         if ((err as Error)?.name === 'AbortError' || controller.signal.aborted) return;
+        setAutoFilledFields({});
         setImeiLookup({
           state: 'error',
           imei: clean,
@@ -329,7 +366,7 @@ export const BuyPhonePage: React.FC = () => {
           luhnValid: true,
           missingFields: ['Brand', 'Model Name', 'RAM', 'Storage', 'Colour'],
           variants: [],
-          message: 'Unable to complete automatic IMEI lookup. Please enter specifications manually.'
+          message: 'API connection failed. Manual entry required.'
         });
       });
 
@@ -1304,9 +1341,12 @@ export const BuyPhonePage: React.FC = () => {
               </div>
             </div>
 
-            {/* IMEI Verification Errors & Variant Selector */}
+            {/* IMEI Verification Status Indicators & Variant Selector */}
             {(imeiLookup.state === 'invalid' ||
               imeiLookup.state === 'loading' ||
+              imeiLookup.state === 'verified' ||
+              imeiLookup.state === 'not_found' ||
+              imeiLookup.state === 'error' ||
               imeiLookup.variants.length > 1 ||
               imei2Status === 'invalid' ||
               imei2Status === 'valid' ||
@@ -1317,6 +1357,31 @@ export const BuyPhonePage: React.FC = () => {
                     <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#333333]" />
                     <span>{imeiLookup.message}</span>
                   </div>
+                )}
+
+                {imeiLookup.state === 'verified' && (
+                  <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#BBDDC2] bg-[#DCF2E4] px-3 py-2 text-xs font-semibold text-[#23613D]">
+                    <CheckCircle2 className="h-4 w-4 shrink-0" />
+                    <span className="flex-1">{imeiLookup.message}</span>
+                  </div>
+                )}
+
+                {imeiLookup.state === 'not_found' && (
+                  <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#E6C994] bg-[#FFF1D6] px-3 py-2 text-xs font-semibold text-[#855500]">
+                    <ShieldAlert className="h-4 w-4 shrink-0" />
+                    <span className="flex-1">{imeiLookup.message}</span>
+                  </div>
+                )}
+
+                {imeiLookup.state === 'error' && (
+                  <div className="flex flex-wrap items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800">
+                    <ShieldAlert className="h-4 w-4 shrink-0" />
+                    <span className="flex-1">{imeiLookup.message}</span>
+                  </div>
+                )}
+
+                {imeiLookup.warning && imeiLookup.state === 'verified' && (
+                  <p className="text-[11px] font-medium text-[#855500]">{imeiLookup.warning}</p>
                 )}
 
                 {imeiLookup.state === 'invalid' && (
@@ -1383,25 +1448,40 @@ export const BuyPhonePage: React.FC = () => {
             )}
 
             <div className="purchase-fields-grid">
-              <select value={brand} onChange={(e) => setBrand(e.target.value)} className="h-11 rounded-xl border px-3 text-sm">
-                {brand && !BRANDS.includes(brand) && <option value={brand}>{brand}</option>}
-                {BRANDS.map((b) => <option key={b}>{b}</option>)}
-              </select>
-              <input value={model} onChange={(e) => setModel(e.target.value)} placeholder="Model Name *" className="rounded-xl border px-3 py-2 text-sm" />
-              <select value={ram} onChange={(e) => setRam(e.target.value)} className="rounded-xl border px-3 py-2 text-sm">
-                {ram && !RAM_OPTIONS.includes(ram) && <option value={ram}>{ram}</option>}
-                {RAM_OPTIONS.map((r) => <option key={r}>{r}</option>)}
-              </select>
-              <select value={storage} onChange={(e) => setStorage(e.target.value)} className="rounded-xl border px-3 py-2 text-sm">
-                {storage && !STORAGE_OPTIONS.includes(storage) && <option value={storage}>{storage}</option>}
-                {STORAGE_OPTIONS.map((s) => <option key={s}>{s}</option>)}
-              </select>
-              <input
-                value={color}
-                onChange={(e) => setColor(e.target.value)}
-                placeholder="Colour"
-                className="rounded-xl border px-3 py-2 text-sm"
-              />
+              <div className="relative">
+                <select value={brand} onChange={(e) => { setBrand(e.target.value); setAutoFilledFields((p) => ({ ...p, brand: false })); }} className="h-11 w-full rounded-xl border px-3 pr-8 text-sm">
+                  {brand && !BRANDS.includes(brand) && <option value={brand}>{brand}</option>}
+                  {BRANDS.map((b) => <option key={b}>{b}</option>)}
+                </select>
+                {autoFilledFields.brand && <CheckCircle2 className="pointer-events-none absolute right-7 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#23613D]" />}
+              </div>
+              <div className="relative">
+                <input value={model} onChange={(e) => { setModel(e.target.value); setAutoFilledFields((p) => ({ ...p, model: false })); }} placeholder="Model Name *" className="h-11 w-full rounded-xl border px-3 pr-8 text-sm" />
+                {autoFilledFields.model && <CheckCircle2 className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#23613D]" />}
+              </div>
+              <div className="relative">
+                <select value={ram} onChange={(e) => { setRam(e.target.value); setAutoFilledFields((p) => ({ ...p, ram: false })); }} className="h-11 w-full rounded-xl border px-3 pr-8 text-sm">
+                  {ram && !RAM_OPTIONS.includes(ram) && <option value={ram}>{ram}</option>}
+                  {RAM_OPTIONS.map((r) => <option key={r}>{r}</option>)}
+                </select>
+                {autoFilledFields.ram && <CheckCircle2 className="pointer-events-none absolute right-7 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#23613D]" />}
+              </div>
+              <div className="relative">
+                <select value={storage} onChange={(e) => { setStorage(e.target.value); setAutoFilledFields((p) => ({ ...p, storage: false })); }} className="h-11 w-full rounded-xl border px-3 pr-8 text-sm">
+                  {storage && !STORAGE_OPTIONS.includes(storage) && <option value={storage}>{storage}</option>}
+                  {STORAGE_OPTIONS.map((s) => <option key={s}>{s}</option>)}
+                </select>
+                {autoFilledFields.storage && <CheckCircle2 className="pointer-events-none absolute right-7 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#23613D]" />}
+              </div>
+              <div className="relative">
+                <input
+                  value={color}
+                  onChange={(e) => { setColor(e.target.value); setAutoFilledFields((p) => ({ ...p, color: false })); }}
+                  placeholder="Colour"
+                  className="h-11 w-full rounded-xl border px-3 pr-8 text-sm"
+                />
+                {autoFilledFields.color && <CheckCircle2 className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#23613D]" />}
+              </div>
               <select
                 aria-label="Stock Status"
                 value={stockStatus}

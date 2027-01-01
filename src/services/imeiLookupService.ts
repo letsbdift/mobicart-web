@@ -58,7 +58,15 @@ interface BackendLookupPayload {
 type TacShardMap = Record<string, [string, string]>;
 
 const IMEI_API_URL = (import.meta.env.VITE_IMEI_API_URL as string | undefined)?.trim() || '';
+const BACKEND_TIMEOUT_MS = 8000;
 const shardCache = new Map<string, Promise<TacShardMap | null>>();
+const inflightBackendLookups = new Map<string, Promise<BackendLookupPayload | null>>();
+
+const TAC_MIRROR_BASES = [
+  './tac-db',
+  'https://mkcommunication-pos.web.app/tac-db',
+  'https://letsbdift.github.io/mobicart-web/tac-db'
+];
 
 const BRAND_CASING: Record<string, string> = {
   APPLE: 'Apple',
@@ -266,12 +274,89 @@ function getMissingFields(r: { brand?: string; model?: string; ram?: string; sto
 async function fetchTacShard(prefix3: string): Promise<TacShardMap | null> {
   if (!/^\d{3}$/.test(prefix3)) return null;
   if (!shardCache.has(prefix3)) {
-    const req = fetch(`./tac-db/${prefix3}.json`, { cache: 'force-cache' })
-      .then((res) => (res.ok ? (res.json() as Promise<TacShardMap>) : null))
-      .catch(() => null);
+    const req = (async (): Promise<TacShardMap | null> => {
+      for (const base of TAC_MIRROR_BASES) {
+        try {
+          const res = await fetch(`${base}/${prefix3}.json`, { cache: 'force-cache' });
+          const ct = res.headers.get('content-type') || '';
+          if (res.ok && ct.includes('json')) {
+            return (await res.json()) as TacShardMap;
+          }
+        } catch {
+          // try next mirror
+        }
+      }
+      return null;
+    })();
     shardCache.set(prefix3, req);
   }
   return shardCache.get(prefix3) || null;
+}
+
+async function fetchBackendWithTimeoutAndRetry(
+  url: string,
+  digits: string,
+  outerSignal?: AbortSignal
+): Promise<{ ok: boolean; status: number; data?: BackendLookupPayload; errorMsg?: string }> {
+  const dedupeKey = digits;
+  const run = async (): Promise<BackendLookupPayload | null> => {
+    let lastErr: unknown;
+    for (let attempt = 0; attempt <= 1; attempt++) {
+      const timeoutCtrl = new AbortController();
+      const timer = window.setTimeout(() => timeoutCtrl.abort(), BACKEND_TIMEOUT_MS);
+      const onOuterAbort = () => timeoutCtrl.abort();
+      outerSignal?.addEventListener('abort', onOuterAbort, { once: true });
+      try {
+        const resp = await fetch(url, {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+          signal: timeoutCtrl.signal
+        });
+        window.clearTimeout(timer);
+        outerSignal?.removeEventListener('abort', onOuterAbort);
+        if (resp.status >= 500 && attempt < 1) {
+          await new Promise((r) => setTimeout(r, 350));
+          continue;
+        }
+        if (!resp.ok) {
+          return { found: false, error: `HTTP ${resp.status}` };
+        }
+        return (await resp.json()) as BackendLookupPayload;
+      } catch (err) {
+        window.clearTimeout(timer);
+        outerSignal?.removeEventListener('abort', onOuterAbort);
+        if (outerSignal?.aborted) throw err;
+        lastErr = err;
+        if (attempt < 1) {
+          await new Promise((r) => setTimeout(r, 350));
+        }
+      }
+    }
+    throw lastErr;
+  };
+
+  let pending = inflightBackendLookups.get(dedupeKey);
+  if (!pending) {
+    pending = run().finally(() => inflightBackendLookups.delete(dedupeKey));
+    inflightBackendLookups.set(dedupeKey, pending);
+  }
+
+  try {
+    const data = await pending;
+    if (!data) return { ok: false, status: 0, errorMsg: 'Empty response' };
+    if (!data.found && data.error && /^HTTP \d+/.test(data.error)) {
+      const status = Number(data.error.replace(/\D/g, '')) || 500;
+      return { ok: false, status, data, errorMsg: data.error };
+    }
+    return { ok: true, status: 200, data };
+  } catch (err) {
+    if (outerSignal?.aborted) throw err;
+    return {
+      ok: false,
+      status: 0,
+      errorMsg: (err as Error)?.name === 'AbortError' ? 'Request timed out' : 'API connection failed.'
+    };
+  }
 }
 
 function buildVerifiedMessage(
@@ -339,56 +424,53 @@ export async function verifyAndLookupImei(
 
   // 1) Secure backend multi-provider API proxy (if configured)
   let backendWarning = '';
+  let backendFailed = false;
   if (IMEI_API_URL) {
-    try {
-      const separator = IMEI_API_URL.includes('?') ? '&' : '?';
-      const resp = await fetch(`${IMEI_API_URL}${separator}imei=${encodeURIComponent(digits)}`, {
-        method: 'GET',
-        headers: { Accept: 'application/json' },
-        signal
-      });
+    const separator = IMEI_API_URL.includes('?') ? '&' : '?';
+    const url = `${IMEI_API_URL}${separator}imei=${encodeURIComponent(digits)}`;
+    const backend = await fetchBackendWithTimeoutAndRetry(url, digits, signal);
+    if (backend.ok && backend.data?.found && (backend.data.brand || backend.data.model)) {
+      const data = backend.data;
+      const brand = data.brand ? normalizeBrand(data.brand) : '';
+      const model = data.model || '';
+      const variants = Array.isArray(data.variants)
+        ? data.variants.filter((v) => v && (v.ram || v.storage || v.color))
+        : [];
+      const ram = data.ram || variants[0]?.ram || '';
+      const storage = data.storage || variants[0]?.storage || '';
+      const color = data.color || variants[0]?.color || '';
+      const missingFields = getMissingFields({ brand, model, ram, storage, color });
+      const sourceLabel = data.source || 'Live IMEI API';
 
-      if (resp.ok) {
-        const data = (await resp.json()) as BackendLookupPayload;
-        if (data.found && (data.brand || data.model)) {
-          const brand = data.brand ? normalizeBrand(data.brand) : '';
-          const model = data.model || '';
-          const variants = Array.isArray(data.variants)
-            ? data.variants.filter((v) => v && (v.ram || v.storage || v.color))
-            : [];
-          const ram = data.ram || variants[0]?.ram || '';
-          const storage = data.storage || variants[0]?.storage || '';
-          const color = data.color || variants[0]?.color || '';
-          const missingFields = getMissingFields({ brand, model, ram, storage, color });
-          const sourceLabel = data.source || 'Live IMEI API';
-
-          return {
-            state: 'verified',
-            imei: digits,
-            tac,
-            luhnValid: true,
-            source: 'backend_api',
-            sourceLabel,
-            brand,
-            model,
-            modelCode: data.modelCode || '',
-            releaseYear: data.releaseYear || '',
-            ram,
-            storage,
-            color,
-            missingFields,
-            variants,
-            baseBuybackPrice: data.baseBuybackPrice,
-            typicalRetailPrice: data.typicalRetailPrice,
-            message: buildVerifiedMessage(brand, model, data.modelCode || '', data.releaseYear || '', sourceLabel, missingFields)
-          };
-        }
-      } else {
-        backendWarning = `Live IMEI API returned HTTP ${resp.status}. Switched to backup global TAC database.`;
-      }
-    } catch (err) {
-      if ((err as Error)?.name === 'AbortError') throw err;
-      backendWarning = 'Unable to reach live IMEI API. Switched to backup global TAC database.';
+      return {
+        state: 'verified',
+        imei: digits,
+        tac,
+        luhnValid: true,
+        source: 'backend_api',
+        sourceLabel,
+        brand,
+        model,
+        modelCode: data.modelCode || '',
+        releaseYear: data.releaseYear || '',
+        ram,
+        storage,
+        color,
+        missingFields,
+        variants,
+        baseBuybackPrice: data.baseBuybackPrice,
+        typicalRetailPrice: data.typicalRetailPrice,
+        message: `Device details found. ${buildVerifiedMessage(brand, model, data.modelCode || '', data.releaseYear || '', sourceLabel, missingFields)}`
+      };
+    }
+    if (!backend.ok) {
+      backendFailed = true;
+      backendWarning =
+        backend.status === 401 || backend.status === 403
+          ? 'API connection failed. Authentication error on IMEI lookup backend — using TAC fallback.'
+          : backend.errorMsg === 'Request timed out'
+            ? 'API connection failed. Backend lookup timed out — using TAC fallback.'
+            : 'API connection failed. Switched to global TAC database.';
     }
   }
 
@@ -425,7 +507,7 @@ export async function verifyAndLookupImei(
       baseBuybackPrice: primary.baseBuybackPrice,
       typicalRetailPrice: primary.typicalRetailPrice,
       warning: backendWarning || undefined,
-      message: buildVerifiedMessage(primary.brand, primary.model, '', '', 'Store TAC Catalog', missingFields)
+      message: `Device details found. ${buildVerifiedMessage(primary.brand, primary.model, '', '', 'Store TAC Catalog', missingFields)}`
     };
   }
 
@@ -459,26 +541,28 @@ export async function verifyAndLookupImei(
       missingFields,
       variants: [],
       warning: backendWarning || undefined,
-      message: buildVerifiedMessage(
+      message: `Device details found. ${buildVerifiedMessage(
         parsed.brand,
         parsed.model,
         parsed.modelCode,
         parsed.releaseYear,
         sourceLabel,
         missingFields
-      )
+      )}`
     };
   }
 
   // 4) Not found in any real database — never fabricate device info
   return {
-    state: 'not_found',
+    state: backendFailed ? 'error' : 'not_found',
     imei: digits,
     tac,
     luhnValid: true,
     missingFields: ['Brand', 'Model Name', 'RAM', 'Storage', 'Colour'],
     variants: [],
     warning: backendWarning || undefined,
-    message: `IMEI checksum is valid, but specifications for TAC ${tac} could not be retrieved automatically. Please enter Brand, Model Name, and specs manually.`
+    message: backendFailed
+      ? 'API connection failed. Manual entry required.'
+      : `Device not found. TAC ${tac} not in database — Manual entry required.`
   };
 }
