@@ -1099,16 +1099,34 @@ export const MobiCartProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       try {
         cred = await signInWithEmailAndPassword(auth, cleanEmail, pass);
       } catch (err) {
+        const code = (err as { code?: string })?.code || '';
+        if (code === 'auth/too-many-requests') {
+          throw new Error('Too many failed attempts. Please wait a few minutes or use Forgot Password.');
+        }
+        if (code === 'auth/user-disabled') {
+          throw new Error('This account has been disabled in Firebase Authentication. Contact the Super Admin.');
+        }
+        if (code === 'auth/network-request-failed') {
+          throw new Error('Network error while connecting to Firebase. Check your internet connection and try again.');
+        }
+        if (code === 'auth/operation-not-allowed') {
+          throw new Error('Email/Password sign-in is disabled in Firebase Console.');
+        }
+        const isCredentialError =
+          code === 'auth/invalid-credential' ||
+          code === 'auth/invalid-login-credentials' ||
+          code === 'auth/wrong-password' ||
+          code === 'auth/user-not-found' ||
+          code === 'auth/invalid-email';
+        if (!isCredentialError) {
+          throw new Error(`Sign-in error (${code || 'unknown'}). Please try again.`);
+        }
         const res = recordFailedLoginAttempt(cleanEmail, securityPolicy);
         const lockNote =
           res.lockedMs > 0
             ? ` Account temporarily locked for ${Math.ceil(res.lockedMs / 60000)} minute(s).`
             : '';
-        // Non-enumerating failure message
-        const code = (err as { code?: string })?.code || '';
-        if (code === 'auth/too-many-requests') {
-          throw new Error('Too many failed attempts. Please wait a few minutes before trying again.');
-        }
+        // Non-enumerating failure message for credential errors only
         throw new Error(`Invalid email or password.${lockNote}`);
       }
 
