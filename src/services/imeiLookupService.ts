@@ -122,13 +122,44 @@ function normalizeBrand(rawBrand: string): string {
     .join(' ');
 }
 
+const MFG_PREFIX_RE = /^(1\+|samsung|apple|xiaomi|redmi|poco|vivo mobile|vivo|iqoo|oppo|realme chongqing|realme|oneplus|google|nothing technology|nothing|motorola|honor|huawei|lenovo|nokia|asus|sony|infinix|tecno|itel|lava|micromax|zte)\s+/i;
+
+const RETAIL_TOKEN_MAP: Record<string, string> = {
+  IPHONE: 'iPhone',
+  IPAD: 'iPad',
+  IQOO: 'iQOO',
+  ONEPLUS: 'OnePlus',
+  POCO: 'POCO',
+  REDMI: 'Redmi',
+  REALME: 'Realme',
+  GALAXY: 'Galaxy',
+  PIXEL: 'Pixel',
+  '5G': '5G',
+  '4G': '4G',
+  LTE: 'LTE',
+  SE: 'SE',
+  FE: 'FE',
+  GT: 'GT',
+  CE: 'CE',
+  XL: 'XL'
+};
+
 function isLikelyModelCode(token: string): boolean {
   const t = token.trim();
   if (!t || t === 'N/A') return false;
   if (/^\d{4}$/.test(t)) return true; // year
-  if (/^[A-Z]{1,4}-?[A-Z0-9]{3,}$/i.test(t) && /\d/.test(t) && !/\s/.test(t)) return true;
-  if (/^(global|china|india|eu|us|na)\s+model$/i.test(t)) return true;
-  if (/^(intel|qualcomm|snapdragon|mediatek|dimensity|tensor|exynos|bionic)\b/i.test(t)) return true;
+  if (/^(global|china|india|eu|us|na)(\s+model)?$/i.test(t)) return true;
+  if (/^international(\s+model)?$/i.test(t)) return true;
+  if (/^(intel|qualcomm|qc|sd|snapdragon|mediatek|mtk|dimensity|tensor|exynos|bionic)\b/i.test(t)) return true;
+  const withoutYear = t.replace(/(20[1-2]\d)$/, '').trim() || t;
+  const bare = withoutYear.replace(MFG_PREFIX_RE, '').trim();
+  const check = bare || withoutYear;
+  if (!/\s/.test(check) && /\d/.test(check) && /[A-Z]/i.test(check)) {
+    // Standard manufacturer codes: SM-S928B, SM-S928B/DS, A3090, CPH2581, V2312, RMX5555
+    if (/^[A-Z]{1,4}-?[A-Z0-9]{2,}(\/[A-Z0-9]{1,4})?$/i.test(check)) return true;
+    // Xiaomi / Redmi / POCO numeric-prefix model codes: 2311DRK48I, 23028RNCAG, 2502FRA65G
+    if (/^\d{4,7}[A-Z0-9]{2,}(\/[A-Z0-9]{1,4})?$/i.test(check)) return true;
+  }
   return false;
 }
 
@@ -137,16 +168,25 @@ function cleanSpaces(s: string): string {
 }
 
 function titleCaseIfAllCaps(s: string): string {
-  if (s !== s.toUpperCase()) return s;
+  if (s !== s.toUpperCase()) {
+    return s.replace(/\b(Iphone|Ipad|Iqoo|Oneplus|Poco)\b/g, (m) => RETAIL_TOKEN_MAP[m.toUpperCase()] || m);
+  }
   return s
     .toLowerCase()
     .split(/\s+/)
     .map((w) => {
-      if (/^(5g|4g|lte|pro|max|se|xl|gt|fe|air|ce|c|y|s|a|m|f|note|ultra|plus|mini|lite|fold|flip)$/i.test(w)) {
-        if (/^(5g|4g|lte|se|xl|gt|fe|ce)$/i.test(w)) return w.toUpperCase();
+      const up = w.toUpperCase();
+      if (RETAIL_TOKEN_MAP[up]) return RETAIL_TOKEN_MAP[up];
+      if (/^[a-z]\d+x(\+)?$/i.test(w)) {
+        const suffix = w.endsWith('+') ? '+' : '';
+        const core = suffix ? w.slice(0, -1) : w;
+        return core[0].toUpperCase() + core.slice(1, -1).toUpperCase() + 'x' + suffix;
+      }
+      if (/^(pro|max|ultra|plus|mini|lite|fold|flip|note|air|edge|nord|prime|neo|ace)$/i.test(w)) {
         return w[0].toUpperCase() + w.slice(1);
       }
-      if (/^\d/.test(w)) return w.toUpperCase();
+      if (/^\d/.test(w)) return up;
+      if (/^[a-z]\d+[a-z]*\+?$/i.test(w)) return up;
       return w[0] ? w[0].toUpperCase() + w.slice(1) : w;
     })
     .join(' ');
@@ -217,17 +257,16 @@ function parseTacSpecs(rawBrand: string, rawSpecs: string): {
   let picked =
     descriptive.find((c) => c !== c.toUpperCase() && !/^.+\s+(mobile|chongqing|technology)\s+/i.test(c)) ||
     descriptive.find((c) => !/^.+\s+(mobile|chongqing|technology)\s+/i.test(c)) ||
-    candidateNames[0] ||
     modelCode ||
+    candidateNames[0] ||
     '';
 
-  // Clean brand prefix from model name when redundant (keeps "iPhone", "Pixel", "Redmi", etc.)
+  // Clean brand prefix from model name when redundant (keeps "iPhone", "POCO", "Redmi", "OnePlus 12", "Nothing Phone (2a)")
   if (picked) {
     picked = cleanSpaces(titleCaseIfAllCaps(picked));
     if (brand && picked.toLowerCase().startsWith(brand.toLowerCase() + ' ')) {
       const rest = picked.slice(brand.length).trim();
-      if (rest && !/^phone\b/i.test(rest)) {
-        // Keep "Nothing Phone (3a)" readable, strip redundant "Oppo ", "Apple ", "Samsung ", "OnePlus "
+      if (rest && !/^phone\b/i.test(rest) && !/^\d+[a-z]*\+?$/i.test(rest)) {
         picked = rest;
       }
     }
@@ -374,9 +413,13 @@ function buildVerifiedMessage(
   sourceLabel: string,
   missingFields: string[]
 ): string {
-  const meta = [modelCode, releaseYear].filter(Boolean).join(' · ');
+  const meta = [modelCode ? `Model No: ${modelCode}` : '', releaseYear].filter(Boolean).join(' · ');
   const name = [brand, model].filter(Boolean).join(' ').trim();
   const base = `${name}${meta ? ` (${meta})` : ''} • ${sourceLabel}`;
+  const isCodeOnly = Boolean(modelCode && model && model.replace(/\s+/g, '').toUpperCase().includes(modelCode.toUpperCase()) && model.length <= modelCode.length + brand.length + 3);
+  if (isCodeOnly) {
+    return `${base} — Technical model code only; verify marketing name manually.`;
+  }
   if (missingFields.length > 0) {
     return `${base} — Select ${missingFields.join(', ')} manually.`;
   }
