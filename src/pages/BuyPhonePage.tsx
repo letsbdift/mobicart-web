@@ -1531,19 +1531,34 @@ export const BuyPhonePage: React.FC = () => {
                 {autoFilledFields.model && <CheckCircle2 className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#23613D]" />}
               </div>
               <div className="relative">
-                <select value={ram} onChange={(e) => { setRam(e.target.value); userEditedFieldsRef.current.ram = true; setAutoFilledFields((p) => ({ ...p, ram: false })); }} className="h-11 w-full rounded-xl border px-3 pr-8 text-sm">
-                  {ram && !RAM_OPTIONS.includes(ram) && <option value={ram}>{ram}</option>}
-                  {RAM_OPTIONS.map((r) => <option key={r}>{r}</option>)}
-                </select>
-                {autoFilledFields.ram && <CheckCircle2 className="pointer-events-none absolute right-7 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#23613D]" />}
+                <input
+                  type="text"
+                  list="mobicart-ram-options"
+                  value={ram}
+                  onChange={(e) => { setRam(e.target.value); userEditedFieldsRef.current.ram = true; setAutoFilledFields((p) => ({ ...p, ram: false })); }}
+                  placeholder="RAM (e.g. 8 GB)"
+                  aria-label="RAM"
+                  className="h-11 w-full rounded-xl border px-3 pr-8 text-sm"
+                />
+                <datalist id="mobicart-ram-options">
+                  {RAM_OPTIONS.map((r) => <option key={r} value={r} />)}
+                </datalist>
+                {autoFilledFields.ram && <CheckCircle2 className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#23613D]" />}
               </div>
               <div className="relative">
-                <select value={storage} onChange={(e) => { setStorage(e.target.value); userEditedFieldsRef.current.storage = true; setAutoFilledFields((p) => ({ ...p, storage: false })); }} className="h-11 w-full rounded-xl border px-3 pr-8 text-sm">
-                  <option value="">Select Storage</option>
-                  {storage && !STORAGE_OPTIONS.includes(storage) && <option value={storage}>{storage}</option>}
-                  {STORAGE_OPTIONS.map((s) => <option key={s}>{s}</option>)}
-                </select>
-                {autoFilledFields.storage && <CheckCircle2 className="pointer-events-none absolute right-7 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#23613D]" />}
+                <input
+                  type="text"
+                  list="mobicart-storage-options"
+                  value={storage}
+                  onChange={(e) => { setStorage(e.target.value); userEditedFieldsRef.current.storage = true; setAutoFilledFields((p) => ({ ...p, storage: false })); }}
+                  placeholder="Storage (e.g. 128 GB)"
+                  aria-label="Storage"
+                  className="h-11 w-full rounded-xl border px-3 pr-8 text-sm"
+                />
+                <datalist id="mobicart-storage-options">
+                  {STORAGE_OPTIONS.map((s) => <option key={s} value={s} />)}
+                </datalist>
+                {autoFilledFields.storage && <CheckCircle2 className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#23613D]" />}
               </div>
               <div className="relative">
                 <input
