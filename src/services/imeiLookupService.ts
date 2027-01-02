@@ -49,13 +49,60 @@ interface BackendLookupPayload {
   releaseYear?: string;
   ram?: string;
   storage?: string;
+  internalStorage?: string;
+  internal_storage?: string;
+  rom?: string;
+  capacity?: string;
+  storageCapacity?: string;
+  storage_capacity?: string;
   color?: string;
+  colour?: string;
   variant?: string;
-  variants?: DeviceVariant[];
+  variants?: (DeviceVariant & { rom?: string; internalStorage?: string; internal_storage?: string; capacity?: string; colour?: string })[];
   baseBuybackPrice?: number;
   typicalRetailPrice?: number;
   source?: string;
   error?: string;
+}
+
+const VALID_ROM_GB = new Set([32, 64, 128, 256, 512]);
+const VALID_ROM_TB = new Set([1, 2]);
+const RAM_GB_VALUES = new Set([1, 2, 3, 4, 6, 8, 12, 16, 18, 24]);
+
+export function normalizeStorageCapacity(raw?: string | null): string {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  if (/\b(ram|lpddr\w*)\b/i.test(s) && !/\b(rom|storage|ufs|emmc|nvme|internal)\b/i.test(s)) {
+    return '';
+  }
+  const found = new Set<string>();
+  const re = /\b(\d{1,4})\s?(TB|GB)\b(?:\s?(ROM|STORAGE|INTERNAL|UFS|EMMC|NVME|RAM|LPDDR\w*))?/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(s)) !== null) {
+    const val = Number(m[1]);
+    const unit = m[2].toUpperCase();
+    const label = (m[3] || '').toUpperCase();
+    if (label === 'RAM' || label.startsWith('LPDDR')) continue;
+    if (unit === 'TB' && VALID_ROM_TB.has(val)) {
+      found.add(`${val} TB`);
+    } else if (unit === 'GB') {
+      if (val === 1024) found.add('1 TB');
+      else if (val === 2048) found.add('2 TB');
+      else if (VALID_ROM_GB.has(val)) found.add(`${val} GB`);
+      else if (RAM_GB_VALUES.has(val)) continue; // Never confuse RAM with storage
+    }
+  }
+  // Only return when EXACTLY ONE unique ROM capacity is present
+  return found.size === 1 ? Array.from(found)[0] : '';
+}
+
+function normalizeRamCapacity(raw?: string | null): string {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  const m = s.match(/\b(\d{1,2})\s?GB\b/i);
+  if (!m) return '';
+  const val = Number(m[1]);
+  return RAM_GB_VALUES.has(val) ? `${val} GB` : '';
 }
 
 type TacShardMap = Record<string, [string, string]>;
@@ -281,16 +328,11 @@ function parseTacSpecs(rawBrand: string, rawSpecs: string): {
     }
   }
 
-  // Only extract RAM / Storage / Color if explicitly written in specs (NEVER guess!)
+  // Only extract RAM / Storage / Color if explicitly & UNAMBIGUOUSLY written in specs (NEVER guess!)
   const ramMatch = specs.match(/\b(\d{1,2})\s?GB\s?RAM\b/i);
-  const ram = ramMatch ? `${ramMatch[1]} GB` : '';
+  const ram = ramMatch ? normalizeRamCapacity(`${ramMatch[1]} GB`) : '';
 
-  const storageMatch = specs.match(/\b(32|64|128|256|512)\s?GB\b(?!\s?RAM)|\b(1|2)\s?TB\b/i);
-  const storage = storageMatch
-    ? storageMatch[1]
-      ? `${storageMatch[1]} GB`
-      : `${storageMatch[2]} TB`
-    : '';
+  const storage = normalizeStorageCapacity(specs);
 
   return {
     brand,
@@ -483,12 +525,33 @@ export async function verifyAndLookupImei(
       const data = backend.data;
       const brand = data.brand ? normalizeBrand(data.brand) : '';
       const model = data.model || '';
-      const variants = Array.isArray(data.variants)
-        ? data.variants.filter((v) => v && (v.ram || v.storage || v.color))
+      const variants: DeviceVariant[] = Array.isArray(data.variants)
+        ? data.variants
+            .filter((v) => v && (v.ram || v.storage || v.rom || v.internalStorage || v.internal_storage || v.capacity || v.color || v.colour))
+            .map((v) => ({
+              ram: normalizeRamCapacity(v.ram) || String(v.ram || '').trim(),
+              storage: normalizeStorageCapacity(
+                v.storage || v.internalStorage || v.internal_storage || v.rom || v.capacity || ''
+              ),
+              color: String(v.color || v.colour || '').trim()
+            }))
+            .filter((v) => v.ram || v.storage || v.color)
         : [];
-      const ram = data.ram || variants[0]?.ram || '';
-      const storage = data.storage || variants[0]?.storage || '';
-      const color = data.color || variants[0]?.color || '';
+      // Map RAM and ROM independently — NEVER auto-select variants[0] when ambiguous!
+      const ram = normalizeRamCapacity(data.ram);
+      const explicitStorage = normalizeStorageCapacity(
+        data.internalStorage ||
+          data.internal_storage ||
+          data.storageCapacity ||
+          data.storage_capacity ||
+          data.storage ||
+          data.rom ||
+          data.capacity ||
+          ''
+      );
+      const distinctStorages = Array.from(new Set(variants.map((v) => v.storage).filter(Boolean)));
+      const storage = explicitStorage || (distinctStorages.length === 1 ? distinctStorages[0] : '');
+      const color = String(data.color || data.colour || '').trim();
       const variant = (data.variant || [ram, storage, color].filter(Boolean).join(' / ')).trim();
       const missingFields = getMissingFields({ brand, model, ram, storage, color });
       const sourceLabel = data.source || 'Live IMEI API';
@@ -531,16 +594,23 @@ export async function verifyAndLookupImei(
   if (remoteMatches.length > 0) {
     const primary = remoteMatches[0];
     const variants: DeviceVariant[] = remoteMatches.map((m) => ({
-      ram: m.ram,
-      storage: m.storage,
+      ram: normalizeRamCapacity(m.ram) || m.ram,
+      storage: normalizeStorageCapacity(m.storage),
       color: m.color
     }));
+    const distinctStorages = Array.from(new Set(variants.map((v) => v.storage).filter(Boolean)));
+    const distinctRams = Array.from(new Set(variants.map((v) => v.ram).filter(Boolean)));
+    const distinctColors = Array.from(new Set(variants.map((v) => v.color).filter(Boolean)));
+    // Only auto-populate storage/RAM/color if unambiguous (single distinct variant) — never blindly pick index 0
+    const resolvedRam = distinctRams.length === 1 ? distinctRams[0] : '';
+    const resolvedStorage = distinctStorages.length === 1 ? distinctStorages[0] : '';
+    const resolvedColor = distinctColors.length === 1 ? distinctColors[0] : '';
     const missingFields = getMissingFields({
       brand: primary.brand,
       model: primary.model,
-      ram: primary.ram,
-      storage: primary.storage,
-      color: primary.color
+      ram: resolvedRam,
+      storage: resolvedStorage,
+      color: resolvedColor
     });
     return {
       state: 'verified',
@@ -551,13 +621,13 @@ export async function verifyAndLookupImei(
       sourceLabel: 'Store TAC Catalog',
       brand: primary.brand,
       model: primary.model,
-      ram: primary.ram,
-      storage: primary.storage,
-      color: primary.color,
+      ram: resolvedRam,
+      storage: resolvedStorage,
+      color: resolvedColor,
       missingFields,
       variants,
-      baseBuybackPrice: primary.baseBuybackPrice,
-      typicalRetailPrice: primary.typicalRetailPrice,
+      baseBuybackPrice: distinctStorages.length <= 1 ? primary.baseBuybackPrice : undefined,
+      typicalRetailPrice: distinctStorages.length <= 1 ? primary.typicalRetailPrice : undefined,
       warning: backendWarning || undefined,
       message: `Device details found. ${buildVerifiedMessage(primary.brand, primary.model, '', '', 'Store TAC Catalog', missingFields)}`
     };

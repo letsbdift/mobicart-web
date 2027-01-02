@@ -141,7 +141,7 @@ export const BuyPhonePage: React.FC = () => {
   const [brand, setBrand] = useState(BRANDS[0]);
   const [model, setModel] = useState('');
   const [ram, setRam] = useState('8 GB');
-  const [storage, setStorage] = useState('128 GB');
+  const [storage, setStorage] = useState('');
   const [color, setColor] = useState('');
   const [grade, setGrade] = useState<string>(DeviceGrade.A);
   const [stockStatus, setStockStatus] = useState<'ready' | 'repair'>('ready');
@@ -282,7 +282,7 @@ export const BuyPhonePage: React.FC = () => {
         setBrand(BRANDS[0]);
         setModel('');
         setRam('8 GB');
-        setStorage('128 GB');
+        setStorage('');
         setColor('');
         if (autoFilledPricesRef.current.buyPrice) setBuyPrice('');
         if (autoFilledPricesRef.current.targetSellPrice) setTargetSellPrice('');
@@ -310,7 +310,7 @@ export const BuyPhonePage: React.FC = () => {
         setBrand(BRANDS[0]);
         setModel('');
         setRam('8 GB');
-        setStorage('128 GB');
+        setStorage('');
         setColor('');
         if (autoFilledPricesRef.current.buyPrice) setBuyPrice('');
         if (autoFilledPricesRef.current.targetSellPrice) setTargetSellPrice('');
@@ -348,7 +348,7 @@ export const BuyPhonePage: React.FC = () => {
       setBrand(BRANDS[0]);
       setModel('');
       setRam('8 GB');
-      setStorage('128 GB');
+      setStorage('');
       setColor('');
       if (autoFilledPricesRef.current.buyPrice) setBuyPrice('');
       if (autoFilledPricesRef.current.targetSellPrice) setTargetSellPrice('');
@@ -404,10 +404,11 @@ export const BuyPhonePage: React.FC = () => {
               return String(res.typicalRetailPrice);
             });
           }
-          if (res.variants.length > 0 && !edited.ram && !edited.storage && !edited.color) {
+          if (res.variants.length === 1 && !edited.ram && !edited.storage && !edited.color) {
             const v0 = res.variants[0];
             setSelectedVariantKey(`${v0.ram}|${v0.storage}|${v0.color || ''}`);
           } else {
+            // Do NOT auto-select the first available variant when multiple exist
             setSelectedVariantKey('');
           }
         } else {
@@ -1538,6 +1539,7 @@ export const BuyPhonePage: React.FC = () => {
               </div>
               <div className="relative">
                 <select value={storage} onChange={(e) => { setStorage(e.target.value); userEditedFieldsRef.current.storage = true; setAutoFilledFields((p) => ({ ...p, storage: false })); }} className="h-11 w-full rounded-xl border px-3 pr-8 text-sm">
+                  <option value="">Select Storage</option>
                   {storage && !STORAGE_OPTIONS.includes(storage) && <option value={storage}>{storage}</option>}
                   {STORAGE_OPTIONS.map((s) => <option key={s}>{s}</option>)}
                 </select>

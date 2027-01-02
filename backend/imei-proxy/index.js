@@ -89,6 +89,49 @@ function normalizeBrand(raw) {
   return map[clean.toUpperCase()] || clean;
 }
 
+const VALID_ROM_GB = new Set([32, 64, 128, 256, 512]);
+const VALID_ROM_TB = new Set([1, 2]);
+const RAM_GB_VALUES = new Set([1, 2, 3, 4, 6, 8, 12, 16, 18, 24]);
+
+function normalizeStorageCapacity(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  // Reject strings explicitly labeled as RAM/LPDDR
+  if (/\b(ram|lpddr\w*)\b/i.test(s) && !/\b(rom|storage|ufs|emmc|nvme|internal)\b/i.test(s)) {
+    return '';
+  }
+  const found = new Set();
+  const re = /\b(\d{1,4})\s?(TB|GB)\b(?:\s?(ROM|STORAGE|INTERNAL|UFS|EMMC|NVME|RAM|LPDDR\w*))?/gi;
+  let m;
+  while ((m = re.exec(s)) !== null) {
+    const val = Number(m[1]);
+    const unit = m[2].toUpperCase();
+    const label = (m[3] || '').toUpperCase();
+    if (label === 'RAM' || label.startsWith('LPDDR')) continue;
+    if (unit === 'TB' && VALID_ROM_TB.has(val)) {
+      found.add(`${val} TB`);
+    } else if (unit === 'GB') {
+      if (val === 1024) found.add('1 TB');
+      else if (val === 2048) found.add('2 TB');
+      else if (VALID_ROM_GB.has(val)) found.add(`${val} GB`);
+      else if (RAM_GB_VALUES.has(val)) continue; // Never confuse RAM with storage
+    }
+  }
+  // Only return storage when EXACTLY ONE unique ROM capacity is present
+  if (found.size === 1) return Array.from(found)[0];
+  return '';
+}
+
+function normalizeRamCapacity(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  const m = s.match(/\b(\d{1,2})\s?GB\b/i);
+  if (!m) return '';
+  const val = Number(m[1]);
+  if (!RAM_GB_VALUES.has(val)) return ''; // Never confuse ROM (64/128/256/512 GB) with RAM
+  return `${val} GB`;
+}
+
 function normalizeProviderResponse(payload, fallbackSourceName, imei) {
   if (!payload || typeof payload !== 'object') return null;
   const obj = payload.object || payload.result || payload.data || payload;
@@ -110,17 +153,42 @@ function normalizeProviderResponse(payload, fallbackSourceName, imei) {
 
   const variants = Array.isArray(obj.variants)
     ? obj.variants
-        .filter((v) => v && typeof v === 'object' && (v.ram || v.storage || v.color || v.colour))
-        .map((v) => ({
-          ram: String(v.ram || '').trim(),
-          storage: String(v.storage || v.rom || '').trim(),
-          color: String(v.color || v.colour || '').trim()
-        }))
+        .filter((v) => v && typeof v === 'object' && (v.ram || v.storage || v.rom || v.internalStorage || v.internal_storage || v.capacity || v.color || v.colour))
+        .map((v) => {
+          const vRam = normalizeRamCapacity(v.ram || v.ram_size || v.ramSize || '');
+          const vStorage = normalizeStorageCapacity(
+            v.storage || v.internalStorage || v.internal_storage || v.rom || v.rom_size || v.capacity || v.storageCapacity || v.storage_capacity || ''
+          );
+          return {
+            ram: vRam || String(v.ram || '').trim(),
+            storage: vStorage,
+            color: String(v.color || v.colour || '').trim()
+          };
+        })
+        .filter((v) => v.ram || v.storage || v.color)
     : [];
 
-  const ram = String(obj.ram || obj.memory || variants[0]?.ram || '').trim();
-  const storage = String(obj.storage || obj.rom || obj.capacity || variants[0]?.storage || '').trim();
-  const color = String(obj.color || obj.colour || variants[0]?.color || '').trim();
+  // Map RAM and ROM independently — NEVER confuse RAM with storage and NEVER pick variants[0]!
+  const rawRam = obj.ram || obj.ram_size || obj.ramSize || obj.memory || '';
+  const ram = normalizeRamCapacity(rawRam);
+
+  const rawStorage =
+    obj.internalStorage ||
+    obj.internal_storage ||
+    obj.storageCapacity ||
+    obj.storage_capacity ||
+    obj.storage ||
+    obj.rom ||
+    obj.rom_size ||
+    obj.capacity ||
+    obj.flash ||
+    '';
+  const distinctVariantStorages = Array.from(new Set(variants.map((v) => v.storage).filter(Boolean)));
+  const storage =
+    normalizeStorageCapacity(rawStorage) ||
+    (distinctVariantStorages.length === 1 ? distinctVariantStorages[0] : '');
+
+  const color = String(obj.color || obj.colour || '').trim();
   const variant = String(
     obj.variant ||
       [ram, storage, color].filter(Boolean).join(' / ')
